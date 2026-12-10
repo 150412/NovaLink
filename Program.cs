@@ -14,8 +14,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v2";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v2";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v3";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v3";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v3";
 
     [STAThread]
     public static int Main(string[] args)
@@ -135,28 +136,57 @@ public static class Program
         bool waitMutex = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
         Mutex? mutex = null;
         bool isFirstInstance = false;
-        int attempts = waitMutex ? 25 : 1;
+        int attempts = waitMutex ? 15 : 1;
         for (int i = 0; i < attempts; i++)
         {
             mutex = new Mutex(true, SingleInstanceMutexName, out isFirstInstance);
             if (isFirstInstance) break;
             mutex.Dispose();
             mutex = null;
-            if (i < attempts - 1) Thread.Sleep(200);
-        }
-        using var ownedMutex = mutex;
-        if (!isFirstInstance)
-        {
-            try
-            {
-                using var showEvt = EventWaitHandle.OpenExisting(ShowWindowEventName);
-                showEvt.Set();
-            }
-            catch { }
-            return 0;
+            if (i < attempts - 1) Thread.Sleep(150);
         }
 
+        if (!isFirstInstance)
+        {
+            // Verify whether the existing v3 instance is alive & responsive via a 900ms ACK handshake.
+            bool existingResponded = false;
+            try
+            {
+                using var ackEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowAckEventName);
+                ackEvt.Reset();
+                using var showEvt = EventWaitHandle.OpenExisting(ShowWindowEventName);
+                showEvt.Set();
+                existingResponded = ackEvt.WaitOne(900);
+            }
+            catch { }
+
+            if (existingResponded)
+            {
+                return 0;
+            }
+
+            // Existing instance did not respond (hung/zombie process): terminate stale instances and take over cleanly!
+            CleanupOtherMoonShineInstances();
+            for (int i = 0; i < 15; i++)
+            {
+                mutex = new Mutex(true, SingleInstanceMutexName, out isFirstInstance);
+                if (isFirstInstance) break;
+                mutex.Dispose();
+                mutex = null;
+                Thread.Sleep(150);
+            }
+            if (!isFirstInstance)
+            {
+                return 0;
+            }
+        }
+        using var ownedMutex = mutex;
+
+        // Also clear any leftover older v2.x zombie MoonShineLink processes holding ports 47989/47991
+        CleanupOtherMoonShineInstances();
+
         using var showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+        using var showWindowAckEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowAckEventName);
 
         SystemIntegrationService.ApplyPreventSleep(settings.Current.PreventSleep);
 
@@ -201,18 +231,36 @@ public static class Program
         var app = new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        window = new MainWindow(settings, extractor, sunshine, easyTier, tunnel, coordinator, discovery, client, transfers, () =>
+        void LogFatalCrash(string source, Exception? ex)
         {
-            cts.Cancel();
-            SystemIntegrationService.ApplyPreventSleep(false);
+            try
+            {
+                string crashFile = Path.Combine(settings.DataDirectory, "startup-crash.log");
+                File.AppendAllText(crashFile, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{source}] {ex}\r\n\r\n");
+            }
+            catch { }
+        }
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogFatalCrash("AppDomain", e.ExceptionObject as Exception);
+        app.DispatcherUnhandledException += (_, e) => LogFatalCrash("WPFDispatcher", e.Exception);
+
+        int shutdownOnce = 0;
+        void ShutdownServicesFast()
+        {
+            if (Interlocked.Exchange(ref shutdownOnce, 1) != 0) return;
+            try { cts.Cancel(); } catch { }
+            try { SystemIntegrationService.ApplyPreventSleep(false); } catch { }
             try { showWindowEvent.Set(); } catch { }
-            coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            discovery.Dispose();
-            tunnel.Dispose();
-            easyTier.Dispose();
-            sunshine.Dispose();
-            job.Dispose();
-        });
+            // Never block WPF UI thread on async Kestrel shutdown (avoids DispatcherSynchronizationContext deadlock!)
+            try { Task.Run(() => coordinator.DisposeAsync().AsTask()).Wait(1200); } catch { }
+            try { discovery.Dispose(); } catch { }
+            try { tunnel.Dispose(); } catch { }
+            try { easyTier.Dispose(); } catch { }
+            try { sunshine.Dispose(); } catch { }
+            try { job.Dispose(); } catch { }
+            try { ownedMutex?.ReleaseMutex(); } catch { }
+        }
+
+        window = new MainWindow(settings, extractor, sunshine, easyTier, tunnel, coordinator, discovery, client, transfers, ShutdownServicesFast);
 
         lock (pendingLogs)
         {
@@ -220,13 +268,14 @@ public static class Program
             pendingLogs.Clear();
         }
 
-        // Listen for second-launch signal to bring window to front
+        // Listen for second-launch signal to bring window to front & immediately ACK responsiveness
         _ = Task.Run(() =>
         {
             while (!cts.IsCancellationRequested)
             {
-                if (showWindowEvent.WaitOne(500) && !cts.IsCancellationRequested)
+                if (showWindowEvent.WaitOne(400) && !cts.IsCancellationRequested)
                 {
+                    try { showWindowAckEvent.Set(); } catch { }
                     window.Dispatcher.BeginInvoke(() =>
                     {
                         window.Show();
@@ -258,10 +307,41 @@ public static class Program
 
         window.Show();
         int code = app.Run();
-        cts.Cancel();
-        SystemIntegrationService.ApplyPreventSleep(false);
-        coordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        ShutdownServicesFast();
         return code;
+    }
+
+    private static void CleanupOtherMoonShineInstances()
+    {
+        int myPid = Environment.ProcessId;
+        try
+        {
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("MoonShineLink"))
+            {
+                if (proc.Id == myPid) continue;
+                try { proc.Kill(entireProcessTree: true); proc.WaitForExit(1500); } catch { }
+                proc.Dispose();
+            }
+            foreach (string childName in new[] { "sunshine", "easytier-core", "frpc" })
+            {
+                foreach (var proc in System.Diagnostics.Process.GetProcessesByName(childName))
+                {
+                    try
+                    {
+                        string? p = null;
+                        try { p = proc.MainModule?.FileName; } catch { }
+                        if (string.IsNullOrEmpty(p) || p.Contains("MoonShineLink", StringComparison.OrdinalIgnoreCase))
+                        {
+                            proc.Kill(entireProcessTree: true);
+                            proc.WaitForExit(1000);
+                        }
+                    }
+                    catch { }
+                    proc.Dispose();
+                }
+            }
+        }
+        catch { }
     }
 
     private static async Task<int> RunSelfTestAsync()

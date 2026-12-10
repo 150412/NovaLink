@@ -2031,12 +2031,14 @@ public partial class MainWindow : Window
     private async void DiagCheck_Click(object sender, RoutedEventArgs e)
     {
         bool sunOk = await _sunshine.CheckServerInfoAsync();
-        string etInfo = await _easyTier.QueryHostPeersSummaryAsync();
+        await _tunnel.StartOrRefreshAsync();
         var vdd = VirtualDisplayManager.InspectStatus();
         UpdateStatusPills();
         RefreshDisplayUi();
-        string msg = $"Sunshine 内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n硬件编码器：{_sunshine.DetectedEncoderSummary}\nEasyTier 中继：{(_easyTier.IsRelayConnected ? $"✅ 已连通 ({_easyTier.BestRelayLatency})" : "⏳ 连接中")}\n虚拟显示器：{vdd.StatusSummary}";
-        AppendLog($"[自检 v2.0]\n{msg}\n[EasyTier 节点]\n{etInfo}");
+        RefreshTunnelUi();
+        string v6Line = string.IsNullOrEmpty(_tunnel.PublicIpv6) ? "未检测到公网 IPv6" : _tunnel.PublicIpv6;
+        string msg = $"Sunshine 内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n硬件编码器：{_sunshine.DetectedEncoderSummary}\n内网穿透状态：{_tunnel.GetTopStatusBadgeText()}\n本机公网 IPv6：{v6Line}\n虚拟显示器：{vdd.StatusSummary}";
+        AppendLog($"[自检 PRO v3.0]\n{msg}");
         System.Windows.MessageBox.Show(msg, "网络与引擎自检", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
@@ -2089,16 +2091,30 @@ public partial class MainWindow : Window
 
     private void ExitApp_Click(object sender, RoutedEventArgs e) => ForceExit();
 
+    private bool _isExiting;
+
     public void ForceExit()
     {
+        if (_isExiting) return;
+        _isExiting = true;
         _allowClose = true;
-        _statusTimer.Stop();
-        _p2pPollTimer.Stop();
+        try { Hide(); } catch { }
+        try { _statusTimer.Stop(); } catch { }
+        try { _p2pPollTimer.Stop(); } catch { }
         try { _virtualKeyPad?.Close(); } catch { }
-        _tray?.Dispose();
-        _exitAction();
-        Close();
-        System.Windows.Application.Current?.Shutdown();
+        try { _tray?.Dispose(); } catch { }
+
+        // Hard-exit watchdog so a slow network/Kestrel socket can NEVER leave a zombie process behind
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2500).ConfigureAwait(false);
+            Environment.Exit(0);
+        });
+
+        try { _exitAction(); } catch { }
+        try { Close(); } catch { }
+        try { System.Windows.Application.Current?.Shutdown(); } catch { }
+        Environment.Exit(0);
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

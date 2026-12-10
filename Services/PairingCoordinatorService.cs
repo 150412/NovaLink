@@ -449,7 +449,7 @@ code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; fo
     <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v2.0（推荐）</div>
     <p class="sub" style="margin:6px 0 10px;">全面重做 GT 风格 · 修复虚拟屏断连 · 2K 120Hz 与手机原生满屏 · 双向文件传输 · 自定义虚拟按键与宏/视角滑动</p>
     <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒月光闪连秒连</a>
-    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v2.0 安卓 APK</a>
+    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 PRO v3.0 安卓 APK</a>
   </div>
 
   <div class="card">
@@ -491,16 +491,17 @@ async function submitPin() {
 
     public void Dispose()
     {
-        DisposeAsync().AsTask().GetAwaiter().GetResult();
+        try { Task.Run(() => DisposeAsync().AsTask()).Wait(1500); } catch { }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_app != null)
+        var app = Interlocked.Exchange(ref _app, null);
+        if (app != null)
         {
-            try { await _app.StopAsync(); } catch { }
-            await _app.DisposeAsync();
-            _app = null;
+            using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
+            try { await app.StopAsync(stopCts.Token).ConfigureAwait(false); } catch { }
+            try { await app.DisposeAsync().ConfigureAwait(false); } catch { }
         }
     }
 }
