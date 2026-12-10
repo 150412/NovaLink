@@ -1,0 +1,506 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Web;
+using MoonShineLink.Config;
+
+namespace MoonShineLink.Services;
+
+public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
+{
+    private readonly SettingsStore _settings;
+    private readonly EmbeddedRuntimeExtractor _extractor;
+    private readonly SunshineHostManager _sunshine;
+    private readonly EasyTierManager _easyTier;
+    private readonly IntranetTunnelService _tunnel;
+    private readonly FileTransferService _transfers;
+    private readonly Action<string> _log;
+
+    private WebApplication? _app;
+    private string _qrToken = SettingsStore.GenerateSecretToken(16);
+
+    public string CurrentQrToken => _qrToken;
+    public event Action? DevicesUpdated;
+    public event Action? PasscodeAutoRotated;
+
+    public PairingCoordinatorService(
+        SettingsStore settings,
+        EmbeddedRuntimeExtractor extractor,
+        SunshineHostManager sunshine,
+        EasyTierManager easyTier,
+        IntranetTunnelService tunnel,
+        FileTransferService transfers,
+        Action<string> log)
+    {
+        _settings = settings;
+        _extractor = extractor;
+        _sunshine = sunshine;
+        _easyTier = easyTier;
+        _tunnel = tunnel;
+        _transfers = transfers;
+        _log = log;
+    }
+
+    public string RefreshQrToken()
+    {
+        _qrToken = SettingsStore.GenerateSecretToken(16);
+        return _qrToken;
+    }
+
+    public string BuildConnectUrl(string? preferredLanIp = null)
+    {
+        string ip = !string.IsNullOrWhiteSpace(preferredLanIp)
+            ? preferredLanIp
+            : (LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() ?? "127.0.0.1");
+        string encName = Uri.EscapeDataString(_settings.Current.EffectiveDeviceName);
+        string th = _tunnel.EffectiveTunnelHost;
+        string ipv6 = _tunnel.EffectiveIpv6;
+        string mac = SystemIntegrationService.GetPrimaryMacAddress();
+        if (!mac.Contains(':')) mac = "";
+
+        var sb = new StringBuilder();
+        sb.Append($"http://{ip}:{_settings.Current.CoordinatorPort}/connect");
+        sb.Append($"?id={_settings.Current.DeviceId}");
+        sb.Append($"&name={encName}");
+        sb.Append($"&auth={Uri.EscapeDataString(_qrToken)}");
+        if (_tunnel.EffectiveHttpPort != 47989)
+            sb.Append($"&hp={_tunnel.EffectiveHttpPort}");
+        if (_tunnel.EffectiveHttpsPort != 47984)
+            sb.Append($"&hsp={_tunnel.EffectiveHttpsPort}");
+        if (_tunnel.EffectiveCoordPort != 47991)
+            sb.Append($"&cp={_tunnel.EffectiveCoordPort}");
+        if (_tunnel.EffectiveRtspPort != 48010)
+            sb.Append($"&rp={_tunnel.EffectiveRtspPort}");
+        if (!string.IsNullOrWhiteSpace(th))
+            sb.Append($"&th={Uri.EscapeDataString(th)}");
+        if (!string.IsNullOrWhiteSpace(ipv6))
+            sb.Append($"&ipv6={ipv6}");
+        if (!string.IsNullOrWhiteSpace(mac))
+            sb.Append($"&mac={mac}");
+        return sb.ToString();
+    }
+
+    private bool IsAuthorized(string? rawAuth, IPAddress? remoteIp, out bool usedTempPasscode)
+    {
+        usedTempPasscode = false;
+        string auth = rawAuth?.Trim() ?? "";
+
+        if (!string.IsNullOrEmpty(auth))
+        {
+            if (string.Equals(auth, _qrToken, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            if (!string.IsNullOrWhiteSpace(_settings.Current.FixedPassword)
+                && string.Equals(auth, _settings.Current.FixedPassword, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            if (string.Equals(auth, _settings.Current.ConnectPasscode, StringComparison.Ordinal))
+            {
+                if (_settings.Current.IsTempPasscodeExpired())
+                {
+                    _log("[安全] 临时密码已超过设定有效期，已自动轮换新密码");
+                    _settings.RefreshPasscode();
+                    PasscodeAutoRotated?.Invoke();
+                    return false;
+                }
+                usedTempPasscode = true;
+                return true;
+            }
+            return false;
+        }
+
+        return _settings.Current.AllowLanPasswordless && IsDirectNonLoopbackPrivateLan(remoteIp);
+    }
+
+    public async Task StartAsync(CancellationToken ct = default)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(opts =>
+        {
+            opts.Limits.MaxRequestBodySize = 2L * 1024 * 1024 * 1024; // 2 GB file transfer limit
+            opts.ListenAnyIP(_settings.Current.CoordinatorPort);
+        });
+
+        _app = builder.Build();
+
+        _app.MapGet("/api/v1/ping", () => Results.Json(new
+        {
+            ok = true,
+            version = AppSettings.AppVersionString,
+            deviceId = _settings.Current.DeviceId,
+            hostName = _settings.Current.EffectiveDeviceName,
+            sunshineReady = _sunshine.IsReady,
+            p2pRunning = _tunnel.IsAnyPenetrationReady,
+            tunnelMode = _settings.Current.TunnelMode,
+            tunnelHost = _tunnel.EffectiveTunnelHost,
+            publicIpv6 = _tunnel.EffectiveIpv6,
+            allowIncoming = _settings.Current.AllowIncomingRemote,
+            allowFileTransfer = _settings.Current.AllowFileTransfer,
+            virtualDisplayActive = VirtualDisplayManager.InspectStatus().HasActiveVirtualDisplay,
+            httpPort = _settings.Current.SunshineHttpPort,
+            httpsPort = _settings.Current.SunshineHttpsPort,
+            coordPort = _settings.Current.CoordinatorPort
+        }));
+
+        _app.MapGet("/api/v1/info", () => Results.Json(new
+        {
+            ok = true,
+            version = AppSettings.AppVersionString,
+            deviceId = _settings.Current.DeviceId,
+            hostName = _settings.Current.EffectiveDeviceName,
+            sunshineRunning = _sunshine.IsRunning,
+            sunshineReady = _sunshine.IsReady,
+            encoder = _sunshine.DetectedEncoderSummary,
+            p2pRunning = _easyTier.IsHostRunning,
+            p2pRelayConnected = _easyTier.IsRelayConnected,
+            p2pLatency = _easyTier.BestRelayLatency,
+            lanIps = LanDiscoveryService.GetActiveLanIPv4Addresses()
+        }));
+
+        _app.MapGet("/api/v1/status", () => Results.Json(new
+        {
+            version = AppSettings.AppVersionString,
+            deviceId = _settings.Current.DeviceId,
+            hostName = _settings.Current.EffectiveDeviceName,
+            sunshineRunning = _sunshine.IsRunning,
+            sunshineReady = _sunshine.IsReady,
+            p2pRunning = _easyTier.IsHostRunning,
+            lanIps = LanDiscoveryService.GetActiveLanIPv4Addresses()
+        }));
+
+        _app.MapPost("/api/v1/devices/heartbeat", async (HttpContext ctx) =>
+        {
+            try
+            {
+                var hb = await JsonSerializer.DeserializeAsync<DeviceHeartbeatRequest>(ctx.Request.Body,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+                if (hb != null && !string.IsNullOrWhiteSpace(hb.Name))
+                {
+                    string ip = ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "";
+                    _settings.UpsertKnownDevice(new KnownDeviceRecord
+                    {
+                        Id = hb.DeviceId ?? "",
+                        Name = hb.Name.Trim(),
+                        OsType = string.IsNullOrWhiteSpace(hb.Os) ? "Android" : hb.Os.Trim(),
+                        ClientVersion = string.IsNullOrWhiteSpace(hb.Version) ? "2.0.0" : hb.Version.Trim(),
+                        LastIp = ip,
+                        DeviceCode = hb.DeviceCode ?? ""
+                    });
+                    DevicesUpdated?.Invoke();
+                }
+                return Results.Json(new { ok = true });
+            }
+            catch
+            {
+                return Results.BadRequest(new { ok = false });
+            }
+        });
+
+        _app.MapPost("/api/v1/autopair", async (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowIncomingRemote)
+            {
+                return Results.Json(new { ok = false, error = "本机已关闭「允许被控」开关" }, statusCode: 403);
+            }
+
+            AutoPairRequest? req;
+            try
+            {
+                req = await JsonSerializer.DeserializeAsync<AutoPairRequest>(ctx.Request.Body, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }, ctx.RequestAborted);
+            }
+            catch
+            {
+                return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+            }
+
+            if (req == null || string.IsNullOrWhiteSpace(req.Pin) || req.Pin.Length != 4 || !req.Pin.All(char.IsDigit))
+            {
+                return Results.BadRequest(new { ok = false, error = "PIN 必须为 4 位数字" });
+            }
+
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out bool usedTempPasscode))
+            {
+                _log($"[AutoPair] 拒绝未授权配对请求 (来源={ctx.Connection.RemoteIpAddress}, 客户端={req.ClientName})");
+                return Results.Json(new { ok = false, error = "连接密码不正确或已过期" }, statusCode: 401);
+            }
+
+            if (!await _sunshine.CheckServerInfoAsync(ctx.RequestAborted))
+            {
+                return Results.Json(new { ok = false, error = "Sunshine 串流内核正在初始化，请稍候 3 秒重试" }, statusCode: 503);
+            }
+
+            string? reqIp = ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString();
+            string clientName = string.IsNullOrWhiteSpace(req.ClientName) ? "MoonShine-Client" : req.ClientName.Trim();
+            var (ok, msg) = await _sunshine.SubmitPinAsync(req.Pin, clientName, reqIp, ctx.RequestAborted);
+            if (!ok)
+            {
+                return Results.Json(new { ok = false, error = msg }, statusCode: 502);
+            }
+
+            // Record paired device in Device Management registry!
+            string inferredOs = string.IsNullOrWhiteSpace(req.Os)
+                ? (clientName.Contains("PC", StringComparison.OrdinalIgnoreCase) ? "Windows"
+                   : clientName.Contains("iOS", StringComparison.OrdinalIgnoreCase) ? "iOS" : "Android")
+                : req.Os.Trim();
+            string cleanDisplayName = clientName.StartsWith("MoonShine-", StringComparison.OrdinalIgnoreCase)
+                ? clientName["MoonShine-".Length..]
+                : clientName;
+
+            string matchedUuid = "";
+            try
+            {
+                var paired = await _sunshine.GetPairedClientsAsync(ctx.RequestAborted);
+                matchedUuid = paired.LastOrDefault(c => string.Equals(c.Name, clientName, StringComparison.OrdinalIgnoreCase))?.Uuid ?? "";
+            }
+            catch { }
+
+            _settings.UpsertKnownDevice(new KnownDeviceRecord
+            {
+                Name = cleanDisplayName,
+                OsType = inferredOs,
+                ClientVersion = string.IsNullOrWhiteSpace(req.Version) ? AppSettings.AppVersionString : req.Version.Trim(),
+                LastIp = reqIp ?? "",
+                SunshineCertUuid = matchedUuid
+            });
+            DevicesUpdated?.Invoke();
+
+            if (usedTempPasscode && string.Equals(_settings.Current.PasscodePolicy, "once", StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.RefreshPasscode();
+                PasscodeAutoRotated?.Invoke();
+                _log("[安全] 一次性临时密码已使用，已自动刷新新密码");
+            }
+
+            return Results.Json(new { ok = true, message = msg });
+        });
+
+        // === Bidirectional File Transfer API ===
+        _app.MapGet("/api/v1/files/list", (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowFileTransfer)
+            {
+                return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
+            }
+            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权访问文件列表" }, statusCode: 401);
+            }
+            var shared = _transfers.GetSharedOutgoingFiles().Select(f => new
+            {
+                id = f.Id,
+                name = f.FileName,
+                size = f.SizeBytes,
+                sizeText = f.FormattedSize,
+                timestamp = f.TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm")
+            });
+            return Results.Json(new { ok = true, files = shared });
+        });
+
+        _app.MapPost("/api/v1/files/upload", async (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowFileTransfer)
+            {
+                return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
+            }
+            string auth = ctx.Request.Query["auth"].FirstOrDefault()
+                          ?? ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权上传文件" }, statusCode: 401);
+            }
+
+            string rawName = ctx.Request.Query["name"].FirstOrDefault() ?? "upload.bin";
+            string peer = ctx.Request.Query["peer"].FirstOrDefault()
+                          ?? ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "远程设备";
+
+            var rec = await _transfers.SaveIncomingStreamAsync(rawName, ctx.Request.Body, peer, ctx.RequestAborted);
+            return Results.Json(new
+            {
+                ok = true,
+                id = rec.Id,
+                fileName = rec.FileName,
+                size = rec.SizeBytes,
+                savedPath = rec.FullPath
+            });
+        });
+
+        _app.MapGet("/api/v1/files/download/{id}", (string id, HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowFileTransfer)
+            {
+                return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
+            }
+            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权下载" }, statusCode: 401);
+            }
+            var rec = _transfers.FindById(id);
+            if (rec == null || !File.Exists(rec.FullPath))
+            {
+                return Results.NotFound(new { ok = false, error = "文件不存在或已被移除" });
+            }
+            return Results.File(rec.FullPath, "application/octet-stream", rec.FileName, enableRangeProcessing: true);
+        });
+
+        _app.MapPost("/api/v1/power/lock", (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowRemotePower)
+            {
+                return Results.Json(new { ok = false, error = "电脑端未开启远程电源/锁屏权限" }, statusCode: 403);
+            }
+            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权" }, statusCode: 401);
+            }
+            _log("[远程操作] 收到合法远程锁屏指令");
+            SystemIntegrationService.LockLocalWorkstation();
+            return Results.Json(new { ok = true });
+        });
+
+        _app.MapGet("/download/apk", () =>
+        {
+            if (!File.Exists(_extractor.AndroidApkPath))
+            {
+                return Results.NotFound(new { error = "未找到安卓一体端 APK" });
+            }
+            return Results.File(_extractor.AndroidApkPath, "application/vnd.android.package-archive", "MoonShineLink-Android.apk", enableRangeProcessing: true);
+        });
+
+        _app.MapGet("/connect", (HttpContext ctx) =>
+        {
+            string id = ctx.Request.Query["id"].FirstOrDefault() ?? _settings.Current.DeviceId;
+            string ip = ctx.Request.Query["ip"].FirstOrDefault()
+                        ?? LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault()
+                        ?? ctx.Request.Host.Host;
+            string name = ctx.Request.Query["name"].FirstOrDefault() ?? _settings.Current.EffectiveDeviceName;
+            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            int hp = int.TryParse(ctx.Request.Query["hp"].FirstOrDefault(), out var hpv) ? hpv : _settings.Current.SunshineHttpPort;
+            int hsp = int.TryParse(ctx.Request.Query["hsp"].FirstOrDefault(), out var hspv) ? hspv : _settings.Current.SunshineHttpsPort;
+            int cp = int.TryParse(ctx.Request.Query["cp"].FirstOrDefault(), out var cpv) ? cpv : _settings.Current.CoordinatorPort;
+
+            string relay = ctx.Request.Query["relay"].FirstOrDefault() ?? "";
+            string relaySuffix = string.IsNullOrWhiteSpace(relay) ? "" : $"&relay={Uri.EscapeDataString(relay)}";
+            string deepLink = $"moonshine://connect?id={Uri.EscapeDataString(id)}&ip={Uri.EscapeDataString(ip)}&name={Uri.EscapeDataString(name)}&auth={Uri.EscapeDataString(auth)}&hp={hp}&hsp={hsp}&cp={cp}{relaySuffix}";
+            string html = BuildMobileLandingHtml(name, id, ip, deepLink, auth);
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
+        await _app.StartAsync(ct);
+        _log($"自动配对、设备协同与文件传输服务已启动: http://0.0.0.0:{_settings.Current.CoordinatorPort}");
+    }
+
+    private static bool IsDirectNonLoopbackPrivateLan(IPAddress? addr)
+    {
+        if (addr == null) return false;
+        if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+        if (IPAddress.IsLoopback(addr)) return false;
+        byte[] b = addr.GetAddressBytes();
+        if (b.Length != 4) return false;
+        return b[0] == 10
+               || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+               || (b[0] == 192 && b[1] == 168);
+    }
+
+    private static string BuildMobileLandingHtml(string hostName, string deviceId, string lanIp, string deepLink, string auth)
+    {
+        string safeHost = HttpUtility.HtmlEncode(hostName);
+        string safeIp = HttpUtility.HtmlEncode(lanIp);
+        string safeId = deviceId.Length == 9 ? $"{deviceId[..3]} {deviceId[3..6]} {deviceId[6..9]}" : HttpUtility.HtmlEncode(deviceId);
+        string safeDeep = HttpUtility.HtmlEncode(deepLink);
+        string jsAuth = JsonSerializer.Serialize(auth);
+
+        return $$"""
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>月光闪连 MoonShineLink v2.0 · 极速远控</title>
+<style>
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:linear-gradient(150deg,#EFFBF8,#E2F4F0); color:#0F172A; padding:22px; min-height:100vh; box-sizing:border-box; }
+.wrap { max-width:460px; margin:0 auto; }
+.card { background:#FFFFFF; border-radius:18px; padding:18px; margin-bottom:14px; border:1px solid #D5ECE6; box-shadow:0 6px 24px rgba(15,118,110,0.08); }
+h1 { font-size:22px; margin:0 0 6px; color:#0F172A; }
+.badge { display:inline-block; font-size:12px; background:#CCFBF1; color:#0F766E; padding:2px 8px; border-radius:99px; font-weight:700; vertical-align:middle; }
+.sub { color:#475569; font-size:13px; margin:0 0 14px; line-height:1.5; }
+.btn { display:block; width:100%; box-sizing:border-box; text-align:center; padding:13px; border-radius:12px; font-weight:700; text-decoration:none; font-size:15px; border:0; cursor:pointer; margin-top:10px; }
+.btn-teal { background:#0F8B78; color:#FFFFFF; }
+.btn-soft { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; }
+input { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid #CBD5E1; background:#F8FAFC; color:#0F172A; font-size:18px; text-align:center; letter-spacing:6px; margin-top:10px; }
+.msg { margin-top:10px; font-size:13px; color:#0F766E; min-height:18px; }
+code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>月光闪连 MoonShineLink <span class="badge">v2.0</span></h1>
+  <p class="sub">目标主机：<strong>{{safeHost}}</strong> · 识别码 <code>{{safeId}}</code> · IP <code>{{safeIp}}</code></p>
+
+  <div class="card">
+    <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v2.0（推荐）</div>
+    <p class="sub" style="margin:6px 0 10px;">全面重做 GT 风格 · 修复虚拟屏断连 · 2K 120Hz 与手机原生满屏 · 双向文件传输 · 自定义虚拟按键与宏/视角滑动</p>
+    <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒月光闪连秒连</a>
+    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v2.0 安卓 APK</a>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700;font-size:16px;">🍎 iPhone / iPad 配对助手</div>
+    <p class="sub" style="margin:6px 0 8px;">在 App Store 安装 <b>Moonlight</b>，添加 IP <code>{{safeIp}}</code>，将 4 位 PIN 填到下方即可免碰电脑自动通过配对：</p>
+    <a class="btn btn-soft" href="moonlight://">打开 iOS Moonlight</a>
+    <input id="pinBox" type="tel" maxlength="4" placeholder="输入4位PIN" />
+    <button class="btn btn-teal" onclick="submitPin()">一键自动完成配对</button>
+    <div id="statusMsg" class="msg"></div>
+  </div>
+</div>
+<script>
+const qrAuth = {{jsAuth}};
+async function submitPin() {
+  const pin = document.getElementById('pinBox').value.trim();
+  const msg = document.getElementById('statusMsg');
+  if (!/^\d{4}$/.test(pin)) { msg.textContent = '请输入正确的 4 位数字 PIN'; return; }
+  msg.textContent = '正在自动向 Sunshine 提交 PIN...';
+  try {
+    const r = await fetch('/api/v1/autopair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin, clientName: 'iOS-Moonlight', os: 'iOS', auth: qrAuth })
+    });
+    const j = await r.json();
+    msg.textContent = j.ok ? '✅ 配对成功！切回 Moonlight 即可立即进入桌面' : ('❌ ' + (j.error || '配对失败'));
+  } catch (e) {
+    msg.textContent = '❌ 请求失败: ' + e.message;
+  }
+}
+</script>
+</body>
+</html>
+""";
+    }
+
+    private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
+    private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
+
+    public void Dispose()
+    {
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_app != null)
+        {
+            try { await _app.StopAsync(); } catch { }
+            await _app.DisposeAsync();
+            _app = null;
+        }
+    }
+}

@@ -1,0 +1,30 @@
+# Build outputs & caches
+.cache/
+bin/
+obj/
+publish/
+dist/
+android/build/
+
+# Downloaded binary runtime payloads (re-fetched via scripts/fetch-deps.ps1)
+payload/*.zip
+payload/*.apk
+payload/*.idsig
+
+# Unused legacy native library
+android/jniLibs/**/libeasytier_android_jni.so
+
+# Local IDE / OS / temp / secrets
+.vs/
+.vscode/
+*.user
+*.suo
+*.old
+*.log
+*.tmp
+*.keystore
+*.jks
+*.pfx
+Thumbs.db
+Desktop.ini
+.DS_Store

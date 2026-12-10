@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>MoonShineLink</AssemblyName>
+    <RootNamespace>MoonShineLink</RootNamespace>
+    <Version>3.0.0</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <Product>MoonShineLink</Product>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;dist\**;.cache\**;android\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app_logo.png" />
+    <EmbeddedResource Include="Assets\app.ico" />
+    <EmbeddedResource Include="payload\sunshine-win64.zip" Condition="Exists('payload\sunshine-win64.zip')" />
+    <EmbeddedResource Include="payload\frp-win64.zip" Condition="Exists('payload\frp-win64.zip')" />
+    <EmbeddedResource Include="payload\easytier-win64.zip" Condition="Exists('payload\easytier-win64.zip')" />
+    <EmbeddedResource Include="payload\moonlight-win64.zip" Condition="Exists('payload\moonlight-win64.zip')" />
+    <EmbeddedResource Include="payload\vdd-win64.zip" Condition="Exists('payload\vdd-win64.zip')" />
+    <EmbeddedResource Include="payload\MoonShineLink-Android.apk" Condition="Exists('payload\MoonShineLink-Android.apk')" />
+  </ItemGroup>
+
+</Project>
