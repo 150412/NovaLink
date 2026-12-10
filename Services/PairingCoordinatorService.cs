@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -190,6 +191,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             : (LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() ?? "127.0.0.1");
         string encName = Uri.EscapeDataString(_settings.Current.EffectiveDeviceName);
         string th = _tunnel.EffectiveTunnelHost;
+        string overlayIp = _tunnel.DetectedOverlayVpnIp;
         string ipv6 = _tunnel.EffectiveIpv6;
         string mac = SystemIntegrationService.GetPrimaryMacAddress();
         if (!mac.Contains(':')) mac = "";
@@ -207,7 +209,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             sb.Append($"&cp={_tunnel.EffectiveCoordPort}");
         if (_tunnel.EffectiveRtspPort != 48010)
             sb.Append($"&rp={_tunnel.EffectiveRtspPort}");
-        if (!string.IsNullOrWhiteSpace(th))
+        if (_settings.Current.EnableP2pHost)
+            sb.Append("&p2p=1");
+        if (_settings.Current.UseCustomRelay && !string.IsNullOrWhiteSpace(_settings.Current.CustomRelayAddress))
+            sb.Append($"&r={Uri.EscapeDataString(_settings.Current.CustomRelayAddress.Trim())}");
+        if (!string.IsNullOrWhiteSpace(overlayIp))
+            sb.Append($"&ts={Uri.EscapeDataString(overlayIp)}");
+        if (!string.IsNullOrWhiteSpace(th) && !string.Equals(th, overlayIp, StringComparison.OrdinalIgnoreCase))
             sb.Append($"&th={Uri.EscapeDataString(th)}");
         if (!string.IsNullOrWhiteSpace(ipv6))
             sb.Append($"&ipv6={ipv6}");
@@ -269,7 +277,11 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             deviceId = _settings.Current.DeviceId,
             hostName = _settings.Current.EffectiveDeviceName,
             sunshineReady = _sunshine.IsReady,
-            p2pRunning = _tunnel.IsAnyPenetrationReady,
+            p2pRunning = _easyTier.IsHostRunning || _tunnel.IsAnyPenetrationReady,
+            p2pRelayConnected = _easyTier.IsRelayConnected,
+            p2pNatType = _easyTier.DetectedNatType,
+            p2pLatency = _easyTier.BestRelayLatency,
+            overlayVpnIp = _tunnel.DetectedOverlayVpnIp,
             tunnelMode = _settings.Current.TunnelMode,
             tunnelHost = _tunnel.EffectiveTunnelHost,
             publicIpv6 = _tunnel.EffectiveIpv6,
@@ -433,6 +445,12 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             // Immediately cancel any pending auto-close timer (e.g. quality switch or quick reconnect)
             CancelPendingVddAutoClose();
             CancelVddOrphanWatch();
+
+            if (!string.IsNullOrWhiteSpace(req.ClientName))
+            {
+                _sunshine.ActiveClientLabel = req.ClientName.Trim();
+                DevicesUpdated?.Invoke();
+            }
 
             int w = req.Width >= 640 ? req.Width : 2352;
             int h = req.Height >= 480 ? req.Height : 1080;
@@ -663,6 +681,82 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.Json(new { ok = true });
         });
 
+        _app.MapPost("/api/v1/wol", async (HttpContext ctx) =>
+        {
+            var req = await JsonSerializer.DeserializeAsync<WolRequest>(ctx.Request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+            if (req == null || string.IsNullOrWhiteSpace(req.Mac))
+            {
+                return Results.Json(new { ok = false, error = "缺少 MAC 地址" }, statusCode: 400);
+            }
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
+            }
+            try
+            {
+                await SystemIntegrationService.SendWakeOnLanAsync(req.Mac.Trim());
+                _log($"[远程开机] 已发送 WOL 魔术包 -> {req.Mac.Trim()}");
+                return Results.Json(new { ok = true, mac = req.Mac.Trim() });
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, statusCode: 400);
+            }
+        });
+
+        _app.MapPost("/api/v1/terminal/exec", async (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowRemoteTerminal)
+            {
+                return Results.Json(new { ok = false, error = "电脑端安全设置中尚未开启「允许远程终端执行」" }, statusCode: 403);
+            }
+            var req = await JsonSerializer.DeserializeAsync<TerminalExecRequest>(ctx.Request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+            if (req == null || string.IsNullOrWhiteSpace(req.Command))
+            {
+                return Results.Json(new { ok = false, error = "缺少执行命令" }, statusCode: 400);
+            }
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权访问远程终端" }, statusCode: 401);
+            }
+            try
+            {
+                string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(req.Command));
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                if (proc == null) return Results.Json(new { ok = false, error = "无法启动 PowerShell" }, statusCode: 500);
+
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                cts.CancelAfter(TimeSpan.FromSeconds(10));
+                var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+                var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+                await proc.WaitForExitAsync(cts.Token);
+                string stdout = await outTask;
+                string stderr = await errTask;
+                if (stdout.Length > 16384) stdout = stdout[..16384] + "\n...[已截断]";
+                if (stderr.Length > 8192) stderr = stderr[..8192] + "\n...[已截断]";
+                _log($"[远程终端] 执行命令 (exit={proc.ExitCode}): {req.Command.Trim()}");
+                return Results.Json(new { ok = true, exitCode = proc.ExitCode, stdout, stderr });
+            }
+            catch (OperationCanceledException)
+            {
+                return Results.Json(new { ok = false, error = "命令执行超时 (10s)" }, statusCode: 408);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, statusCode: 500);
+            }
+        });
+
         _app.MapGet("/download/apk", () =>
         {
             if (!File.Exists(_extractor.AndroidApkPath))
@@ -786,8 +880,10 @@ async function submitPin() {
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
-    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth);
+    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null);
     private sealed record ReleaseDisplayRequest(string? Auth, string? Reason);
+    private sealed record WolRequest(string? Mac, string? Auth);
+    private sealed record TerminalExecRequest(string? Command, string? Auth);
 
     public void Dispose()
     {

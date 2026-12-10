@@ -52,6 +52,7 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import com.easytier.jni.EasyTierJNI;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.av.audio.AudioRenderer;
@@ -61,6 +62,7 @@ import com.limelight.nvstream.protocol.CertKeyStore;
 import com.limelight.nvstream.protocol.GameStreamAutoPairer;
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
+import com.moonshinelink.app.net.P2pTunnelManager;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
@@ -275,6 +277,9 @@ public class StreamActivity extends Activity {
     private volatile GameStreamHttp activeHttpClient = null;
     private final AtomicInteger decodedFrameCounter = new AtomicInteger(0);
     private volatile boolean isWanPenetration = false;
+    private volatile boolean usingEasyTierP2p = false;
+    private volatile boolean isDirectP2pRoute = false;
+    private volatile Thread releaseDisplayThread = null;
     private volatile String activeRouteTag = "UDP LAN";
     private volatile String activeRouteDetail = "局域网极速直连";
     private volatile int activeHttpPort = 47989;
@@ -575,7 +580,7 @@ public class StreamActivity extends Activity {
         final int cPort = activeCoordPort;
         final String auth = endpoint != null && endpoint.auth != null ? endpoint.auth : "";
         final GameStreamHttp httpRef = activeHttpClient;
-        new Thread(() -> {
+        Thread t = new Thread(() -> {
             if (httpRef != null) {
                 try { httpRef.cancelCurrentApp(); } catch (Throwable ignored) {}
             }
@@ -586,7 +591,9 @@ public class StreamActivity extends Activity {
                 body.put("reason", reason);
                 GameStreamHttp.postJson(url, body.toString(), 4000);
             } catch (Throwable ignored) {}
-        }, "MoonShine-ReleaseVdd").start();
+        }, "MoonShine-ReleaseVdd");
+        releaseDisplayThread = t;
+        t.start();
     }
 
     private static int align8Width(int v) {
@@ -2917,16 +2924,29 @@ public class StreamActivity extends Activity {
     }
 
     private void applyAdaptiveWanParameters() {
+        width = requestedWidth;
+        height = requestedHeight;
+        fps = requestedFps;
+        bitrateKbps = requestedBitrateKbps;
         if (!isWanPenetration || !p2pSmartOpt) return;
         // Preserve exact phone aspect ratio even when capping WAN resolution/bitrate!
         double aspect = (double) phoneNativeW / Math.max(1, phoneNativeH);
-        if (qualityLevel == 0 && requestedHeight > 1080) {
-            height = align8Height(1080);
-            width = align8Width((int) Math.round(height * aspect));
-        }
         fps = Math.min(requestedFps, 60);
-        int wanCapKbps = qualityLevel == 0 ? 20000 : (qualityLevel == 1 ? 10000 : (qualityLevel == 2 ? 6000 : 4000));
-        bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
+        if (usingEasyTierP2p && !isDirectP2pRoute) {
+            if (qualityLevel == 0 && requestedHeight > 1080) {
+                height = align8Height(1080);
+                width = align8Width((int) Math.round(height * aspect));
+            }
+            int relayCapKbps = qualityLevel == 0 ? 10000 : (qualityLevel == 1 ? 8000 : (qualityLevel == 2 ? 6000 : 4000));
+            bitrateKbps = Math.min(requestedBitrateKbps, relayCapKbps);
+        } else {
+            if (qualityLevel == 0 && requestedHeight > 1440) {
+                height = align8Height(1440);
+                width = align8Width((int) Math.round(height * aspect));
+            }
+            int wanCapKbps = qualityLevel == 0 ? 25000 : (qualityLevel == 1 ? 14000 : (qualityLevel == 2 ? 8000 : 4000));
+            bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
+        }
     }
 
     private boolean preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps) {
@@ -2939,6 +2959,12 @@ public class StreamActivity extends Activity {
             body.put("fps", targetFps);
             body.put("phoneW", phoneNativeW);
             body.put("phoneH", phoneNativeH);
+            String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+            String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+            String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
+                    ? (mfg + " " + mdl)
+                    : (!mdl.isEmpty() ? mdl : "Android");
+            body.put("clientName", clientName);
             body.put("auth", endpoint.auth != null ? endpoint.auth : "");
             String resp = GameStreamHttp.postJson(url, body.toString(), 28000);
             if (resp != null && !resp.isEmpty()) {
@@ -3118,18 +3144,23 @@ public class StreamActivity extends Activity {
     }
 
     /**
-     * High-speed Parallel Multi-Route Racing (v3.1):
-     * Races LAN IPv4 (220ms priority head-start), FRP/UPnP/DDNS tunnelHost, and Native Public IPv6 simultaneously.
-     * Cuts typical 4G/5G connect time from 6-11s down to < 400ms!
+     * 3-Tier Parallel Multi-Route Racing (v4.0):
+     * Tier 1: Ultra-fast LAN IPv4 probe (260ms head start).
+     * Tier 2: Parallel race of LAN, Tailscale/ZeroTier overlay IPv4, FRP/DDNS tunnelHost, and IPv6.
+     * Tier 3: Zero-config EasyTier v2.6.4 UDP NAT hole-punching + domestic low-latency relay fallback.
      */
     private String resolveTargetHostParallel() throws Exception {
+        usingEasyTierP2p = false;
+        isDirectP2pRoute = false;
         final String lanIp = endpoint.lanIp != null ? endpoint.lanIp.trim() : "";
+        final String overlayIp = endpoint.overlayVpnIp != null ? endpoint.overlayVpnIp.trim().replace("[", "").replace("]", "") : "";
         final String th = endpoint.tunnelHost != null ? endpoint.tunnelHost.trim().replace("[", "").replace("]", "") : "";
         final String v6 = endpoint.publicIpv6 != null ? endpoint.publicIpv6.trim().replace("[", "").replace("]", "") : "";
+        final String devId = endpoint.deviceId != null ? endpoint.deviceId.replaceAll("[^0-9]", "") : "";
 
-        // Ultra-fast LAN check first (220ms head start) unless user forced WAN
+        // Tier 1: Ultra-fast LAN check first (260ms head start) unless user forced WAN
         if (!endpoint.isP2p && !lanIp.isEmpty()) {
-            setStatus("正在极速探测局域网与穿透通道...");
+            setStatus("正在极速探测局域网与异地通道...");
             long t0 = System.currentTimeMillis();
             if (tcpProbeFast(lanIp, endpoint.coordPort, 260)) {
                 return applyWinner(new RouteResult(lanIp, endpoint.httpPort, endpoint.httpsPort, endpoint.coordPort, endpoint.rtspPort,
@@ -3141,8 +3172,8 @@ public class StreamActivity extends Activity {
             }
         }
 
-        // Launch all available routes concurrently!
-        ExecutorService pool = Executors.newFixedThreadPool(3);
+        // Tier 2: Race direct LAN + Overlay VPN (Tailscale/ZeroTier) + FRP/DDNS + IPv6 concurrently!
+        ExecutorService pool = Executors.newFixedThreadPool(4);
         final AtomicReference<RouteResult> winner = new AtomicReference<>();
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicInteger pending = new AtomicInteger(0);
@@ -3160,6 +3191,30 @@ public class StreamActivity extends Activity {
                     } else if (endpoint.coordPort != 47991 && pingCoordinator(lanIp, 47991, 900)) {
                         if (winner.compareAndSet(null, new RouteResult(lanIp, 47989, 47984,
                                 47991, 48010, false, "UDP LAN", "局域网极速直连", Math.max(1, System.currentTimeMillis() - t0)))) {
+                            latch.countDown();
+                        }
+                    }
+                } finally {
+                    if (pending.decrementAndGet() == 0) latch.countDown();
+                }
+            });
+        }
+
+        if (!overlayIp.isEmpty()) {
+            pending.incrementAndGet();
+            pool.execute(() -> {
+                try {
+                    long t0 = System.currentTimeMillis();
+                    if (pingCoordinator(overlayIp, endpoint.coordPort, 2200) || pingSunshineHttp(overlayIp, endpoint.httpPort, 2000)) {
+                        if (winner.compareAndSet(null, new RouteResult(overlayIp, endpoint.httpPort, endpoint.httpsPort,
+                                endpoint.coordPort, endpoint.rtspPort, true, "UDP VPN", "Tailscale/ZeroTier 组网直连",
+                                Math.max(1, System.currentTimeMillis() - t0)))) {
+                            latch.countDown();
+                        }
+                    } else if (endpoint.coordPort != 47991 && (pingCoordinator(overlayIp, 47991, 2000) || pingSunshineHttp(overlayIp, 47989, 1800))) {
+                        if (winner.compareAndSet(null, new RouteResult(overlayIp, 47989, 47984,
+                                47991, 48010, true, "UDP VPN", "Tailscale/ZeroTier 组网直连",
+                                Math.max(1, System.currentTimeMillis() - t0)))) {
                             latch.countDown();
                         }
                     }
@@ -3215,7 +3270,8 @@ public class StreamActivity extends Activity {
         }
 
         if (pending.get() > 0) {
-            latch.await(4500, TimeUnit.MILLISECONDS);
+            setStatus("正在并行探测局域网、虚拟组网与穿透通道...");
+            latch.await(3600, TimeUnit.MILLISECONDS);
         }
         pool.shutdownNow();
 
@@ -3224,17 +3280,59 @@ public class StreamActivity extends Activity {
             return applyWinner(res);
         }
 
+        // Tier 3: Zero-config built-in EasyTier v2.6.4 UDP NAT hole-punching + domestic low-latency relay
+        if (endpoint.p2pEnabled && devId.length() == 9) {
+            if (!EasyTierJNI.isAvailable()) {
+                throw new IllegalStateException("当前手机架构不支持内置 EasyTier P2P 内核 (" + EasyTierJNI.getLoadError() + ")，请使用 Tailscale 或 FRP 直连");
+            }
+            setStatus("正在通过 EasyTier 智能打洞直连电脑 (无需 IPv6)...");
+            P2pTunnelManager.startTunnel(devId, endpoint.customRelays);
+            long startMs = System.currentTimeMillis();
+            long deadline = startMs + 16000L;
+            while (!destroyed.get() && System.currentTimeMillis() < deadline) {
+                P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+                setStatus(pi.summary);
+                long elapsedMs = System.currentTimeMillis() - startMs;
+                if ((pi.hostFound || elapsedMs >= 1800) && pingCoordinator("127.0.0.1", 47991, 900)) {
+                    if (!pi.isDirectP2p) {
+                        for (int u = 0; u < 6 && !destroyed.get(); u++) {
+                            try { Thread.sleep(300); } catch (InterruptedException ignored) { break; }
+                            P2pTunnelManager.ProgressInfo up = P2pTunnelManager.inspectProgress();
+                            setStatus(up.summary);
+                            if (up.isDirectP2p) {
+                                pi = up;
+                                break;
+                            }
+                        }
+                    }
+                    usingEasyTierP2p = true;
+                    isDirectP2pRoute = pi.isDirectP2p;
+                    return applyWinner(new RouteResult("127.0.0.1", 47989, 47984, 47991, 48010, true,
+                            pi.hudBadge(),
+                            pi.isDirectP2p ? "EasyTier UDP 直连打洞" : "EasyTier 国内低延迟中继",
+                            pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : 35));
+                }
+                try { Thread.sleep(350); } catch (InterruptedException ignored) { break; }
+            }
+            P2pTunnelManager.stopTunnel();
+            if (destroyed.get()) return "";
+            throw new IllegalStateException("EasyTier P2P 连接超时：请确认电脑端月光闪连 v4.0 已运行且异地 P2P 引擎在线");
+        }
+
+        if (!overlayIp.isEmpty()) {
+            throw new IllegalStateException("无法连接组网地址 " + overlayIp + "（请确认手机与电脑已登录同一 Tailscale/ZeroTier 账号）");
+        }
         if (!th.isEmpty()) {
             throw new IllegalStateException("无法连接穿透地址 " + th + "（请确认电脑端 FRP 在线且端口已放行）");
         }
         if (!v6.isEmpty()) {
-            throw new IllegalStateException("无法连接公网 IPv6（请确认手机当前网络支持 IPv6，且家里路由器未拦截入站；或改用 FRP 穿透）");
+            throw new IllegalStateException("无法连接公网 IPv6（请改用设备码 EasyTier 免配置 P2P 或 Tailscale）");
         }
         if (!lanIp.isEmpty()) {
             return applyWinner(new RouteResult(lanIp, endpoint.httpPort, endpoint.httpsPort, endpoint.coordPort, endpoint.rtspPort,
                     false, "UDP LAN", "局域网直连", 0));
         }
-        throw new IllegalStateException("缺少有效的局域网 IP、FRP 穿透地址或公网 IPv6");
+        throw new IllegalStateException("缺少有效的 9 位设备码、Tailscale IP 或穿透地址");
     }
 
     private String applyWinner(RouteResult r) {
@@ -3367,6 +3465,14 @@ public class StreamActivity extends Activity {
                         if (tcpProbeFast(activeResolvedHost, activeCoordPort, 1200)) {
                             lastMeasuredRttMs = Math.max(1, System.currentTimeMillis() - t0);
                         }
+                        if (usingEasyTierP2p) {
+                            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+                            if (pi.hostFound) {
+                                isDirectP2pRoute = pi.isDirectP2p;
+                                activeRouteTag = pi.hudBadge();
+                                activeRouteDetail = pi.isDirectP2p ? "EasyTier UDP 直连打洞" : "EasyTier 国内低延迟中继";
+                            }
+                        }
                     }
                 } catch (InterruptedException e) {
                     break;
@@ -3434,11 +3540,19 @@ public class StreamActivity extends Activity {
         if (!isSwitchingStream) {
             notifyPcReleaseDisplayOnce("activity_destroy");
         }
+        final boolean stopP2pAfterTeardown = !isSwitchingStream && usingEasyTierP2p;
+        final Thread relThread = releaseDisplayThread;
         new Thread(() -> {
             try { MoonBridge.interruptConnection(); } catch (Throwable ignored) {}
             synchronized (MoonBridge.class) {
                 try { MoonBridge.stopConnection(); } catch (Throwable ignored) {}
                 try { MoonBridge.cleanupBridge(); } catch (Throwable ignored) {}
+            }
+            if (stopP2pAfterTeardown) {
+                if (relThread != null) {
+                    try { relThread.join(2500); } catch (InterruptedException ignored) {}
+                }
+                P2pTunnelManager.stopTunnel();
             }
         }, "MoonShine-Teardown").start();
         super.onDestroy();

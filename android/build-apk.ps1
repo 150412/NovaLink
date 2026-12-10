@@ -91,7 +91,7 @@ try {
         Write-Output "  Added $($dex.Name)"
     }
 
-    $soFiles = Get-ChildItem $JniLibsDir -Filter 'libmoonlight-core.so' -Recurse
+    $soFiles = Get-ChildItem $JniLibsDir -Filter '*.so' -Recurse
     foreach ($so in $soFiles) {
         $abi = $so.Directory.Name
         $entryName = "lib/$abi/$($so.Name)"

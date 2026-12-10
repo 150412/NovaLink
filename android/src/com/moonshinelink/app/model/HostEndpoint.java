@@ -12,6 +12,7 @@ public class HostEndpoint implements Serializable {
     public String lanIp = "";
     public String tunnelHost = "";   // FRP domain/IP, UPnP public IPv4, or Custom DDNS
     public String publicIpv6 = "";   // Native public IPv6 direct penetration address
+    public String overlayVpnIp = ""; // Tailscale (100.x) / ZeroTier overlay IPv4
     public String macAddress = "";
     public int httpPort = 47989;
     public int httpsPort = 47984;
@@ -20,12 +21,14 @@ public class HostEndpoint implements Serializable {
     public String auth = "";
     public String customRelays = "";
     public boolean isP2p = false;    // True when user explicitly initiates WAN penetration connect
+    public boolean p2pEnabled = true; // PC EasyTier v2.6.4 zero-config P2P hole-punching enabled
     public boolean sunshineReady = false;
     public boolean pinned = false;
     public long lastConnectedMs = 0L;
 
     public String stableKey() {
         if (deviceId != null && !deviceId.isEmpty()) return "id_" + deviceId;
+        if (overlayVpnIp != null && !overlayVpnIp.isEmpty()) return "ts_" + overlayVpnIp;
         if (tunnelHost != null && !tunnelHost.isEmpty()) return "th_" + tunnelHost;
         if (publicIpv6 != null && !publicIpv6.isEmpty()) return "v6_" + publicIpv6;
         if (lanIp != null && !lanIp.isEmpty()) return "ip_" + lanIp;
@@ -34,12 +37,14 @@ public class HostEndpoint implements Serializable {
 
     public String preferredFileTransferHost() {
         if (isP2p) {
+            if (overlayVpnIp != null && !overlayVpnIp.isEmpty()) return overlayVpnIp;
             if (tunnelHost != null && !tunnelHost.isEmpty()) return tunnelHost;
             if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
             if (lanIp != null && !lanIp.isEmpty()) return lanIp;
             return "";
         }
         if (lanIp != null && !lanIp.isEmpty()) return lanIp;
+        if (overlayVpnIp != null && !overlayVpnIp.isEmpty()) return overlayVpnIp;
         if (tunnelHost != null && !tunnelHost.isEmpty()) return tunnelHost;
         if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
         return "";
@@ -57,6 +62,7 @@ public class HostEndpoint implements Serializable {
         o.put("lanIp", lanIp != null ? lanIp : "");
         o.put("tunnelHost", tunnelHost != null ? tunnelHost : "");
         o.put("publicIpv6", publicIpv6 != null ? publicIpv6 : "");
+        o.put("overlayVpnIp", overlayVpnIp != null ? overlayVpnIp : "");
         o.put("macAddress", macAddress != null ? macAddress : "");
         o.put("httpPort", httpPort);
         o.put("httpsPort", httpsPort);
@@ -65,6 +71,7 @@ public class HostEndpoint implements Serializable {
         o.put("auth", auth != null ? auth : "");
         o.put("customRelays", customRelays != null ? customRelays : "");
         o.put("isP2p", isP2p);
+        o.put("p2pEnabled", p2pEnabled);
         o.put("pinned", pinned);
         o.put("lastConnectedMs", lastConnectedMs);
         return o;
@@ -77,6 +84,7 @@ public class HostEndpoint implements Serializable {
         ep.lanIp = o.optString("lanIp", "");
         ep.tunnelHost = o.optString("tunnelHost", "");
         ep.publicIpv6 = o.optString("publicIpv6", "");
+        ep.overlayVpnIp = o.optString("overlayVpnIp", "");
         ep.macAddress = o.optString("macAddress", "");
         ep.httpPort = o.optInt("httpPort", 47989);
         ep.httpsPort = o.optInt("httpsPort", 47984);
@@ -85,6 +93,7 @@ public class HostEndpoint implements Serializable {
         ep.auth = o.optString("auth", "");
         ep.customRelays = o.optString("customRelays", "");
         ep.isP2p = o.optBoolean("isP2p", false);
+        ep.p2pEnabled = o.optBoolean("p2pEnabled", true);
         ep.pinned = o.optBoolean("pinned", false);
         ep.lastConnectedMs = o.optLong("lastConnectedMs", 0L);
         return ep;
@@ -111,6 +120,12 @@ public class HostEndpoint implements Serializable {
                 if (v6 != null && !v6.isEmpty()) ep.publicIpv6 = v6.trim().replace("[", "").replace("]", "");
                 String mac = uri.getQueryParameter("mac");
                 if (mac != null && !mac.isEmpty()) ep.macAddress = mac;
+                String ts = uri.getQueryParameter("ts");
+                if (ts != null && !ts.isEmpty()) ep.overlayVpnIp = ts.trim();
+                String r = uri.getQueryParameter("r");
+                if (r != null && !r.isEmpty()) ep.customRelays = r.trim();
+                String p2p = uri.getQueryParameter("p2p");
+                ep.p2pEnabled = !("0".equals(p2p) || "false".equalsIgnoreCase(p2p));
                 String name = uri.getQueryParameter("name");
                 if (name != null && !name.isEmpty()) ep.hostName = name;
                 String auth = uri.getQueryParameter("auth");

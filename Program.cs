@@ -14,9 +14,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v3_2_1";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v3_2_1";
-    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v3_2_1";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v4_0_0";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v4_0_0";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v4_0_0";
 
     [STAThread]
     public static int Main(string[] args)
@@ -101,6 +101,7 @@ public static class Program
         await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, Log);
 
         await sunshine.StartAsync();
+        easyTier.StartHostNode();
         discovery.Start();
         await coordinator.StartAsync();
         await tunnel.StartOrRefreshAsync();
@@ -314,10 +315,11 @@ public static class Program
                     }
                 }
                 await sunshine.StartAsync(cts.Token);
+                easyTier.StartHostNode();
                 discovery.Start();
                 await coordinator.StartAsync(cts.Token);
                 await tunnel.StartOrRefreshAsync(cts.Token);
-                Log($"月光闪连 PRO v{AppSettings.AppVersionString} 就绪！内网穿透状态: {tunnel.GetTopStatusBadgeText()}");
+                Log($"月光闪连 MoonShineLink v{AppSettings.AppVersionString} 就绪！{tunnel.GetTopStatusBadgeText()}");
             }
             catch (Exception ex)
             {
@@ -384,6 +386,7 @@ public static class Program
         await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, Log);
 
         await sunshine.StartAsync();
+        easyTier.StartHostNode();
         discovery.Start();
         await coordinator.StartAsync();
         await tunnel.StartOrRefreshAsync();
@@ -396,10 +399,10 @@ public static class Program
             throw new InvalidOperationException("Sunshine /serverinfo did not return status_code=200");
         Log($"CHECK 1 PASS: Sunshine /serverinfo OK (encoder={sunshine.DetectedEncoderSummary})");
 
-        // 2. Verify bundled FRP v0.72 + IPv6/UPnP Intranet Penetration engine
+        // 2. Verify EasyTier P2P Physical-NIC Bypass + bundled FRP v0.72 + Overlay auto-detect
         if (!File.Exists(extractor.FrpcExePath))
             throw new InvalidOperationException("Missing extracted frpc.exe payload");
-        Log($"CHECK 2 PASS: Intranet Penetration Engine OK (frpc present, ipv6={tunnel.PublicIpv6}, status={tunnel.GetTopStatusBadgeText()})");
+        Log($"CHECK 2 PASS: P2P Engine OK (easytierRunning={easyTier.IsHostRunning}, physIp={easyTier.BoundPhysicalIp}, proxyBypass={easyTier.ProxyBypassActive}, overlay={tunnel.DetectedOverlayVpnIp}, badge={tunnel.GetTopStatusBadgeText()})");
 
         // 2b. Verify bundled VDD driver extracted & 2K 120Hz + 16-aligned phone fullscreen XML
         if (!File.Exists(extractor.VddInfPath))

@@ -27,51 +27,252 @@ public static class SystemIntegrationService
     {
         new CommunityRelayNode
         {
-            Name = "唯爱公益高速中继 (主力)",
-            Region = "国内高速 BGP",
-            ProtocolTag = "TCP+UDP 混合",
+            Name = "国内 BGP 低延迟信令 · TCP（主力推荐）",
+            Region = "国内厦门 BGP",
+            ProtocolTag = "TCP 稳定打洞",
             Uri = "tcp://easytier.weiai.org.cn:11010",
             Host = "easytier.weiai.org.cn",
             Port = 11010
         },
         new CommunityRelayNode
         {
-            Name = "EasyTier 社区双线节点",
-            Region = "国内多线",
-            ProtocolTag = "TCP+UDP 混合",
+            Name = "国内 BGP 低延迟信令 · UDP（低延迟首选）",
+            Region = "国内厦门 BGP",
+            ProtocolTag = "UDP 直连信令",
+            Uri = "udp://easytier.weiai.org.cn:11010",
+            Host = "easytier.weiai.org.cn",
+            Port = 11010
+        },
+        new CommunityRelayNode
+        {
+            Name = "EasyTier 社区双线节点（备用）",
+            Region = "海外多线备用",
+            ProtocolTag = "TCP+UDP",
             Uri = "tcp://225284.xyz:11010",
             Host = "225284.xyz",
             Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "EasyTier 官方社区节点",
-            Region = "全球加速",
-            ProtocolTag = "TCP 稳定",
-            Uri = "tcp://public.easytier.net:11010",
-            Host = "public.easytier.net",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "社区备用节点 (广州/华南)",
-            Region = "华南电信/联通",
-            ProtocolTag = "TCP+UDP 混合",
-            Uri = "tcp://et.ie12vps.xyz:11010",
-            Host = "et.ie12vps.xyz",
-            Port = 11010
         }
     };
+
+    private static bool IsProxyOrVirtualInterface(NetworkInterface ni)
+    {
+        if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+            return true;
+        string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
+        return desc.Contains("clash") || desc.Contains("flclash") || desc.Contains("mihomo") || desc.Contains("wintun")
+               || desc.Contains("sing-box") || desc.Contains("nekoray") || desc.Contains("v2ray")
+               || desc.Contains("tailscale") || desc.Contains("zerotier") || desc.Contains("easytier")
+               || desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("vbox")
+               || desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("wsl")
+               || desc.Contains("tap-windows") || desc.Contains("wireguard");
+    }
+
+    /// <summary>
+    /// Returns the real physical Ethernet/WLAN IPv4 (e.g. 192.168.1.10), completely ignoring Clash TUN / VPN / virtual NICs.
+    /// </summary>
+    public static string DetectPhysicalLanIPv4()
+    {
+        var candidates = new List<(int Score, string Ip)>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (IsProxyOrVirtualInterface(ni)) continue;
+                var props = ni.GetIPProperties();
+                bool hasGateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(g.Address));
+                bool isEth = ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet;
+                foreach (var ua in props.UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    byte[] b = ua.Address.GetAddressBytes();
+                    if (b[0] == 127 || (b[0] == 169 && b[1] == 254) || (b[0] == 198 && (b[1] == 18 || b[1] == 19))) continue;
+                    int score = (hasGateway ? 0 : 100) + (isEth ? 0 : 10);
+                    candidates.Add((score, ua.Address.ToString()));
+                }
+            }
+        }
+        catch { }
+        return candidates.OrderBy(c => c.Score).Select(c => c.Ip).FirstOrDefault() ?? "";
+    }
+
+    public static bool IsProxyTunAdapterActive(out string proxyName)
+    {
+        proxyName = "";
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                string raw = (ni.Name + " " + ni.Description);
+                string low = raw.ToLowerInvariant();
+                if (low.Contains("flclash") || low.Contains("clash") || low.Contains("mihomo") || low.Contains("sing-box") || low.Contains("nekoray"))
+                {
+                    proxyName = ni.Name;
+                    return true;
+                }
+                if (low.Contains("wintun"))
+                {
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            byte[] b = ua.Address.GetAddressBytes();
+                            if (b[0] == 198 && (b[1] == 18 || b[1] == 19))
+                            {
+                                proxyName = ni.Name;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>
+    /// Auto-detects active Tailscale (100.64.0.0/10) or ZeroTier managed virtual adapter IPv4 on this PC.
+    /// </summary>
+    public static (string Ip, string Provider) DetectOverlayVpnIPv4()
+    {
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                string low = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                bool isTs = low.Contains("tailscale");
+                bool isZt = low.Contains("zerotier");
+                if (!isTs && !isZt) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    string ip = ua.Address.ToString();
+                    if (!string.IsNullOrWhiteSpace(ip))
+                    {
+                        return (ip, isTs ? "Tailscale" : "ZeroTier");
+                    }
+                }
+            }
+            // Also check CGNAT 100.64.0.0/10 on non-proxy tunnel adapters (some Tailscale installs name NIC "Local Area Connection")
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                string low = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                if (low.Contains("clash") || low.Contains("mihomo")) continue;
+                if (ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel && !low.Contains("wintun") && !low.Contains("wireguard")) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    byte[] b = ua.Address.GetAddressBytes();
+                    if (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
+                    {
+                        return (ua.Address.ToString(), "Tailscale");
+                    }
+                }
+            }
+        }
+        catch { }
+        return ("", "");
+    }
+
+    /// <summary>
+    /// Resolves host to real domestic IPv4 via raw UDP DNS query to 223.5.5.5 / 119.29.29.29 bound strictly to physical LAN IPv4,
+    /// completely bypassing Clash/FlClash Fake-IP (198.18.0.0/15) hijacking!
+    /// </summary>
+    public static string ResolveIPv4DirectViaPhysicalNic(string hostOrIp, string? localPhysicalIp = null, int timeoutMs = 1600)
+    {
+        if (string.IsNullOrWhiteSpace(hostOrIp)) return "";
+        string target = hostOrIp.Trim().Trim('[', ']');
+        if (IPAddress.TryParse(target, out var literal))
+        {
+            if (literal.AddressFamily == AddressFamily.InterNetwork)
+            {
+                byte[] b = literal.GetAddressBytes();
+                if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return "";
+                return literal.ToString();
+            }
+            return "";
+        }
+
+        string? bindIp = !string.IsNullOrWhiteSpace(localPhysicalIp) ? localPhysicalIp : DetectPhysicalLanIPv4();
+        IPAddress bindAddr = IPAddress.TryParse(bindIp, out var parsed) ? parsed : IPAddress.Any;
+
+        foreach (string dnsServer in new[] { "223.5.5.5", "119.29.29.29" })
+        {
+            try
+            {
+                using var udp = new UdpClient(new IPEndPoint(bindAddr, 0));
+                udp.Client.ReceiveTimeout = timeoutMs;
+                var pkt = new List<byte> { 0x4D, 0x53, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+                foreach (string lbl in target.Split('.', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    byte[] lblBytes = System.Text.Encoding.ASCII.GetBytes(lbl);
+                    pkt.Add((byte)lblBytes.Length);
+                    pkt.AddRange(lblBytes);
+                }
+                pkt.Add(0x00);
+                pkt.Add(0x00); pkt.Add(0x01); // Type A
+                pkt.Add(0x00); pkt.Add(0x01); // Class IN
+                byte[] req = pkt.ToArray();
+                udp.Send(req, req.Length, new IPEndPoint(IPAddress.Parse(dnsServer), 53));
+                var remoteEp = new IPEndPoint(IPAddress.Any, 0);
+                byte[] resp = udp.Receive(ref remoteEp);
+                int idx = req.Length;
+                int anCount = resp.Length >= 8 ? ((resp[6] << 8) | resp[7]) : 0;
+                for (int a = 0; a < anCount && idx + 12 <= resp.Length; a++)
+                {
+                    if ((resp[idx] & 0xC0) == 0xC0) idx += 2;
+                    else
+                    {
+                        while (idx < resp.Length && resp[idx] != 0) idx += resp[idx] + 1;
+                        idx++;
+                    }
+                    if (idx + 10 > resp.Length) break;
+                    int rType = (resp[idx] << 8) | resp[idx + 1];
+                    int rdLen = (resp[idx + 8] << 8) | resp[idx + 9];
+                    idx += 10;
+                    if (rType == 1 && rdLen == 4 && idx + 4 <= resp.Length)
+                    {
+                        if (!(resp[idx] == 198 && (resp[idx + 1] == 18 || resp[idx + 1] == 19)))
+                        {
+                            return $"{resp[idx]}.{resp[idx + 1]}.{resp[idx + 2]}.{resp[idx + 3]}";
+                        }
+                    }
+                    idx += rdLen;
+                }
+            }
+            catch { }
+        }
+        return "";
+    }
 
     public static async Task<int> MeasureTcpLatencyMsAsync(string host, int port, int timeoutMs = 2500, CancellationToken ct = default)
     {
         try
         {
+            string physIp = DetectPhysicalLanIPv4();
+            string target = ResolveIPv4DirectViaPhysicalNic(host, physIp, Math.Min(1500, timeoutMs));
+            if (string.IsNullOrWhiteSpace(target)) target = host;
+
             var sw = Stopwatch.StartNew();
-            using var client = new TcpClient();
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            if (IPAddress.TryParse(physIp, out var localAddr))
+            {
+                socket.Bind(new IPEndPoint(localAddr, 0));
+            }
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
-            await client.ConnectAsync(host, port, cts.Token);
+            if (IPAddress.TryParse(target, out var remoteIp))
+            {
+                await socket.ConnectAsync(new IPEndPoint(remoteIp, port), cts.Token);
+            }
+            else
+            {
+                await socket.ConnectAsync(target, port, cts.Token);
+            }
             sw.Stop();
             return Math.Max(1, (int)sw.ElapsedMilliseconds);
         }

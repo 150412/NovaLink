@@ -226,9 +226,9 @@ public class MainActivity extends Activity {
             cBorder = 0xFFE2EBF2;
             cText = 0xFF0F172A;
             cSubText = 0xFF64748B;
-            cAccent = 0xFF0284C7;
-            cAccentDark = 0xFF0D9488;
-            cAccentSoft = 0xFFE6F4FA;
+            cAccent = 0xFF1677FF;
+            cAccentDark = 0xFF0958D9;
+            cAccentSoft = 0xFFE6F4FF;
             cInput = 0xFFF8FAFC;
             cNavBg = 0xFAFFFFFF;
         }
@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
         // Clean Top 2-Column Quick Connect Tiles (Reference Image 2 crisp side-by-side white cards!)
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout tileScan = makeFeatureTile(StreamIcons.SCAN, 0xFF0284C7, "扫码连接", "扫电脑二维码 >",
+        LinearLayout tileScan = makeFeatureTile(StreamIcons.SCAN, 0xFF1677FF, "扫码连接", "扫电脑二维码 >",
                 v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR));
         LinearLayout tileLink = makeFeatureTile(StreamIcons.LINK, 0xFF0D9488, "口令接入", "粘贴连接链接 >",
                 v -> showQuickLinkConnectDialog());
@@ -473,13 +473,13 @@ public class MainActivity extends Activity {
         savedCard.addView(savedHostsContainer, topLp(6));
         root.addView(savedCard, cardLp());
 
-        // Direct Intranet Penetration Card (FRP / Public IPv6 / DDNS)
+        // Direct WAN Penetration Card (Device ID EasyTier P2P / Tailscale / FRP / DDNS)
         LinearLayout tunnelCard = makeCard();
-        tunnelCard.addView(makeSectionTitle("内网穿透直连"));
-        tunnelCard.addView(makeHint("输入 FRP 域名、公网 IPv6 或 DDNS 地址"));
+        tunnelCard.addView(makeSectionTitle("异地直连（设备码 / 组网 / 穿透）"));
+        tunnelCard.addView(makeHint("输入电脑 9 位设备码（推荐，无需 IPv6），或 Tailscale / FRP 地址"));
 
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        inputTunnelHost = makeEditText("穿透地址（FRP 域名或公网 IPv6）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        inputTunnelHost = makeEditText("9 位设备码（如 882 310 492）或穿透地址", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         inputTunnelHost.setText(sp.getString("last_tunnel_host", ""));
 
         LinearLayout portRow = new LinearLayout(this);
@@ -636,7 +636,15 @@ public class MainActivity extends Activity {
             nameTv.setTypeface(null, Typeface.BOLD);
 
             StringBuilder meta = new StringBuilder();
-            if (ep.lanIp != null && !ep.lanIp.isEmpty()) meta.append("LAN ").append(ep.lanIp);
+            if (ep.deviceId != null && ep.deviceId.length() == 9) meta.append(ep.displayCode());
+            if (ep.lanIp != null && !ep.lanIp.isEmpty()) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append("LAN ").append(ep.lanIp);
+            }
+            if (ep.overlayVpnIp != null && !ep.overlayVpnIp.isEmpty()) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append("Tailscale");
+            }
             if (ep.tunnelHost != null && !ep.tunnelHost.isEmpty()) {
                 if (meta.length() > 0) meta.append(" · ");
                 meta.append("穿透 ").append(ep.tunnelHost);
@@ -644,6 +652,10 @@ public class MainActivity extends Activity {
             if (ep.publicIpv6 != null && !ep.publicIpv6.isEmpty()) {
                 if (meta.length() > 0) meta.append(" · ");
                 meta.append("IPv6");
+            }
+            if (ep.p2pEnabled && ep.deviceId != null && ep.deviceId.length() == 9) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append("P2P");
             }
             if (ep.macAddress != null && !ep.macAddress.isEmpty()) meta.append(" · WoL");
             TextView metaTv = new TextView(this);
@@ -1455,7 +1467,7 @@ public class MainActivity extends Activity {
 
         lanListContainer.removeAllViews();
         if (hosts.isEmpty()) {
-            lanStatusLabel.setText("暂未发现局域网在线电脑，请确认电脑已启动月光闪连 v3.0 并处于同一 Wi-Fi");
+            lanStatusLabel.setText("暂未发现局域网在线电脑，请确认电脑已启动月光闪连 v4.0 并处于同一 Wi-Fi");
             return;
         }
         lanStatusLabel.setText("发现 " + hosts.size() + " 台局域网在线电脑：");
@@ -1562,7 +1574,7 @@ public class MainActivity extends Activity {
         int cp = parsePortOr(inputTunnelCoordPort.getText().toString().trim(), 47991);
         String auth = inputAuthCode.getText().toString().trim();
         if (rawHost.length() < 3) {
-            Toast.makeText(this, "请输入 FRP 穿透域名/IP、公网 IPv6 或 DDNS 地址", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请输入 9 位设备码（EasyTier 免配置 P2P）或 Tailscale / FRP 地址", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -1574,14 +1586,32 @@ public class MainActivity extends Activity {
                 .apply();
 
         HostEndpoint ep = new HostEndpoint();
-        boolean isIpv6 = rawHost.contains(":");
-        ep.hostName = (isIpv6 ? "IPv6 穿透电脑" : "穿透主机 ") + (rawHost.length() > 18 ? rawHost.substring(0, 18) : rawHost);
-        if (isIpv6) ep.publicIpv6 = rawHost;
-        else ep.tunnelHost = rawHost;
-        ep.httpPort = hp;
-        ep.httpsPort = Math.max(1, hp - 5);
-        ep.coordPort = cp;
-        ep.rtspPort = (hp == 47989) ? 48010 : Math.min(65535, hp + 21);
+        String digits = rawHost.replaceAll("[\\s-]+", "");
+        if (digits.matches("\\d{9}")) {
+            ep.deviceId = digits;
+            ep.hostName = "远程电脑 " + ep.displayCode();
+            ep.p2pEnabled = true;
+            ep.httpPort = 47989;
+            ep.httpsPort = 47984;
+            ep.coordPort = 47991;
+            ep.rtspPort = 48010;
+        } else if (rawHost.startsWith("100.")) {
+            ep.overlayVpnIp = rawHost;
+            ep.hostName = "Tailscale 主机 " + rawHost;
+            ep.httpPort = hp;
+            ep.httpsPort = Math.max(1, hp - 5);
+            ep.coordPort = cp;
+            ep.rtspPort = (hp == 47989) ? 48010 : Math.min(65535, hp + 21);
+        } else {
+            boolean isIpv6 = rawHost.contains(":");
+            ep.hostName = (isIpv6 ? "IPv6 穿透电脑" : "穿透主机 ") + (rawHost.length() > 18 ? rawHost.substring(0, 18) : rawHost);
+            if (isIpv6) ep.publicIpv6 = rawHost;
+            else ep.tunnelHost = rawHost;
+            ep.httpPort = hp;
+            ep.httpsPort = Math.max(1, hp - 5);
+            ep.coordPort = cp;
+            ep.rtspPort = (hp == 47989) ? 48010 : Math.min(65535, hp + 21);
+        }
         ep.auth = auth;
         ep.isP2p = true;
         activeTransferHost = ep;
@@ -1610,6 +1640,8 @@ public class MainActivity extends Activity {
             SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
             if (!ep.tunnelHost.isEmpty()) ed.putString("last_tunnel_host", ep.tunnelHost);
             else if (!ep.publicIpv6.isEmpty()) ed.putString("last_tunnel_host", ep.publicIpv6);
+            else if (!ep.overlayVpnIp.isEmpty()) ed.putString("last_tunnel_host", ep.overlayVpnIp);
+            else if (!ep.deviceId.isEmpty()) ed.putString("last_tunnel_host", ep.displayCode());
             if (!ep.deviceId.isEmpty() && !ep.auth.isEmpty()) {
                 ed.putString("auth_" + ep.deviceId, ep.auth);
             }

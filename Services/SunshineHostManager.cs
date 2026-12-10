@@ -41,6 +41,8 @@ public sealed class SunshineHostManager : IDisposable
     public bool IsSessionActive { get; private set; }
     public bool IsClientStreaming { get; private set; }
     public bool IsBoundToVirtualDisplay { get; private set; }
+    public DateTime? SessionStartedUtc { get; private set; }
+    public string ActiveClientLabel { get; set; } = "";
     public string LastError { get; private set; } = "";
     public string DetectedEncoderSummary { get; private set; } = "检测中...";
 
@@ -116,6 +118,7 @@ public sealed class SunshineHostManager : IDisposable
         IsSessionActive = false;
         IsClientStreaming = false;
         IsBoundToVirtualDisplay = false;
+        SessionStartedUtc = null;
         _wasSessionBusy = false;
         try { _cts?.Cancel(); } catch { }
         try
@@ -419,12 +422,22 @@ public sealed class SunshineHostManager : IDisposable
             {
                 IsClientStreaming = true;
                 IsSessionActive = true;
+                SessionStartedUtc = DateTime.UtcNow;
+                if (string.IsNullOrWhiteSpace(ActiveClientLabel))
+                {
+                    var latest = _settings.Current.KnownDevices
+                        .Where(d => !string.Equals(d.OsType, "Windows", StringComparison.OrdinalIgnoreCase)
+                                    || !string.Equals(d.Name, _settings.Current.EffectiveDeviceName, StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(d => d.LastSeenUtc)
+                        .FirstOrDefault();
+                    ActiveClientLabel = latest != null ? latest.Name : "远程控制端设备";
+                }
                 changed = true;
             }
         }
         if (changed)
         {
-            _log("[串流会话] 检测到远程客户端已接入开始串流");
+            _log($"[串流会话] 检测到远程客户端 ({ActiveClientLabel}) 已接入开始串流");
             StateChanged?.Invoke();
             ClientConnected?.Invoke();
         }
@@ -439,6 +452,7 @@ public sealed class SunshineHostManager : IDisposable
             {
                 IsClientStreaming = false;
                 IsSessionActive = false;
+                SessionStartedUtc = null;
                 changed = true;
             }
         }
@@ -452,6 +466,30 @@ public sealed class SunshineHostManager : IDisposable
                 SystemIntegrationService.LockLocalWorkstation();
             }
             ClientDisconnected?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Forcefully disconnects any active remote control stream and restores standby state.
+    /// </summary>
+    public async Task ForceDisconnectAllAsync(CancellationToken ct = default)
+    {
+        _log("[串流会话] 正在应本机请求强制断开当前所有远程控制...");
+        try { await CloseActiveAppAsync(ct).ConfigureAwait(false); } catch { }
+        await Task.Delay(300, ct).ConfigureAwait(false);
+
+        bool stillBusy = false;
+        try
+        {
+            string xml = await _httpClient.GetStringAsync($"http://127.0.0.1:{_settings.Current.SunshineHttpPort}/serverinfo", ct).ConfigureAwait(false);
+            stillBusy = xml.Contains("_SERVER_BUSY", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { }
+
+        NotifyClientDisconnected();
+        if (stillBusy)
+        {
+            await RestartAsync(ct).ConfigureAwait(false);
         }
     }
 

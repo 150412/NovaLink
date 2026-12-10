@@ -23,8 +23,17 @@ public sealed class EasyTierManager : IDisposable
     public bool IsClientTunnelRunning => _clientTunnelProcess != null && !_clientTunnelProcess.HasExited;
     public bool IsRelayConnected { get; private set; }
     public int ConnectedPeerCount { get; private set; }
+    public bool HasDirectP2pClient { get; private set; }
     public string BestRelayLatency { get; private set; } = "";
+    public string DetectedPublicIpv4 { get; private set; } = "";
+    public string DetectedNatType { get; private set; } = "检测中...";
+    public string BoundPhysicalIp { get; private set; } = "";
+    public bool ProxyBypassActive { get; private set; }
+    public string ProxyAdapterName { get; private set; } = "";
+    public string ActiveRelayEndpoint { get; private set; } = "";
     public string HostPeerSummary { get; private set; } = "未运行";
+
+    public event Action? StateChanged;
 
     public EasyTierManager(
         SettingsStore settings,
@@ -56,12 +65,59 @@ public sealed class EasyTierManager : IDisposable
         return sb.ToString();
     }
 
+    private static List<string> ResolveRelaysBypassingProxy(IEnumerable<string> rawRelays, string physicalIp, out string resolvedNote)
+    {
+        var list = new List<string>();
+        var notes = new List<string>();
+        foreach (string r in rawRelays)
+        {
+            string trimmed = r.Trim();
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out var u) && !string.IsNullOrWhiteSpace(u.Host))
+            {
+                string directIp = SystemIntegrationService.ResolveIPv4DirectViaPhysicalNic(u.Host, physicalIp, 1500);
+                int port = u.Port > 0 ? u.Port : 11010;
+                if (!string.IsNullOrWhiteSpace(directIp))
+                {
+                    string mapped = $"{u.Scheme}://{directIp}:{port}";
+                    if (!list.Contains(mapped, StringComparer.OrdinalIgnoreCase)) list.Add(mapped);
+                    string tag = $"{u.Host}->{directIp}:{port}";
+                    if (!notes.Contains(tag, StringComparer.OrdinalIgnoreCase)) notes.Add(tag);
+                    continue;
+                }
+            }
+            if (!list.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) list.Add(trimmed);
+        }
+        resolvedNote = notes.Count > 0 ? string.Join(", ", notes) : string.Join(", ", list);
+        return list;
+    }
+
+    private static string BuildDomesticStunArgs(string physicalIp)
+    {
+        var stunEndpoints = new List<string>();
+        foreach (string sHost in new[] { "stun.miwifi.com", "stun.chat.bilibili.com", "stun.hitv.com" })
+        {
+            string resolved = SystemIntegrationService.ResolveIPv4DirectViaPhysicalNic(sHost, physicalIp, 1200);
+            if (!string.IsNullOrWhiteSpace(resolved))
+            {
+                string ep = $"{resolved}:3478";
+                if (!stunEndpoints.Contains(ep, StringComparer.OrdinalIgnoreCase)) stunEndpoints.Add(ep);
+            }
+        }
+        if (stunEndpoints.Count == 0)
+        {
+            stunEndpoints.Add("stun.miwifi.com:3478");
+            stunEndpoints.Add("stun.chat.bilibili.com:3478");
+        }
+        return "--stun-servers " + string.Join(" ", stunEndpoints);
+    }
+
     public void StartHostNode()
     {
         if (!_settings.Current.EnableP2pHost)
         {
             StopHostNode();
-            _log("EasyTier 异地 P2P 被控端已关闭");
+            _log("EasyTier 异地 P2P 打洞引擎已关闭");
+            StateChanged?.Invoke();
             return;
         }
         StopHostNode();
@@ -69,13 +125,21 @@ public sealed class EasyTierManager : IDisposable
         string netName = DeriveNetworkName(_settings.Current.DeviceId);
         string netSecret = DeriveNetworkSecret(_settings.Current.DeviceId);
         string tomlPath = Path.Combine(_settings.DataDirectory, "easytier-host.toml");
-        var relays = _settings.Current.GetRelayServerList();
+        string physIp = SystemIntegrationService.DetectPhysicalLanIPv4();
+        BoundPhysicalIp = physIp;
+        ProxyBypassActive = SystemIntegrationService.IsProxyTunAdapterActive(out string proxyAdapter);
+        ProxyAdapterName = proxyAdapter;
 
+        var rawRelays = _settings.Current.GetRelayServerList();
+        var relays = ResolveRelaysBypassingProxy(rawRelays, physIp, out string resolvedNote);
+        ActiveRelayEndpoint = resolvedNote;
+
+        string listenHost = !string.IsNullOrWhiteSpace(physIp) ? physIp : "0.0.0.0";
         string listeners = _settings.Current.TransportProtocol switch
         {
-            "tcp" => "[\"tcp://0.0.0.0:11015\"]",
-            "udp" => "[\"udp://0.0.0.0:11015\"]",
-            _ => "[\"udp://0.0.0.0:11015\", \"tcp://0.0.0.0:11015\"]"
+            "tcp" => $"[\"tcp://{listenHost}:11015\"]",
+            "udp" => $"[\"udp://{listenHost}:11015\"]",
+            _ => $"[\"udp://{listenHost}:11015\", \"tcp://{listenHost}:11015\"]"
         };
         string defaultProto = string.Equals(_settings.Current.TransportProtocol, "tcp", StringComparison.OrdinalIgnoreCase)
             ? "tcp" : "udp";
@@ -113,7 +177,8 @@ public sealed class EasyTierManager : IDisposable
         sb.AppendLine("[flags]");
         sb.AppendLine($"default_protocol = \"{defaultProto}\"");
         sb.AppendLine("no_tun = true");
-        sb.AppendLine("bind_device = false");
+        sb.AppendLine("bind_device = true");
+        sb.AppendLine("disable_ipv6 = true");
         sb.AppendLine("enable_encryption = true");
         sb.AppendLine("latency_first = true");
         sb.AppendLine("multi_thread = true");
@@ -125,10 +190,11 @@ public sealed class EasyTierManager : IDisposable
 
         File.WriteAllText(tomlPath, sb.ToString(), new UTF8Encoding(false));
 
+        string stunArgs = BuildDomesticStunArgs(physIp);
         var psi = new ProcessStartInfo
         {
             FileName = _extractor.EasyTierExePath,
-            Arguments = $"-c \"{tomlPath}\" --rpc-portal 127.0.0.1:15889",
+            Arguments = $"-c \"{tomlPath}\" --rpc-portal 127.0.0.1:15889 {stunArgs}",
             WorkingDirectory = _extractor.EasyTierDir,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -139,7 +205,9 @@ public sealed class EasyTierManager : IDisposable
         _job.AddProcess(_hostProcess);
         IsRelayConnected = false;
         ConnectedPeerCount = 0;
+        HasDirectP2pClient = false;
         BestRelayLatency = "";
+        DetectedNatType = "探测中...";
 
         _hostProcess.OutputDataReceived += (_, e) =>
         {
@@ -148,24 +216,27 @@ public sealed class EasyTierManager : IDisposable
                 || e.Data.Contains("new peer connection added", StringComparison.OrdinalIgnoreCase))
             {
                 IsRelayConnected = true;
-                _log($"[EasyTier-Host] P2P 节点已连通: {e.Data}");
+                _log($"[P2P 引擎] 节点已连通: {e.Data}");
+                StateChanged?.Invoke();
             }
             else if (e.Data.Contains("error", StringComparison.OrdinalIgnoreCase)
                      && !e.Data.Contains("connect to peer error", StringComparison.OrdinalIgnoreCase))
             {
-                _log($"[EasyTier-Host] {e.Data}");
+                _log($"[P2P 引擎] {e.Data}");
             }
         };
         _hostProcess.ErrorDataReceived += (_, e) =>
         {
             if (!string.IsNullOrWhiteSpace(e.Data))
             {
-                _log($"[EasyTier-Host-Err] {e.Data}");
+                _log($"[P2P-Err] {e.Data}");
             }
         };
         _hostProcess.BeginOutputReadLine();
         _hostProcess.BeginErrorReadLine();
-        _log($"EasyTier 无驱动被控 P2P 节点已启动 (房间={netName}, 中继={string.Join(", ", relays)})");
+        string bypassMsg = ProxyBypassActive ? $" · 已自动绕过 {ProxyAdapterName}" : "";
+        _log($"[P2P 引擎] 已启动物理网卡防代理打洞节点 ({listenHost}:11015{bypassMsg} · 国内信令={resolvedNote})");
+        StateChanged?.Invoke();
     }
 
     public async Task<string> StartClientTunnelToRemoteAsync(
@@ -187,25 +258,28 @@ public sealed class EasyTierManager : IDisposable
         const string localTunnelIp = "127.0.0.1";
         string tomlPath = Path.Combine(_settings.DataDirectory, "easytier-client.toml");
 
-        var relays = new List<string>(_settings.Current.GetRelayServerList());
+        string physIp = SystemIntegrationService.DetectPhysicalLanIPv4();
+        var rawRelays = new List<string>(_settings.Current.GetRelayServerList());
         if (!string.IsNullOrWhiteSpace(extraRelays))
         {
             foreach (string part in extraRelays.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string u = part.Trim();
                 if (!u.Contains("://")) u = "tcp://" + u;
-                if (!relays.Contains(u, StringComparer.OrdinalIgnoreCase))
+                if (!rawRelays.Contains(u, StringComparer.OrdinalIgnoreCase))
                 {
-                    relays.Insert(0, u);
+                    rawRelays.Insert(0, u);
                 }
             }
         }
+        var relays = ResolveRelaysBypassingProxy(rawRelays, physIp, out _);
+        string listenHost = !string.IsNullOrWhiteSpace(physIp) ? physIp : "0.0.0.0";
 
         var sb = new StringBuilder();
         sb.AppendLine("instance_name = \"moonshine-pc-client\"");
         sb.AppendLine($"ipv4 = \"{clientIp}\"");
         sb.AppendLine("dhcp = false");
-        sb.AppendLine("listeners = [\"udp://0.0.0.0:0\", \"tcp://0.0.0.0:0\"]");
+        sb.AppendLine($"listeners = [\"udp://{listenHost}:0\", \"tcp://{listenHost}:0\"]");
         sb.AppendLine();
         sb.AppendLine("[network_identity]");
         sb.AppendLine($"network_name = \"{netName}\"");
@@ -237,7 +311,8 @@ public sealed class EasyTierManager : IDisposable
         sb.AppendLine("[flags]");
         sb.AppendLine("default_protocol = \"udp\"");
         sb.AppendLine("no_tun = true");
-        sb.AppendLine("bind_device = false");
+        sb.AppendLine("bind_device = true");
+        sb.AppendLine("disable_ipv6 = true");
         sb.AppendLine("enable_encryption = true");
         sb.AppendLine("latency_first = true");
         sb.AppendLine("multi_thread = true");
@@ -249,10 +324,11 @@ public sealed class EasyTierManager : IDisposable
 
         await File.WriteAllTextAsync(tomlPath, sb.ToString(), new UTF8Encoding(false), ct);
 
+        string stunArgs = BuildDomesticStunArgs(physIp);
         var psi = new ProcessStartInfo
         {
             FileName = _extractor.EasyTierExePath,
-            Arguments = $"-c \"{tomlPath}\" --rpc-portal 127.0.0.1:15890",
+            Arguments = $"-c \"{tomlPath}\" --rpc-portal 127.0.0.1:15890 {stunArgs}",
             WorkingDirectory = _extractor.EasyTierDir,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -337,19 +413,50 @@ public sealed class EasyTierManager : IDisposable
         {
             IsRelayConnected = false;
             ConnectedPeerCount = 0;
+            HasDirectP2pClient = false;
             BestRelayLatency = "";
+            DetectedNatType = _settings.Current.EnableP2pHost ? "未启动" : "已关闭";
             HostPeerSummary = "未运行";
             return HostPeerSummary;
+        }
+
+        string nodeStr = await RunCliQueryAsync("127.0.0.1:15889", "node", ct);
+        if (!string.IsNullOrWhiteSpace(nodeStr))
+        {
+            foreach (string line in nodeStr.Split('\n'))
+            {
+                if (line.Contains("UDP Stun Type", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parts = line.Split('|', StringSplitOptions.TrimEntries);
+                    if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2]))
+                    {
+                        DetectedNatType = parts[2];
+                    }
+                }
+                else if (line.Contains("Public IPv4", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parts = line.Split('|', StringSplitOptions.TrimEntries);
+                    if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2]))
+                    {
+                        // Prefer first non-empty public IPv4 reported by domestic STUN/listener
+                        if (string.IsNullOrWhiteSpace(DetectedPublicIpv4) || line.Contains("stun", StringComparison.OrdinalIgnoreCase))
+                        {
+                            DetectedPublicIpv4 = parts[2];
+                        }
+                    }
+                }
+            }
         }
 
         string outStr = await RunCliQueryAsync("127.0.0.1:15889", "peer", ct);
         if (string.IsNullOrWhiteSpace(outStr))
         {
-            HostPeerSummary = "运行中（连接中继中...）";
+            HostPeerSummary = "运行中（连接信令节点中...）";
             return HostPeerSummary;
         }
 
         int remotePeers = 0;
+        bool hasDirect = false;
         double bestLat = double.MaxValue;
         foreach (string line in outStr.Split('\n'))
         {
@@ -359,6 +466,10 @@ public sealed class EasyTierManager : IDisposable
             if (cols.Length >= 6)
             {
                 remotePeers++;
+                if (cols.Length >= 8 && string.Equals(cols[3], "p2p", StringComparison.OrdinalIgnoreCase) && !cols[2].Contains("PublicServer", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasDirect = true;
+                }
                 if (double.TryParse(cols[4], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double ms) && ms > 0 && ms < bestLat)
                 {
                     bestLat = ms;
@@ -367,9 +478,11 @@ public sealed class EasyTierManager : IDisposable
         }
 
         ConnectedPeerCount = remotePeers;
+        HasDirectP2pClient = hasDirect;
         IsRelayConnected = remotePeers > 0;
         BestRelayLatency = bestLat < double.MaxValue ? $"{Math.Round(bestLat)}ms" : "";
         HostPeerSummary = outStr.Trim();
+        StateChanged?.Invoke();
         return HostPeerSummary;
     }
 
@@ -419,7 +532,10 @@ public sealed class EasyTierManager : IDisposable
         KillProcess(ref _hostProcess);
         IsRelayConnected = false;
         ConnectedPeerCount = 0;
+        HasDirectP2pClient = false;
         BestRelayLatency = "";
+        DetectedNatType = _settings.Current.EnableP2pHost ? "已停止" : "已关闭";
+        StateChanged?.Invoke();
     }
 
     public void StopClientTunnel()

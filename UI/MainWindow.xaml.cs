@@ -33,9 +33,11 @@ public partial class MainWindow : Window
     private int _currentPage = 0;
     private int _currentSettingsTab = 0;
     private bool _passcodeVisible = false;
+    private bool _hostMutedUi = false;
     private bool _initializing = true;
     private bool _allowClose = false;
     private bool _pollingP2p = false;
+    private bool _termBusy = false;
     private TrayIconManager? _tray;
     private VirtualKeyPadWindow? _virtualKeyPad;
 
@@ -101,7 +103,8 @@ public partial class MainWindow : Window
         _coordinator.DevicesUpdated += () => Dispatcher.BeginInvoke(() => _ = RefreshAllDevicesAsync());
         _coordinator.PasscodeAutoRotated += () => Dispatcher.BeginInvoke(RefreshAssistPasscodeDisplay);
         _coordinator.VirtualDisplayStateChanged += () => Dispatcher.BeginInvoke(RefreshDisplayUi);
-        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); });
+        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); });
+        _easyTier.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); });
         _tunnel.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
 
         ApplyTheme(string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase));
@@ -110,83 +113,67 @@ public partial class MainWindow : Window
         SwitchSettingsTab(0);
         _initializing = false;
 
-        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _statusTimer.Tick += (_, _) => UpdateStatusPills();
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _statusTimer.Tick += (_, _) => { UpdateStatusPills(); UpdateControlledHeroUi(); };
         _statusTimer.Start();
 
-        _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+        _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         _p2pPollTimer.Tick += async (_, _) => await PollEasyTierStatusAsync();
         _p2pPollTimer.Start();
 
         UpdateStatusPills();
+        UpdateControlledHeroUi();
         RefreshDisplayUi();
         RefreshTransfersUi();
         RenderCommunityRelaysUi();
         RenderPortForwardRulesUi();
+        RenderWolDevicesUi();
         _ = RefreshAllDevicesAsync();
         _ = PollEasyTierStatusAsync();
     }
 
-    // ==================== THEME ENGINE (GT MINT LIGHT <-> DEEP SLATE DARK) ====================
+    // ==================== THEME ENGINE (NETEASE UU BLUE-WHITE <-> OBSIDIAN BLUE DARK) ====================
 
     private void ApplyTheme(bool dark)
     {
         if (dark)
         {
-            var bgGrad = new LinearGradientBrush
-            {
-                StartPoint = new System.Windows.Point(0, 0),
-                EndPoint = new System.Windows.Point(1, 1)
-            };
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(10, 18, 26), 0));
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(13, 25, 34), 0.55));
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(15, 23, 42), 1));
-
-            Resources["BgWindowBrush"] = bgGrad;
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 31, 44));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 25, 36));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 28, 40));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 36, 51));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(38, 56, 74));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 46, 62));
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 17, 30));
+            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 29, 47));
+            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 38));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 24, 40));
+            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 33, 54));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(38, 53, 82));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 42, 66));
             Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(241, 245, 249));
             Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 22, 32));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 184, 166));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 148, 136));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 54, 58));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(94, 234, 212));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 20, 34));
+            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(36, 134, 255));
+            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(23, 44, 79));
+            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 179, 255));
             Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(69, 24, 28));
             Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(252, 165, 165));
             BtnTopTheme.Content = "☀";
         }
         else
         {
-            var bgGrad = new LinearGradientBrush
-            {
-                StartPoint = new System.Windows.Point(0, 0),
-                EndPoint = new System.Windows.Point(1, 1)
-            };
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(239, 251, 248), 0));
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(228, 245, 241), 0.55));
-            bgGrad.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromRgb(237, 246, 251), 1));
-
-            Resources["BgWindowBrush"] = bgGrad;
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 247, 250));
             Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 250, 248));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 255, 253));
+            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 249, 252));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
             Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 236, 231));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(237, 244, 242));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 139, 120));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 122, 105));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(230, 247, 243));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 118, 110));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(254, 242, 242));
-            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(229, 233, 242));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 241, 246));
+            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 33, 41));
+            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 248, 250));
+            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
+            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 88, 217));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(237, 244, 255));
+            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 241, 240));
+            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 63, 63));
             BtnTopTheme.Content = "🌙";
         }
         HighlightThemePills();
@@ -199,6 +186,11 @@ public partial class MainWindow : Window
     private void LoadAllSettingsToUi()
     {
         var c = _settings.Current;
+
+        // Sidebar + Hero identity
+        LblSidebarHostName.Text = c.EffectiveDeviceName;
+        LblSidebarDeviceId.Text = $"识别码 {c.FormattedDeviceId}";
+        LblHomeDeviceId.Text = c.FormattedDeviceId;
 
         // Assist page
         SwAllowIncoming.IsChecked = c.AllowIncomingRemote;
@@ -222,8 +214,17 @@ public partial class MainWindow : Window
             "physical" => 3,
             _ => 0
         };
+        SwAutoCloseVdd.IsChecked = c.AutoCloseVirtualDisplayOnDisconnect;
         ChkAutoRes.IsChecked = c.AutoMatchClientResolution;
         ChkPreferHevc.IsChecked = c.PreferHevc;
+        UpdateHomeFeatureCardsUi();
+
+        // WOL & Terminal pages
+        string primaryMac = SystemIntegrationService.GetPrimaryMacAddress();
+        LblWolPageLocalMac.Text = primaryMac;
+        SwWolPreventSleep.IsChecked = c.PreventSleep;
+        SwWolLidClose.IsChecked = c.PreventSleepOnLidClose;
+        SwTermAllowMobile.IsChecked = c.AllowRemoteTerminal;
 
         // Settings -> Tab 0 (常规)
         TxtSetDeviceName.Text = c.EffectiveDeviceName;
@@ -253,12 +254,12 @@ public partial class MainWindow : Window
         SwSecAllowFiles.IsChecked = c.AllowFileTransfer;
         SwSecAllowAudio.IsChecked = c.AllowAudio;
         SwSecAllowPower.IsChecked = c.AllowRemotePower;
+        SwSecAllowTerm.IsChecked = c.AllowRemoteTerminal;
 
         // Settings -> Tab 4 (网络)
         SwNetLanDiscover.IsChecked = c.EnableLanDiscovery;
         SwNetP2pHost.IsChecked = c.EnableP2pHost;
         HighlightProtoPills();
-        LblLocalMac.Text = $"本机主网卡 MAC：{SystemIntegrationService.GetPrimaryMacAddress()}";
         SwNetPreventSleep.IsChecked = c.PreventSleep;
         SwNetLidClose.IsChecked = c.PreventSleepOnLidClose;
 
@@ -304,7 +305,9 @@ public partial class MainWindow : Window
 
     private void RefreshAssistPasscodeDisplay()
     {
-        TxtPasscode.Text = _passcodeVisible ? _settings.Current.ConnectPasscode : "••••••";
+        string txt = _passcodeVisible ? _settings.Current.ConnectPasscode : "••••••";
+        TxtPasscode.Text = txt;
+        if (LblHomePasscode != null) LblHomePasscode.Text = txt;
     }
 
     private void RefreshQrVisual()
@@ -312,7 +315,9 @@ public partial class MainWindow : Window
         try
         {
             string url = _coordinator.BuildConnectUrl();
-            QrImage.Source = QrMatrixGenerator.RenderWpfBitmap(url, pixelsPerModule: 8, quietModules: 4);
+            var bmp = QrMatrixGenerator.RenderWpfBitmap(url, pixelsPerModule: 8, quietModules: 4);
+            QrImage.Source = bmp;
+            if (HomeQrImage != null) HomeQrImage.Source = bmp;
         }
         catch (Exception ex)
         {
@@ -330,29 +335,34 @@ public partial class MainWindow : Window
         PageAssist.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
         PageTransfer.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
         PageVirtualDisplay.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageSettings.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageWol.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageTerminal.Visibility = idx == 6 ? Visibility.Visible : Visibility.Collapsed;
+        PageSettings.Visibility = idx == 7 ? Visibility.Visible : Visibility.Collapsed;
 
-        // GT Signature: top center shows status pill normally, or 8-tab Settings bar on Settings page!
-        TopStatusPill.Visibility = idx == 5 ? Visibility.Collapsed : Visibility.Visible;
-        TopSettingsBar.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
+        // Top center shows live status pill normally, or 8-tab Settings bar on Settings page
+        TopStatusPill.Visibility = idx == 7 ? Visibility.Collapsed : Visibility.Visible;
+        TopSettingsBar.Visibility = idx == 7 ? Visibility.Visible : Visibility.Collapsed;
 
         HighlightRailButtons();
 
         if (idx == 0 || idx == 1) _ = RefreshAllDevicesAsync();
-        if (idx == 4 || idx == 5) RefreshDisplayUi();
+        if (idx == 4 || idx == 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
+        if (idx == 5) RenderWolDevicesUi();
     }
 
     private void HighlightRailButtons()
     {
-        var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
-        var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-        System.Windows.Controls.Button[] btns = { RailBtn0, RailBtn1, RailBtn2, RailBtn3, RailBtn4, RailBtn5 };
+        var softBg = (System.Windows.Media.Brush)Resources["AccentSoftBrush"];
+        var activeFg = (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"];
+        var idleFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+        System.Windows.Controls.Button[] btns = { RailBtn0, RailBtn1, RailBtn2, RailBtn3, RailBtn4, RailBtn5, RailBtn6, RailBtn7 };
         for (int i = 0; i < btns.Length; i++)
         {
             bool active = i == _currentPage;
-            btns[i].Background = active ? accent : System.Windows.Media.Brushes.Transparent;
-            btns[i].Foreground = active ? System.Windows.Media.Brushes.White : idleFg;
+            btns[i].Background = active ? softBg : System.Windows.Media.Brushes.Transparent;
+            btns[i].Foreground = active ? activeFg : idleFg;
+            btns[i].FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
         }
     }
 
@@ -414,9 +424,13 @@ public partial class MainWindow : Window
     private void QuickGoAssistQr_Click(object sender, RoutedEventArgs e) { SwitchPage(2); QrAssistCard.Visibility = Visibility.Visible; }
     private void QuickGoTransfer_Click(object sender, RoutedEventArgs e) => SwitchPage(3);
     private void QuickGoVdd_Click(object sender, RoutedEventArgs e) => SwitchPage(4);
-    private void QuickGoTunnel_Click(object sender, RoutedEventArgs e) { SwitchPage(5); SwitchSettingsTab(5); }
-    private void QuickGoSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(5);
-    private void QuickGoSecurity_Click(object sender, RoutedEventArgs e) { SwitchPage(5); SwitchSettingsTab(3); }
+    private void QuickGoVddBorder_Click(object sender, MouseButtonEventArgs e) => SwitchPage(4);
+    private void QuickGoWol_Click(object sender, RoutedEventArgs e) => SwitchPage(5);
+    private void QuickGoTerminal_Click(object sender, RoutedEventArgs e) => SwitchPage(6);
+    private void QuickGoTunnel_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(5); }
+    private void SidebarQuickP2p_Click(object sender, MouseButtonEventArgs e) { SwitchPage(7); SwitchSettingsTab(5); }
+    private void QuickGoSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(7);
+    private void QuickGoSecurity_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(3); }
 
     // ==================== LIVE STATUS & EASYTIER POLLING ====================
 
@@ -473,6 +487,126 @@ public partial class MainWindow : Window
 
         LblSetEncoderBadge.Text = $"● {_sunshine.DetectedEncoderSummary}";
         TxtVddGpuEncoder.Text = $"硬件编码器：{_sunshine.DetectedEncoderSummary}";
+        UpdateHomeP2pSummaryUi();
+    }
+
+    private void UpdateControlledHeroUi()
+    {
+        if (HeroControlledBanner == null) return;
+        bool controlled = _sunshine.IsClientStreaming;
+        HeroControlledBanner.Visibility = controlled ? Visibility.Visible : Visibility.Collapsed;
+        ActiveControlledCard.Visibility = controlled ? Visibility.Visible : Visibility.Collapsed;
+        HeroStandbyBanner.Visibility = controlled ? Visibility.Collapsed : Visibility.Visible;
+
+        if (controlled)
+        {
+            var elapsed = _sunshine.SessionStartedUtc.HasValue
+                ? DateTime.UtcNow - _sunshine.SessionStartedUtc.Value
+                : TimeSpan.Zero;
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            string ts = elapsed.ToString(@"hh\:mm\:ss");
+            LblControlledTimer.Text = ts;
+            string client = string.IsNullOrWhiteSpace(_sunshine.ActiveClientLabel) ? "远程控制端" : _sunshine.ActiveClientLabel;
+            LblActiveClientName.Text = client;
+            LblActiveClientDuration.Text = $"远程控制 · 连接时长 {ts}";
+
+            var vdd = VirtualDisplayManager.InspectStatus();
+            LblControlledSub.Text = vdd.HasActiveVirtualDisplay
+                ? $"当前设备 {client} 正在远控 · 虚拟屏 {vdd.ActiveVirtualDisplayName} ({vdd.ActiveVirtualMode})"
+                : $"当前有 1 台设备 ({client}) 正在控制此电脑";
+        }
+    }
+
+    private void UpdateHomeP2pSummaryUi()
+    {
+        if (LblHomeP2pSummary == null) return;
+        string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "物理网卡直连";
+        string nat = string.IsNullOrWhiteSpace(_easyTier.DetectedNatType) ? "探测中" : _easyTier.DetectedNatType;
+        string lat = string.IsNullOrWhiteSpace(_easyTier.BestRelayLatency) ? "" : $" · 信令 {_easyTier.BestRelayLatency}";
+        string overlay = !string.IsNullOrWhiteSpace(_tunnel.DetectedOverlayVpnIp)
+            ? $" · {_tunnel.DetectedOverlayVpnName} {_tunnel.DetectedOverlayVpnIp}"
+            : "";
+
+        LblHomeP2pSummary.Text = _easyTier.IsHostRunning
+            ? $"⚡ 异地 P2P UDP 打洞就绪 · NAT={nat}{lat} · {bypass}{overlay}"
+            : _tunnel.GetTopStatusBadgeText();
+
+        LblHomeQuickP2p.Text = _easyTier.IsHostRunning
+            ? $"{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "就绪" : _easyTier.BestRelayLatency)} · {nat}"
+            : "点击开启/配置";
+
+        if (LblSidebarP2pBadge != null)
+        {
+            LblSidebarP2pBadge.Text = _easyTier.IsHostRunning
+                ? $"{bypass} · {nat}{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " " + _easyTier.BestRelayLatency)}"
+                : _tunnel.GetTopStatusBadgeText();
+        }
+    }
+
+    private void UpdateHomeFeatureCardsUi()
+    {
+        if (LblHomeQuickPrivacy != null)
+        {
+            LblHomeQuickPrivacy.Text = _settings.Current.PrivacyBlackScreen ? "● 已开启防窥黑屏" : "未开启 · 点击切换";
+        }
+        if (LblHomeQuickMute != null)
+        {
+            LblHomeQuickMute.Text = _hostMutedUi ? "● 本机已静音" : "点击静音电脑";
+        }
+        if (LblHomeQuickVdd != null)
+        {
+            LblHomeQuickVdd.Text = _settings.Current.AutoCloseVirtualDisplayOnDisconnect
+                ? "● 连接自启 / 断开自关"
+                : "常驻手动模式";
+        }
+    }
+
+    private async void DisconnectAllRemote_Click(object sender, RoutedEventArgs e)
+    {
+        await _sunshine.ForceDisconnectAllAsync();
+        UpdateControlledHeroUi();
+        UpdateStatusPills();
+        if (_settings.Current.AutoCloseVirtualDisplayOnDisconnect && SystemIntegrationService.IsRunningAsAdministrator())
+        {
+            await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(AppendLog, restoreInternal: false);
+            await _sunshine.RestartAsync();
+        }
+        RefreshDisplayUi();
+    }
+
+    private async void QuickTogglePrivacy_Click(object sender, MouseButtonEventArgs e)
+    {
+        bool on = !_settings.Current.PrivacyBlackScreen;
+        _settings.Current.PrivacyBlackScreen = on;
+        if (on) _settings.Current.DisplayMode = "virtual_only";
+        else if (_settings.Current.DisplayMode == "virtual_only") _settings.Current.DisplayMode = "virtual_primary";
+        CmbDisplayMode.SelectedIndex = on ? 2 : 1;
+        SwPrivacyBlackScreen.IsChecked = on;
+        _settings.Save();
+        UpdateHomeFeatureCardsUi();
+        await _sunshine.RestartAsync();
+    }
+
+    private void QuickToggleMute_Click(object sender, MouseButtonEventArgs e)
+    {
+        bool nextMute = !_hostMutedUi;
+        if (SystemIntegrationService.SetHostSpeakerMute(nextMute))
+        {
+            _hostMutedUi = nextMute;
+            UpdateHomeFeatureCardsUi();
+            AppendLog(nextMute ? "[快捷控制] 已开启本机被控静音" : "[快捷控制] 已恢复本机声音");
+        }
+    }
+
+    private void SwAutoCloseVdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _settings.Current.AutoCloseVirtualDisplayOnDisconnect = SwAutoCloseVdd.IsChecked == true;
+        _settings.Save();
+        UpdateHomeFeatureCardsUi();
+        AppendLog(_settings.Current.AutoCloseVirtualDisplayOnDisconnect
+            ? "[自动虚拟屏] 已开启：手机连接自动创建，断开自动关闭"
+            : "[自动虚拟屏] 已切回手动控制");
     }
 
     // ==================== DEVICES & HOME CONSOLE ====================
@@ -830,7 +964,7 @@ public partial class MainWindow : Window
     {
         if (_selectedDevice == null || _selectedDevice.IsSelf)
         {
-            SwitchPage(5);
+            SwitchPage(7);
             SwitchSettingsTab(0);
             return;
         }
@@ -1044,6 +1178,7 @@ public partial class MainWindow : Window
             SwPrivacyBlackScreen.IsChecked = false;
             _settings.Save();
             RefreshDisplayUi();
+            UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
             AppendLog("已关闭虚拟显示器并重载 Sunshine");
         }
@@ -1070,6 +1205,7 @@ public partial class MainWindow : Window
             SwPrivacyBlackScreen.IsChecked = false;
             _settings.Save();
             RefreshDisplayUi();
+            UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
             System.Windows.MessageBox.Show("已恢复为本机单物理显示器模式！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -1366,6 +1502,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(name)) return;
         _settings.Current.DeviceName = name;
         _settings.Save();
+        LblSidebarHostName.Text = name;
         RefreshQrVisual();
         UpdateStatusPills();
         AppendLog($"设备名已更新为：{name}");
@@ -1413,6 +1550,8 @@ public partial class MainWindow : Window
         c.AutoLockOnDisconnect = SwSecAutoLock.IsChecked == true;
         c.AllowFileTransfer = SwSecAllowFiles.IsChecked == true;
         c.AllowRemotePower = SwSecAllowPower.IsChecked == true;
+        c.AllowRemoteTerminal = SwSecAllowTerm.IsChecked == true;
+        SwTermAllowMobile.IsChecked = c.AllowRemoteTerminal;
         c.UseCustomRelay = SwUseCustomRelay.IsChecked == true;
         c.RunAsAdminForGameInput = SwRunAsAdmin.IsChecked == true;
         _settings.Save();
@@ -1487,9 +1626,10 @@ public partial class MainWindow : Window
         bool on = SwPrivacyBlackScreen.IsChecked == true;
         _settings.Current.PrivacyBlackScreen = on;
         if (on) _settings.Current.DisplayMode = "virtual_only";
-        else if (_settings.Current.DisplayMode == "virtual_only") _settings.Current.DisplayMode = "virtual_active";
-        CmbDisplayMode.SelectedIndex = on ? 2 : 0;
+        else if (_settings.Current.DisplayMode == "virtual_only") _settings.Current.DisplayMode = "virtual_primary";
+        CmbDisplayMode.SelectedIndex = on ? 2 : 1;
         _settings.Save();
+        UpdateHomeFeatureCardsUi();
         await _sunshine.RestartAsync();
     }
 
@@ -1585,9 +1725,11 @@ public partial class MainWindow : Window
     private void SwNetPreventSleep_Click(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
-        _settings.Current.PreventSleep = SwNetPreventSleep.IsChecked == true;
+        bool on = SwNetPreventSleep.IsChecked == true;
+        _settings.Current.PreventSleep = on;
+        SwWolPreventSleep.IsChecked = on;
         _settings.Save();
-        SystemIntegrationService.ApplyPreventSleep(_settings.Current.PreventSleep);
+        SystemIntegrationService.ApplyPreventSleep(on);
     }
 
     private void SwNetLidClose_Click(object sender, RoutedEventArgs e)
@@ -1595,24 +1737,55 @@ public partial class MainWindow : Window
         if (_initializing) return;
         bool on = SwNetLidClose.IsChecked == true;
         _settings.Current.PreventSleepOnLidClose = on;
+        SwWolLidClose.IsChecked = on;
         _settings.Save();
         SystemIntegrationService.ConfigureLidCloseNoSleep(on);
     }
 
     // ==================== INTRANET PENETRATION CENTER (FRP / IPv6 / UPnP / DDNS) ====================
 
+    private async void TunnelMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && b.Tag is string mode)
+        {
+            _settings.Current.TunnelMode = mode;
+            if (string.Equals(mode, "p2p_smart", StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.Current.EnableP2pHost = true;
+                SwNetP2pHost.IsChecked = true;
+                if (!_easyTier.IsHostRunning) _easyTier.StartHostNode();
+            }
+            _settings.Save();
+            RefreshTunnelUi();
+            await _tunnel.StartOrRefreshAsync();
+            RefreshQrVisual();
+            UpdateStatusPills();
+        }
+    }
+
     private void RefreshTunnelUi()
     {
         if (LblTunnelHeroState == null) return;
         var c = _settings.Current;
-        string mode = c.TunnelMode ?? "ipv6_upnp";
+        string mode = c.TunnelMode ?? "p2p_smart";
 
         LblTunnelHeroState.Text = _tunnel.GetTopStatusBadgeText();
+        string bypass = _easyTier.ProxyBypassActive ? $" · 已自动绕过 {_easyTier.ProxyAdapterName}" : "";
+        string pubIp = string.IsNullOrEmpty(_easyTier.DetectedPublicIpv4) ? "" : $" · 外网IP {_easyTier.DetectedPublicIpv4}";
+        string rtt = string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : $" · 国内信令 {_easyTier.BestRelayLatency}";
+        LblP2pNatInfo.Text = _easyTier.IsHostRunning
+            ? $"P2P UDP 打洞：物理网卡={_easyTier.BoundPhysicalIp}{bypass} · NAT={_easyTier.DetectedNatType}{pubIp}{rtt}"
+            : "P2P UDP 打洞：未启用（点击上方「智能 P2P 打洞」立即开启）";
+
+        LblTunnelOverlayInfo.Text = string.IsNullOrEmpty(_tunnel.DetectedOverlayVpnIp)
+            ? "Tailscale / ZeroTier 自动发现：未检测到本机运行的组网网卡（如已安装将自动识别写入扫码）"
+            : $"Tailscale / ZeroTier 自动发现：✅ 已识别 {_tunnel.DetectedOverlayVpnName} ({_tunnel.DetectedOverlayVpnIp})，手机端将自动并发直连";
+
         LblTunnelIpv6Info.Text = string.IsNullOrEmpty(_tunnel.PublicIpv6)
-            ? "本机公网 IPv6：未检测到公网 IPv6（可在路由器开启 IPv6，或切换下方 FRP 穿透）"
-            : $"本机公网 IPv6：{_tunnel.PublicIpv6}  {(_tunnel.Ipv6ReachableLocally ? "● 本机双栈监听已就绪" : "○ 双栈监听就绪")}";
-        LblTunnelUpnpInfo.Text = $"路由器 UPnP：{_tunnel.UpnpStatusText}";
-        LblTunnelFrpInfo.Text = $"内置 FRP v0.72：{_tunnel.FrpStatusText}";
+            ? "公网 IPv6（备用）：未检测到"
+            : $"公网 IPv6（备用）：{_tunnel.PublicIpv6}";
+        LblTunnelUpnpInfo.Text = $"路由器 UPnP（备用）：{_tunnel.UpnpStatusText}";
+        LblTunnelFrpInfo.Text = $"内置 FRP v0.72（对称型 NAT4 保底）：{_tunnel.FrpStatusText}";
 
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
         var subBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
@@ -1621,9 +1794,10 @@ public partial class MainWindow : Window
 
         (System.Windows.Controls.Button Btn, string Tag)[] modeBtns =
         {
-            (BtnTunModeIpv6, "ipv6_upnp"),
+            (BtnTunModeP2p, "p2p_smart"),
             (BtnTunModeFrp, "frp"),
             (BtnTunModeCustom, "custom"),
+            (BtnTunModeIpv6, "ipv6_upnp"),
             (BtnTunModeOff, "disabled")
         };
         foreach (var (btn, tag) in modeBtns)
@@ -1633,19 +1807,7 @@ public partial class MainWindow : Window
             btn.Foreground = on ? System.Windows.Media.Brushes.White : subFg;
             btn.BorderBrush = on ? accent : border;
         }
-    }
-
-    private async void TunnelMode_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is System.Windows.Controls.Button b && b.Tag is string mode)
-        {
-            _settings.Current.TunnelMode = mode;
-            _settings.Save();
-            RefreshTunnelUi();
-            await _tunnel.StartOrRefreshAsync();
-            RefreshQrVisual();
-            UpdateStatusPills();
-        }
+        UpdateHomeP2pSummaryUi();
     }
 
     private async void RefreshTunnelDiag_Click(object sender, RoutedEventArgs e)
@@ -2052,17 +2214,254 @@ public partial class MainWindow : Window
         try { Process.Start(new ProcessStartInfo { FileName = _coordinator.BuildConnectUrl(), UseShellExecute = true }); } catch { }
     }
 
+    // ==================== WOL PAGE & REMOTE TERMINAL CONSOLE (UU REMOTE PARITY) ====================
+
+    private void RenderWolDevicesUi()
+    {
+        if (WolDevicesPanel == null) return;
+        WolDevicesPanel.Children.Clear();
+        if (_settings.Current.SavedWolDevices.Count == 0)
+        {
+            WolDevicesPanel.Children.Add(new TextBlock
+            {
+                Text = "暂未保存其他可唤醒电脑。在上方输入目标主机名与网卡 MAC 地址即可永久保存，随时一键唤醒开机。",
+                FontSize = 12,
+                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+                Margin = new Thickness(0, 6, 0, 6)
+            });
+            return;
+        }
+
+        foreach (var item in _settings.Current.SavedWolDevices.ToList())
+        {
+            var card = new Border
+            {
+                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
+                BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel();
+            left.Children.Add(new TextBlock
+            {
+                Text = $"⚡ {item.Name}   [{item.Mac}]",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"]
+            });
+            if (!string.IsNullOrWhiteSpace(item.Note))
+            {
+                left.Children.Add(new TextBlock
+                {
+                    Text = item.Note,
+                    FontSize = 11.5,
+                    Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+            }
+            g.Children.Add(left);
+
+            var acts = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var btnWake = new System.Windows.Controls.Button
+            {
+                Content = "⚡ 一键唤醒",
+                Style = (Style)FindResource("GtPrimaryBtn"),
+                Padding = new Thickness(12, 5, 12, 5),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            btnWake.Click += async (_, _) =>
+            {
+                try
+                {
+                    await SystemIntegrationService.SendWakeOnLanAsync(item.Mac);
+                    AppendLog($"[远程开机] 已发送 WOL 唤醒包 -> {item.Name} ({item.Mac})");
+                    System.Windows.MessageBox.Show($"已向 {item.Name} ({item.Mac}) 发送唤醒魔术包！", "远程开机", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    System.Windows.MessageBox.Show(ex.Message, "远程开机", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
+            var btnDel = new System.Windows.Controls.Button
+            {
+                Content = "移除",
+                Style = (Style)FindResource("GtDangerBtn"),
+                Padding = new Thickness(10, 5, 10, 5),
+                FontSize = 11.5
+            };
+            btnDel.Click += (_, _) =>
+            {
+                _settings.Current.SavedWolDevices.Remove(item);
+                _settings.Save();
+                RenderWolDevicesUi();
+            };
+            acts.Children.Add(btnWake);
+            acts.Children.Add(btnDel);
+            Grid.SetColumn(acts, 1);
+            g.Children.Add(acts);
+            card.Child = g;
+            WolDevicesPanel.Children.Add(card);
+        }
+    }
+
+    private void CopyLocalMac_Click(object sender, RoutedEventArgs e)
+    {
+        string mac = SystemIntegrationService.GetPrimaryMacAddress();
+        try
+        {
+            System.Windows.Clipboard.SetText(mac);
+            System.Windows.MessageBox.Show($"已复制本机 MAC 地址：{mac}", "远程开机", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch { }
+    }
+
+    private void LockWorkstation_Click(object sender, RoutedEventArgs e) => SystemIntegrationService.LockLocalWorkstation();
+
+    private void WolAddDevice_Click(object sender, RoutedEventArgs e)
+    {
+        string mac = (TxtWolMac.Text ?? "").Trim();
+        string clean = new string(mac.Where(Uri.IsHexDigit).ToArray());
+        if (clean.Length != 12)
+        {
+            System.Windows.MessageBox.Show("请输入有效的 12 位十六进制 MAC 地址（例如 AA:BB:CC:DD:EE:FF）", "远程开机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        string formatted = string.Join(":", Enumerable.Range(0, 6).Select(i => clean.Substring(i * 2, 2).ToUpperInvariant()));
+        _settings.Current.SavedWolDevices.Add(new WolDeviceItem
+        {
+            Name = string.IsNullOrWhiteSpace(TxtWolNewName.Text) ? "远程主机" : TxtWolNewName.Text.Trim(),
+            Mac = formatted,
+            Note = (TxtWolNewNote.Text ?? "").Trim()
+        });
+        _settings.Save();
+        RenderWolDevicesUi();
+    }
+
+    private void SwWolSleepToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool on = SwWolPreventSleep.IsChecked == true;
+        _settings.Current.PreventSleep = on;
+        SwNetPreventSleep.IsChecked = on;
+        _settings.Save();
+        SystemIntegrationService.ApplyPreventSleep(on);
+    }
+
+    private void SwWolLidToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool on = SwWolLidClose.IsChecked == true;
+        _settings.Current.PreventSleepOnLidClose = on;
+        SwNetLidClose.IsChecked = on;
+        _settings.Save();
+        SystemIntegrationService.ConfigureLidCloseNoSleep(on);
+    }
+
+    private void SwAllowRemoteTerm_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool on = SwTermAllowMobile.IsChecked == true;
+        _settings.Current.AllowRemoteTerminal = on;
+        SwSecAllowTerm.IsChecked = on;
+        _settings.Save();
+        AppendLog(on ? "[安全] 已允许已认证手机端调用远程终端 API" : "[安全] 已关闭手机端远程终端 API");
+    }
+
+    private void TermClear_Click(object sender, RoutedEventArgs e) => TxtTermOutput.Clear();
+
+    private void TxtTermCmd_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = RunTerminalCommandAsync(TxtTermCmd.Text);
+        }
+    }
+
+    private async void TermRun_Click(object sender, RoutedEventArgs e) => await RunTerminalCommandAsync(TxtTermCmd.Text);
+
+    private async void TermPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button b || b.Tag is not string preset) return;
+        string cmd = preset switch
+        {
+            "net" => "Get-NetConnectionProfile | Select-Object InterfaceAlias,NetworkCategory,IPv4Connectivity,IPv6Connectivity | Format-Table -AutoSize; Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '127*'} | Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize",
+            "p2p" => "& \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\v2\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 node; & \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\v2\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 peer",
+            "ports" => "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(11015,47984,47989,47990,47991,48010) } | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize; Get-PnpDevice -Class Display | Select-Object Status,FriendlyName,InstanceId | Format-Table -AutoSize",
+            "ping" => "Test-NetConnection -ComputerName 101.251.179.30 -Port 11010 | Select-Object ComputerName,RemoteAddress,RemotePort,TcpTestSucceeded,PingSucceeded,PingReplyDetails",
+            _ => "Get-Date"
+        };
+        TxtTermCmd.Text = cmd;
+        await RunTerminalCommandAsync(cmd);
+    }
+
+    private async Task RunTerminalCommandAsync(string? command)
+    {
+        if (_termBusy || string.IsNullOrWhiteSpace(command)) return;
+        _termBusy = true;
+        BtnTermRun.IsEnabled = false;
+        TxtTermOutput.AppendText($"\nPS> {command.Trim()}\n");
+        TxtTermOutput.ScrollToEnd();
+        try
+        {
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command.Trim()));
+            string result = await Task.Run(() =>
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                if (p == null) return "无法启动 PowerShell";
+                string o = p.StandardOutput.ReadToEnd();
+                string err = p.StandardError.ReadToEnd();
+                p.WaitForExit(12000);
+                return (string.IsNullOrEmpty(o) ? "" : o) + (string.IsNullOrEmpty(err) ? "" : $"\n[STDERR]\n{err}");
+            });
+            TxtTermOutput.AppendText(string.IsNullOrWhiteSpace(result) ? "(执行完成，无输出)\n" : result.TrimEnd() + "\n");
+        }
+        catch (Exception ex)
+        {
+            TxtTermOutput.AppendText($"[ERROR] {ex.Message}\n");
+        }
+        finally
+        {
+            TxtTermOutput.ScrollToEnd();
+            BtnTermRun.IsEnabled = true;
+            _termBusy = false;
+        }
+    }
+
     private async void DiagCheck_Click(object sender, RoutedEventArgs e)
     {
         bool sunOk = await _sunshine.CheckServerInfoAsync();
         await _tunnel.StartOrRefreshAsync();
+        if (_easyTier.IsHostRunning) await _easyTier.QueryHostPeersSummaryAsync();
         var vdd = VirtualDisplayManager.InspectStatus();
         UpdateStatusPills();
         RefreshDisplayUi();
         RefreshTunnelUi();
-        string v6Line = string.IsNullOrEmpty(_tunnel.PublicIpv6) ? "未检测到公网 IPv6" : _tunnel.PublicIpv6;
-        string msg = $"Sunshine 内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n硬件编码器：{_sunshine.DetectedEncoderSummary}\n内网穿透状态：{_tunnel.GetTopStatusBadgeText()}\n本机公网 IPv6：{v6Line}\n虚拟显示器：{vdd.StatusSummary}";
-        AppendLog($"[自检 PRO v3.0]\n{msg}");
+        string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "未检测到 TUN 代理";
+        string overlay = string.IsNullOrEmpty(_tunnel.DetectedOverlayVpnIp) ? "未检测到" : $"{_tunnel.DetectedOverlayVpnName} ({_tunnel.DetectedOverlayVpnIp})";
+        string msg =
+            $"Sunshine 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
+            $"硬件编码器：{_sunshine.DetectedEncoderSummary}\n" +
+            $"异地 P2P 引擎：{(_easyTier.IsHostRunning ? $"✅ 运行中 (物理网卡={_easyTier.BoundPhysicalIp} · NAT={_easyTier.DetectedNatType} · 信令={_easyTier.BestRelayLatency})" : "未运行")}\n" +
+            $"代理旁路保护：{bypass}\n" +
+            $"Tailscale/ZeroTier：{overlay}\n" +
+            $"虚拟显示器：{vdd.StatusSummary}";
+        AppendLog($"[自检 v{AppSettings.AppVersionString}]\n{msg}");
         System.Windows.MessageBox.Show(msg, "网络与引擎自检", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

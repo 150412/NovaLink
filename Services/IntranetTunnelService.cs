@@ -29,6 +29,8 @@ public sealed class IntranetTunnelService : IDisposable
     private readonly object _lock = new();
 
     public string PublicIpv6 { get; private set; } = "";
+    public string DetectedOverlayVpnIp { get; private set; } = "";
+    public string DetectedOverlayVpnName { get; private set; } = "";
     public bool Ipv6ReachableLocally { get; private set; }
     public string UpnpExternalIpv4 { get; private set; } = "";
     public bool UpnpExternalIsPublic { get; private set; }
@@ -75,12 +77,17 @@ public sealed class IntranetTunnelService : IDisposable
                     return UpnpExternalIpv4;
                 }
             }
-            return "";
+            else if (string.Equals(s.TunnelMode, "p2p_smart", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(DetectedOverlayVpnIp))
+        {
+            return DetectedOverlayVpnIp;
         }
+        return "";
     }
+}
 
     public string EffectiveIpv6 =>
-        _settings.Current.EnableIpv6Direct && !string.Equals(_settings.Current.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase)
+        _settings.Current.EnableIpv6Direct
+        && string.Equals(_settings.Current.TunnelMode, "ipv6_upnp", StringComparison.OrdinalIgnoreCase)
             ? PublicIpv6
             : "";
 
@@ -137,7 +144,8 @@ public sealed class IntranetTunnelService : IDisposable
     }
 
     public bool IsAnyPenetrationReady =>
-        (string.Equals(_settings.Current.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase) && IsFrpConnected)
+        (string.Equals(_settings.Current.TunnelMode, "p2p_smart", StringComparison.OrdinalIgnoreCase) && (_settings.Current.EnableP2pHost || !string.IsNullOrWhiteSpace(DetectedOverlayVpnIp)))
+        || (string.Equals(_settings.Current.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase) && IsFrpConnected)
         || (string.Equals(_settings.Current.TunnelMode, "custom", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(_settings.Current.CustomPublicHost))
         || !string.IsNullOrWhiteSpace(EffectiveIpv6)
         || (UpnpExternalIsPublic && UpnpMappedPortCount > 0);
@@ -147,6 +155,12 @@ public sealed class IntranetTunnelService : IDisposable
         var s = _settings.Current;
         if (string.Equals(s.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase))
             return "仅局域网直连";
+        if (string.Equals(s.TunnelMode, "p2p_smart", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(DetectedOverlayVpnIp))
+                return $"智能 P2P 打洞 + {DetectedOverlayVpnName} ({DetectedOverlayVpnIp})";
+            return s.EnableP2pHost ? "智能 P2P UDP 打洞就绪 (免 IPv6)" : "待开启 P2P 异地直连";
+        }
         if (string.Equals(s.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase))
         {
             if (IsFrpConnected) return $"FRP 穿透在线 ({EffectiveTunnelHost})";
@@ -203,8 +217,16 @@ public sealed class IntranetTunnelService : IDisposable
 
     public void RefreshGlobalIpv6()
     {
+        var (ovIp, ovName) = SystemIntegrationService.DetectOverlayVpnIPv4();
+        DetectedOverlayVpnIp = ovIp;
+        DetectedOverlayVpnName = ovName;
+        if (!string.IsNullOrEmpty(ovIp))
+        {
+            _log($"[异地直连] 自动识别到本机 {ovName} 组网 IP: {ovIp}（已自动写入扫码配置）");
+        }
+
         PublicIpv6 = DetectBestGlobalIpv6();
-        if (!string.IsNullOrEmpty(PublicIpv6))
+        if (!string.IsNullOrEmpty(PublicIpv6) && string.Equals(_settings.Current.TunnelMode, "ipv6_upnp", StringComparison.OrdinalIgnoreCase))
         {
             _log($"[内网穿透] 检测到本机公网 IPv6 直连地址: {PublicIpv6}");
         }

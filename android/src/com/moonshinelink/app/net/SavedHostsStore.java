@@ -53,22 +53,26 @@ public final class SavedHostsStore {
                 existing.hostName = incoming.hostName;
             }
             if (incoming.lanIp != null && !incoming.lanIp.isEmpty()) existing.lanIp = incoming.lanIp;
+            if (incoming.overlayVpnIp != null && !incoming.overlayVpnIp.isEmpty()) existing.overlayVpnIp = incoming.overlayVpnIp;
             if (incoming.tunnelHost != null && !incoming.tunnelHost.isEmpty()) existing.tunnelHost = incoming.tunnelHost;
             if (incoming.publicIpv6 != null && !incoming.publicIpv6.isEmpty()) existing.publicIpv6 = incoming.publicIpv6;
             if (incoming.deviceId != null && !incoming.deviceId.isEmpty()) existing.deviceId = incoming.deviceId;
             if (incoming.macAddress != null && !incoming.macAddress.isEmpty()) existing.macAddress = incoming.macAddress;
             if (incoming.auth != null && !incoming.auth.isEmpty()) existing.auth = incoming.auth;
+            if (incoming.customRelays != null && !incoming.customRelays.isEmpty()) existing.customRelays = incoming.customRelays;
             existing.httpPort = incoming.httpPort;
             existing.httpsPort = incoming.httpsPort;
             existing.coordPort = incoming.coordPort;
             existing.rtspPort = incoming.rtspPort;
             existing.isP2p = incoming.isP2p;
+            existing.p2pEnabled = incoming.p2pEnabled;
             existing.lastConnectedMs = System.currentTimeMillis();
         } else {
             HostEndpoint copy = new HostEndpoint();
             copy.hostName = incoming.hostName;
             copy.deviceId = incoming.deviceId;
             copy.lanIp = incoming.lanIp;
+            copy.overlayVpnIp = incoming.overlayVpnIp;
             copy.tunnelHost = incoming.tunnelHost;
             copy.publicIpv6 = incoming.publicIpv6;
             copy.macAddress = incoming.macAddress;
@@ -77,7 +81,9 @@ public final class SavedHostsStore {
             copy.coordPort = incoming.coordPort;
             copy.rtspPort = incoming.rtspPort;
             copy.auth = incoming.auth;
+            copy.customRelays = incoming.customRelays;
             copy.isP2p = incoming.isP2p;
+            copy.p2pEnabled = incoming.p2pEnabled;
             copy.pinned = incoming.pinned;
             copy.lastConnectedMs = System.currentTimeMillis();
             list.add(0, copy);

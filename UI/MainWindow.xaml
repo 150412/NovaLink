@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="月光闪连 MoonShineLink v3.2"
+        Title="月光闪连 MoonShineLink v4.0"
         Icon="pack://application:,,,/Assets/app_logo.png"
-        Width="1120" Height="730"
-        MinWidth="980" MinHeight="640"
+        Width="1160" Height="750"
+        MinWidth="1000" MinHeight="650"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -14,50 +14,46 @@
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="50"
-                            CornerRadius="16"
+                            CornerRadius="14"
                             GlassFrameThickness="0"
                             ResizeBorderThickness="6"
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- Dynamic Theme Brushes (Default: GT Mint-Light; toggled live to Deep Slate-Teal Dark!) -->
-        <LinearGradientBrush x:Key="BgWindowBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#EFFBF8" Offset="0"/>
-            <GradientStop Color="#E4F5F1" Offset="0.55"/>
-            <GradientStop Color="#EDF6FB" Offset="1"/>
-        </LinearGradientBrush>
+        <!-- Authentic NetEase UU Remote (网易UU远程) Clean Blue-White Palette (toggled live to Dark Obsidian-Blue) -->
+        <SolidColorBrush x:Key="BgWindowBrush" Color="#F5F7FA"/>
         <SolidColorBrush x:Key="BgCardBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="BgSubCardBrush" Color="#F4FAF8"/>
-        <SolidColorBrush x:Key="RailBgBrush" Color="#F8FFFD"/>
+        <SolidColorBrush x:Key="BgSubCardBrush" Color="#F7F9FC"/>
+        <SolidColorBrush x:Key="RailBgBrush" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="PillBgBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#DCECE7"/>
-        <SolidColorBrush x:Key="DividerBrush" Color="#EDF4F2"/>
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A"/>
-        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#64748B"/>
-        <SolidColorBrush x:Key="InputBgBrush" Color="#F8FAFC"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#0F8B78"/>
-        <SolidColorBrush x:Key="AccentHoverBrush" Color="#0D7A69"/>
-        <SolidColorBrush x:Key="AccentSoftBrush" Color="#E6F7F3"/>
-        <SolidColorBrush x:Key="AccentSoftTextBrush" Color="#0F766E"/>
-        <SolidColorBrush x:Key="DangerSoftBrush" Color="#FEF2F2"/>
-        <SolidColorBrush x:Key="DangerTextBrush" Color="#DC2626"/>
+        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#E5E9F2"/>
+        <SolidColorBrush x:Key="DividerBrush" Color="#EEF1F6"/>
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1D2129"/>
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#86909C"/>
+        <SolidColorBrush x:Key="InputBgBrush" Color="#F7F8FA"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#1677FF"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#0958D9"/>
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="#EDF4FF"/>
+        <SolidColorBrush x:Key="AccentSoftTextBrush" Color="#1677FF"/>
+        <SolidColorBrush x:Key="DangerSoftBrush" Color="#FFF1F0"/>
+        <SolidColorBrush x:Key="DangerTextBrush" Color="#F53F3F"/>
 
-        <!-- Card Container Style (Flagship Elevated Glass) -->
+        <!-- Crisp White Card Style -->
         <Style x:Key="GtCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="18"/>
+            <Setter Property="CornerRadius" Value="14"/>
             <Setter Property="Padding" Value="18"/>
             <Setter Property="Effect">
                 <Setter.Value>
-                    <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.06" Color="#0F172A"/>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.04" Color="#1D2129"/>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- Clean Pill Button -->
+        <!-- Clean Ghost / Outline Button -->
         <Style x:Key="GtGhostBtn" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
@@ -72,7 +68,7 @@
                         <Border x:Name="bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -89,7 +85,7 @@
             </Setter>
         </Style>
 
-        <!-- Primary Emerald-Teal Gradient Button -->
+        <!-- Primary UU Blue Gradient Button -->
         <Style x:Key="GtPrimaryBtn" TargetType="Button">
             <Setter Property="Foreground" Value="#FFFFFF"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -100,18 +96,18 @@
             <Setter Property="Background">
                 <Setter.Value>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#14B8A6" Offset="0"/>
-                        <GradientStop Color="#0D9488" Offset="0.5"/>
-                        <GradientStop Color="#0F766E" Offset="1"/>
+                        <GradientStop Color="#2B82FF" Offset="0"/>
+                        <GradientStop Color="#1677FF" Offset="0.6"/>
+                        <GradientStop Color="#0E63E6" Offset="1"/>
                     </LinearGradientBrush>
                 </Setter.Value>
             </Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <Border.Effect>
-                                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.22" Color="#0D9488"/>
+                                <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.2" Color="#1677FF"/>
                             </Border.Effect>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -132,24 +128,25 @@
         <Style x:Key="GtDangerBtn" TargetType="Button" BasedOn="{StaticResource GtGhostBtn}">
             <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
-            <Setter Property="BorderBrush" Value="#FECACA"/>
+            <Setter Property="BorderBrush" Value="#FFCCC7"/>
         </Style>
 
-        <!-- Left Floating Rail Icon Button -->
-        <Style x:Key="GtRailBtn" TargetType="Button">
-            <Setter Property="Width" Value="38"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="Margin" Value="0,4"/>
+        <!-- Left Labeled Sidebar Navigation Button (NetEase UU Remote Style) -->
+        <Style x:Key="UuNavBtn" TargetType="Button">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Padding" Value="12,0"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
-            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="19">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -173,7 +170,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -186,7 +183,7 @@
             </Setter>
         </Style>
 
-        <!-- GT Pill Toggle Switch -->
+        <!-- Clean Pill Toggle Switch -->
         <Style x:Key="GtSwitch" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -198,7 +195,7 @@
                                 <Border x:Name="thumb" Width="17" Height="17" CornerRadius="8.5" Background="#FFFFFF"
                                         HorizontalAlignment="Left" Margin="3,0,3,0">
                                     <Border.Effect>
-                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.2"/>
+                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.18"/>
                                     </Border.Effect>
                                 </Border>
                             </Border>
@@ -224,7 +221,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="11,8"/>
+            <Setter Property="Padding" Value="11,7"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Template">
@@ -233,7 +230,7 @@
                         <Border x:Name="bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10">
+                                CornerRadius="8">
                             <ScrollViewer x:Name="PART_ContentHost" Margin="2"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -259,7 +256,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="7">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -289,7 +286,7 @@
                         <Border x:Name="bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </ControlTemplate>
@@ -299,212 +296,362 @@
     </Window.Resources>
 
     <!-- Root Rounded Window Container -->
-    <Border x:Name="RootBorder" Margin="6" CornerRadius="16"
+    <Border x:Name="RootBorder" Margin="6" CornerRadius="14"
             Background="{DynamicResource BgWindowBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.16" Color="#0F172A"/>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.14" Color="#0F172A"/>
         </Border.Effect>
 
         <Grid ClipToBounds="True">
             <Grid.RowDefinitions>
-                <RowDefinition Height="56"/>
+                <RowDefinition Height="52"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Subtle Ambient Aurora Glow Orbs (Flagship Glass Depth) -->
-            <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
-                <Ellipse Width="460" Height="460" Canvas.Left="-120" Canvas.Top="-160" Opacity="0.22">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#2DD4BF" Offset="0"/>
-                            <GradientStop Color="#002DD4BF" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-                <Ellipse Width="520" Height="520" Canvas.Right="-140" Canvas.Bottom="-200" Opacity="0.16">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#38BDF8" Offset="0"/>
-                            <GradientStop Color="#0038BDF8" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-            </Canvas>
+            <!-- ==================== TOP TITLE BAR (UU Remote Crisp White Bar) ==================== -->
+            <Border Grid.Row="0" Background="{DynamicResource BgCardBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+                <Grid Margin="16,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-            <!-- ==================== TOP HEADER BAR ==================== -->
-            <Grid Grid.Row="0" Margin="16,0,14,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+                    <!-- Brand Logo + Title -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image Source="pack://application:,,,/Assets/app_logo.png" Width="30" Height="30"
+                               RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+                        <TextBlock Text="月光闪连" FontSize="15.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" Margin="10,0,6,0"/>
+                        <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="v4.0" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                        </Border>
+                    </StackPanel>
 
-                <!-- Brand Logo (Sculpted Luxury Emblem) -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="pack://application:,,,/Assets/app_logo.png" Width="34" Height="34"
-                           RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center">
-                        <Image.Effect>
-                            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.28" Color="#0F766E"/>
-                        </Image.Effect>
-                    </Image>
-                    <TextBlock Text="月光闪连" FontSize="16.5" FontWeight="Bold"
-                               Foreground="{DynamicResource TextPrimaryBrush}"
-                               VerticalAlignment="Center" Margin="10,0,7,0"/>
-                    <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="7,2.5" VerticalAlignment="Center">
-                        <TextBlock Text="v3.2" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
-                    </Border>
-                </StackPanel>
+                    <!-- Center Status Pill OR Settings 8-Tab Bar -->
+                    <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border x:Name="TopStatusPill" Background="{DynamicResource BgSubCardBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                CornerRadius="14" Padding="14,5"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="TopDotStatus" Width="8" Height="8" Fill="#10B981" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="LblTopStatus" Text="正在初始化引擎..." FontSize="12"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="  ·  " Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                <Ellipse x:Name="TopDotP2p" Width="7" Height="7" Fill="#1677FF" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="LblTopP2p" Text="异地低延迟 P2P 就绪" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </Border>
 
-                <!-- Center Status Pill OR Settings 8-Tab Pill Bar -->
-                <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <!-- Default Top Status Pill -->
-                    <Border x:Name="TopStatusPill" Background="{DynamicResource PillBgBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                            CornerRadius="16" Padding="14,5"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse x:Name="TopDotStatus" Width="8" Height="8" Fill="#10B981" Margin="0,0,7,0"/>
-                            <TextBlock x:Name="LblTopStatus" Text="正在初始化引擎..." FontSize="12"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <TextBlock Text="  ·  " Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
-                            <Ellipse x:Name="TopDotP2p" Width="7" Height="7" Fill="#F59E0B" Margin="0,0,6,0"/>
-                            <TextBlock x:Name="LblTopP2p" Text="P2P 中继连接中" FontSize="12"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        </StackPanel>
-                    </Border>
+                        <Border x:Name="TopSettingsBar" Visibility="Collapsed"
+                                Background="{DynamicResource BgSubCardBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                CornerRadius="16" Padding="4,3"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="BtnSetTab0" Content="常规" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="0"/>
+                                <Button x:Name="BtnSetTab1" Content="外观画面" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="1"/>
+                                <Button x:Name="BtnSetTab2" Content="操控" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="2"/>
+                                <Button x:Name="BtnSetTab3" Content="安全" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="3"/>
+                                <Button x:Name="BtnSetTab4" Content="网络" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="4"/>
+                                <Button x:Name="BtnSetTab5" Content="⚡ 异地低延迟" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="5"/>
+                                <Button x:Name="BtnSetTab6" Content="端口映射" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="6"/>
+                                <Button x:Name="BtnSetTab7" Content="关于日志" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="7"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
 
-                    <!-- Settings 8-Tab Horizontal Pill Bar (shown when on Settings page, just like GT远程!) -->
-                    <Border x:Name="TopSettingsBar" Visibility="Collapsed"
-                            Background="{DynamicResource PillBgBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                            CornerRadius="18" Padding="5,3"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="BtnSetTab0" Content="常规" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="0"/>
-                            <Button x:Name="BtnSetTab1" Content="外观画面" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="1"/>
-                            <Button x:Name="BtnSetTab2" Content="操控" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="2"/>
-                            <Button x:Name="BtnSetTab3" Content="安全" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="3"/>
-                            <Button x:Name="BtnSetTab4" Content="网络" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="4"/>
-                            <Button x:Name="BtnSetTab5" Content="🚇 内网穿透" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="5"/>
-                            <Button x:Name="BtnSetTab6" Content="端口映射" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="6"/>
-                            <Button x:Name="BtnSetTab7" Content="关于" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="7"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
+                    <!-- Top Right Quick Icons + Window Controls -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource BgSubCardBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                CornerRadius="12" Padding="4,2" Margin="0,0,8,0"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="⚡" ToolTip="异地低延迟 / P2P 打洞中心" Style="{StaticResource ChromeBtn}" Click="QuickGoTunnel_Click"/>
+                                <Button Content="📺" ToolTip="超级虚拟屏中心" Style="{StaticResource ChromeBtn}" Click="QuickGoVdd_Click"/>
+                                <Button Content="⌨" ToolTip="桌面悬浮虚拟按键盘" Style="{StaticResource ChromeBtn}" Click="OpenVirtualKeypad_Click"/>
+                                <Button x:Name="BtnTopTheme" Content="🌙" ToolTip="切换浅色 / 深色主题" Style="{StaticResource ChromeBtn}" Click="ToggleTheme_Click"/>
+                            </StackPanel>
+                        </Border>
 
-                <!-- Top Right Quick Pills + Window Controls -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{DynamicResource PillBgBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                            CornerRadius="15" Padding="4,2" Margin="0,0,8,0"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="🚇" ToolTip="内网穿透中心 (FRP / IPv6 / UPnP)" Style="{StaticResource ChromeBtn}" Click="QuickGoTunnel_Click"/>
-                            <Button Content="🖼" ToolTip="虚拟屏中心" Style="{StaticResource ChromeBtn}" Click="QuickGoVdd_Click"/>
-                            <Button Content="⌨" ToolTip="打开/隐藏悬浮虚拟按键盘" Style="{StaticResource ChromeBtn}" Click="OpenVirtualKeypad_Click"/>
-                            <Button x:Name="BtnTopTheme" Content="🌙" ToolTip="切换浅色/深色外观" Style="{StaticResource ChromeBtn}" Click="ToggleTheme_Click"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="{DynamicResource PillBgBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                            CornerRadius="15" Padding="4,2"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                             <Button Content="─" ToolTip="最小化" Style="{StaticResource ChromeBtn}" Click="MinWindow_Click"/>
-                            <Button x:Name="BtnMaxRestore" Content="□" ToolTip="最大化/还原" Style="{StaticResource ChromeBtn}" Click="MaxWindow_Click"/>
+                            <Button x:Name="BtnMaxRestore" Content="□" ToolTip="最大化 / 还原" Style="{StaticResource ChromeBtn}" Click="MaxWindow_Click"/>
                             <Button Content="✕" ToolTip="关闭" Style="{StaticResource ChromeBtn}" Click="CloseWindow_Click"/>
                         </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-            <!-- ==================== BODY: FLOATING RAIL + PAGE CONTENT ==================== -->
+            <!-- ==================== BODY: NETEASE UU REMOTE LABELED SIDEBAR + WORKSPACE ==================== -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="74"/>
+                    <ColumnDefinition Width="184"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Floating Left Vertical Icon Rail (GT远程 Signature) -->
-                <Border Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center"
-                        Width="50" CornerRadius="25" Padding="0,10"
-                        Background="{DynamicResource RailBgBrush}"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.09" Color="#0F766E"/>
-                    </Border.Effect>
-                    <StackPanel HorizontalAlignment="Center">
-                        <Button x:Name="RailBtn0" Content="⊞" ToolTip="概览首页" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="0"/>
-                        <Button x:Name="RailBtn1" Content="🖥" ToolTip="设备管理" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="1"/>
-                        <Button x:Name="RailBtn2" Content="🔗" ToolTip="远程协助" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="2"/>
-                        <Button x:Name="RailBtn3" Content="⇅" ToolTip="文件传输" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="3"/>
-                        <Button x:Name="RailBtn4" Content="🖼" ToolTip="虚拟屏中心" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="4"/>
-                        <Border Height="1" Width="24" Background="{DynamicResource DividerBrush}" Margin="0,6"/>
-                        <Button x:Name="RailBtn5" Content="⚙" ToolTip="系统设置" Style="{StaticResource GtRailBtn}" Click="NavRail_Click" Tag="5"/>
-                    </StackPanel>
+                <!-- Left Clean White Sidebar (Mirrors 网易UU远程 PC Sidebar!) -->
+                <Border Grid.Column="0" Background="{DynamicResource RailBgBrush}"
+                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0"
+                        Padding="12,14">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Host Identity Mini Card -->
+                        <Border Grid.Row="0" Background="{DynamicResource BgSubCardBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                CornerRadius="10" Padding="10,9" Margin="0,0,0,12">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="#00B42A" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="LblSidebarHostName" Text="本机已就绪" FontSize="12.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="130"/>
+                                </StackPanel>
+                                <TextBlock x:Name="LblSidebarDeviceId" Text="识别码 000 000 000" FontSize="11" FontFamily="Consolas"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Main Navigation Items -->
+                        <StackPanel Grid.Row="1">
+                            <Button x:Name="RailBtn0" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="0">
+                                <TextBlock Text="🖥   我的设备" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn1" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="1">
+                                <TextBlock Text="📱   设备管理" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn2" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="2">
+                                <TextBlock Text="🤝   远程协助" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn3" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="3">
+                                <TextBlock Text="📁   文件传输" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn4" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="4">
+                                <TextBlock Text="📺   超级虚拟屏" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn5" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="5">
+                                <TextBlock Text="⚡   远程开机" FontSize="13"/>
+                            </Button>
+                            <Button x:Name="RailBtn6" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="6">
+                                <TextBlock Text="💻   远程终端" FontSize="13"/>
+                            </Button>
+
+                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="4,8"/>
+
+                            <Button x:Name="RailBtn7" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="7">
+                                <TextBlock Text="⚙   系统设置" FontSize="13"/>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Bottom Quick Shortcut Pill -->
+                        <Border Grid.Row="2" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="10,8" Cursor="Hand"
+                                MouseLeftButtonUp="SidebarQuickP2p_Click">
+                            <StackPanel>
+                                <TextBlock Text="⚡ 免公网 / 免 IPv6" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                <TextBlock x:Name="LblSidebarP2pBadge" Text="智能 P2P 直连引擎运行中" FontSize="10.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
                 </Border>
 
-                <!-- Main Workspace Area -->
-                <Grid Grid.Column="1" Margin="4,6,18,16">
+                <!-- Main Content Workspace -->
+                <Grid Grid.Column="1" Margin="18,14,18,16">
 
-                    <!-- ==================== PAGE 0: HOME + FLOATING 设备控台 ==================== -->
+                    <!-- ==================== PAGE 0: 我的设备 (NetEase UU Remote Flagship View!) ==================== -->
                     <Grid x:Name="PageHome" Visibility="Visible">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="300"/>
+                            <ColumnDefinition Width="290"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left Main Canvas -->
-                        <Grid Grid.Column="0" Margin="0,0,14,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                        <!-- Left Primary Column -->
+                        <ScrollViewer Grid.Column="0" Margin="0,0,14,0" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <!-- STATE A: ACTIVE CONTROLLED HERO BANNER (Exact 网易UU远程 「本机被控中 00:00:14」!) -->
+                                <Border x:Name="HeroControlledBanner" Visibility="Collapsed" CornerRadius="14" Padding="22,18" Margin="0,0,0,14">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#1677FF" Offset="0"/>
+                                            <GradientStop Color="#2D8CF0" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.22" Color="#1677FF"/>
+                                    </Border.Effect>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="本机被控中" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                                <TextBlock x:Name="LblControlledTimer" Text="00:00:00" FontSize="21" FontWeight="Bold"
+                                                           FontFamily="Consolas" Foreground="#FFFFFF" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LblControlledSub" Text="当前有 1 台设备正在控制此电脑 · 虚拟屏已自动开启并匹配手机全屏"
+                                                       FontSize="12.5" Foreground="#E6F4FF" Margin="0,6,0,0"/>
+                                        </StackPanel>
 
-                            <!-- Top Pill Indicator -->
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,2,0,12">
-                                <Border Background="{DynamicResource PillBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                        BorderThickness="1" CornerRadius="14" Padding="12,5">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,6,0"/>
-                                        <TextBlock x:Name="LblHomeSummaryPill" Text="本机已就绪 · 局域网扫描中..." FontSize="12"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <Button x:Name="BtnDisconnectAllHero" Content="断开所有远控" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                Background="#FFFFFF" Foreground="#1D2129" FontWeight="SemiBold" FontSize="12.5"
+                                                Padding="16,8" BorderThickness="0" Cursor="Hand" Click="DisconnectAllRemote_Click">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <!-- STATE A SUB-CARD: ACTIVE CLIENT ROW (realme GT / RMX5200 · 断开远控) -->
+                                <Border x:Name="ActiveControlledCard" Visibility="Collapsed" Style="{StaticResource GtCard}" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="本机被控设备" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="40" Height="40" CornerRadius="10" Background="#EDF4FF">
+                                                    <TextBlock Text="📱" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="LblActiveClientName" Text="远程控制设备" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <TextBlock x:Name="LblActiveClientDuration" Text="远程控制 · 连接时长 00:00:00" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button Content="断开远控" Style="{StaticResource GtDangerBtn}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                    Padding="14,6" Click="DisconnectAllRemote_Click"/>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
-                                <Button Content="↻ 刷新发现" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="RefreshAllDevices_Click"/>
-                                <Button Content="📱 扫码秒连" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="QuickGoAssistQr_Click"/>
-                            </StackPanel>
 
-                            <!-- Device Topology Canvas or Empty State -->
-                            <Grid Grid.Row="1">
-                                <StackPanel x:Name="HomeEmptyCanvas" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Border Width="54" Height="54" CornerRadius="16" Background="{DynamicResource BgCardBrush}"
-                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" HorizontalAlignment="Center">
-                                        <TextBlock Text="🖥" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <!-- STATE B: STANDBY HERO BANNER (Clean UU Blue-White Quick Connect + Embedded QR!) -->
+                                <Border x:Name="HeroStandbyBanner" Style="{StaticResource GtCard}" Padding="18" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Background="#EDF4FF" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
+                                                    <TextBlock Text="● 本机可被控" FontSize="11.5" FontWeight="SemiBold" Foreground="#1677FF"/>
+                                                </Border>
+                                                <TextBlock x:Name="LblHomeSummaryPill" Text="正在扫描在线设备..." FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0" VerticalAlignment="Bottom">
+                                                <StackPanel Margin="0,0,22,0">
+                                                    <TextBlock Text="本机识别码（异地通用）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <TextBlock x:Name="LblHomeDeviceId" Text="000 000 000" FontSize="23" FontWeight="Bold"
+                                                               FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,14,0">
+                                                    <TextBlock Text="连接密码" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <TextBlock x:Name="LblHomePasscode" Text="••••••" FontSize="22" FontWeight="Bold"
+                                                               FontFamily="Consolas" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <Button Content="👁" Style="{StaticResource GtGhostBtn}" Padding="8,5" Margin="0,0,6,2" ToolTip="显示/隐藏密码" Click="TogglePassEye_Click"/>
+                                                <Button Content="📋 复制" Style="{StaticResource GtGhostBtn}" Padding="10,5" Margin="0,0,0,2" Click="CopyInvite_Click"/>
+                                            </StackPanel>
+
+                                            <TextBlock x:Name="LblHomeP2pSummary" Text="⚡ 异地低延迟 P2P UDP 打洞引擎探测中..."
+                                                       FontSize="12" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+
+                                        <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1" CornerRadius="10" Padding="8" VerticalAlignment="Center">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <Image x:Name="HomeQrImage" Width="106" Height="106" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                                <TextBlock Text="手机扫码免密秒连" FontSize="10.5" Foreground="#86909C" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 4 UU REMOTE SIGNATURE FEATURE SHORTCUT CARDS -->
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border x:Name="TileQuickPrivacy" Grid.Column="0" Style="{StaticResource GtCard}" Padding="12" Cursor="Hand" MouseLeftButtonUp="QuickTogglePrivacy_Click">
+                                        <StackPanel>
+                                            <TextBlock Text="🙈 防窥黑屏" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock x:Name="LblHomeQuickPrivacy" Text="未开启 · 点击切换" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                        </StackPanel>
                                     </Border>
-                                    <TextBlock Text="暂未发现其他局域网在线电脑" FontSize="15" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,12,0,4"/>
-                                    <TextBlock Text="手机扫码免密秒连本机，或在另一台电脑打开月光闪连自动出现" FontSize="12.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
-                                        <Button Content="🔗 前往远程协助 / 扫码" Style="{StaticResource GtPrimaryBtn}" Click="QuickGoAssistQr_Click"/>
-                                        <Button Content="🖥 查看全部已配对设备" Style="{StaticResource GtGhostBtn}" Margin="10,0,0,0" Click="QuickGoDevices_Click"/>
-                                    </StackPanel>
-                                </StackPanel>
 
-                                <ScrollViewer x:Name="HomeDeviceScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                                    <Border x:Name="TileQuickMute" Grid.Column="2" Style="{StaticResource GtCard}" Padding="12" Cursor="Hand" MouseLeftButtonUp="QuickToggleMute_Click">
+                                        <StackPanel>
+                                            <TextBlock Text="🔇 被控端静音" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock x:Name="LblHomeQuickMute" Text="点击静音电脑" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Column="4" Style="{StaticResource GtCard}" Padding="12" Cursor="Hand" MouseLeftButtonUp="QuickGoVddBorder_Click">
+                                        <StackPanel>
+                                            <TextBlock Text="📺 自动虚拟屏" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock x:Name="LblHomeQuickVdd" Text="连接自启 / 断开自关" FontSize="11.5" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Column="6" Style="{StaticResource GtCard}" Padding="12" Cursor="Hand" MouseLeftButtonUp="SidebarQuickP2p_Click">
+                                        <StackPanel>
+                                            <TextBlock Text="⚡ 异地低延迟" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock x:Name="LblHomeQuickP2p" Text="检测 NAT 中..." FontSize="11.5" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <!-- My Devices Section Header -->
+                                <Grid Margin="0,2,0,10">
+                                    <TextBlock Text="我的设备列表" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="↻ 刷新设备" Style="{StaticResource GtGhostBtn}" Padding="10,4" FontSize="12" Click="RefreshAllDevices_Click"/>
+                                        <Button Content="📱 扫码配对" Style="{StaticResource GtGhostBtn}" Padding="10,4" FontSize="12" Margin="8,0,0,0" Click="QuickGoAssistQr_Click"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Empty State or Device Cards -->
+                                <Border x:Name="HomeEmptyCanvas" Style="{StaticResource GtCard}" Padding="26">
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock Text="📱 暂无其他关联设备" FontSize="14.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="手机扫上方二维码或输入 9 位识别码即可异地低延迟控电脑；同一局域网电脑打开软件也会自动出现"
+                                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,14"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Button Content="🤝 远程协助 / 输入识别码连电脑" Style="{StaticResource GtPrimaryBtn}" Click="QuickGoAssistQr_Click"/>
+                                            <Button Content="🖥 查看设备管理" Style="{StaticResource GtGhostBtn}" Margin="10,0,0,0" Click="QuickGoDevices_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <ScrollViewer x:Name="HomeDeviceScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Disabled">
                                     <WrapPanel x:Name="HomeDevicesWrap" Orientation="Horizontal"/>
                                 </ScrollViewer>
-                            </Grid>
-                        </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
 
-                        <!-- Right Floating "设备控台" Card (Exact GT远程 Layout!) -->
-                        <Border Grid.Column="1" Style="{StaticResource GtCard}" Padding="16">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.08" Color="#0F766E"/>
-                            </Border.Effect>
+                        <!-- Right Floating "设备控台" Panel -->
+                        <Border Grid.Column="1" Style="{StaticResource GtCard}" Padding="15">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
@@ -514,48 +661,46 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
-                                <!-- Console Header -->
                                 <Grid Grid.Row="0" Margin="0,0,0,10">
                                     <StackPanel>
-                                        <TextBlock Text="设备控台" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="设备控台" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                            <Ellipse Width="6" Height="6" Fill="#10B981" Margin="0,0,5,0"/>
+                                            <Ellipse Width="6" Height="6" Fill="#00B42A" Margin="0,0,5,0"/>
                                             <TextBlock x:Name="LblConsoleOnlineCount" Text="1 台在线" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                     </StackPanel>
-                                    <Button Content="↗" ToolTip="展开设备管理" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                            Style="{StaticResource GtGhostBtn}" Padding="8,4" Click="QuickGoDevices_Click"/>
+                                    <Button Content="全部 ↗" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Style="{StaticResource GtGhostBtn}" Padding="8,4" FontSize="11.5" Click="QuickGoDevices_Click"/>
                                 </Grid>
 
-                                <!-- Quick Device Mini List -->
                                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
                                     <StackPanel x:Name="ConsoleDeviceListPanel"/>
                                 </ScrollViewer>
 
-                                <!-- Featured Emerald-Teal Card: 一键开启虚拟屏 (GT远程 Signature Card!) -->
-                                <Border Grid.Row="2" CornerRadius="14" Padding="14" Margin="0,0,0,12">
+                                <!-- Featured Royal-Blue Card: 超级虚拟屏 -->
+                                <Border Grid.Row="2" CornerRadius="12" Padding="14" Margin="0,0,0,12">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#0F8B78" Offset="0"/>
-                                            <GradientStop Color="#0D6E62" Offset="1"/>
+                                            <GradientStop Color="#1677FF" Offset="0"/>
+                                            <GradientStop Color="#0E5CD6" Offset="1"/>
                                         </LinearGradientBrush>
                                     </Border.Background>
                                     <StackPanel>
                                         <Grid>
-                                            <TextBlock Text="一键开启 2K 120Hz 虚拟屏" FontSize="13.5" FontWeight="Bold" Foreground="#FFFFFF"/>
-                                            <Border HorizontalAlignment="Right" Background="#28FFFFFF" CornerRadius="8" Padding="7,2">
-                                                <TextBlock x:Name="LblHomeVddBadge" Text="推荐" FontSize="10.5" Foreground="#E6FFFA" FontWeight="SemiBold"/>
+                                            <TextBlock Text="超级虚拟屏 · 自动满屏" FontSize="13.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                            <Border HorizontalAlignment="Right" Background="#28FFFFFF" CornerRadius="6" Padding="7,2">
+                                                <TextBlock x:Name="LblHomeVddBadge" Text="连接自启" FontSize="10" Foreground="#FFFFFF" FontWeight="SemiBold"/>
                                             </Border>
                                         </Grid>
                                         <TextBlock x:Name="LblHomeVddDesc"
-                                                   Text="完美适配手机原生满屏无黑边与 2K 120Hz 高刷，支持独立隐私黑屏，稳定不掉线。"
-                                                   FontSize="11.5" Foreground="#CCFBF1" TextWrapping="Wrap" Margin="0,6,0,10"/>
-                                        <Button x:Name="BtnHomeOpenVdd" Content="打开虚拟屏中心" Height="34"
-                                                Background="#FFFFFF" Foreground="#0F766E" FontWeight="Bold" FontSize="12.5"
+                                                   Text="手机连接时自动开启并匹配满屏分辨率，断开后自动关闭恢复实体显示器。"
+                                                   FontSize="11.5" Foreground="#DCEBFF" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                                        <Button x:Name="BtnHomeOpenVdd" Content="管理超级虚拟屏" Height="32"
+                                                Background="#FFFFFF" Foreground="#1677FF" FontWeight="Bold" FontSize="12"
                                                 BorderThickness="0" Cursor="Hand" Click="QuickGoVdd_Click">
                                             <Button.Template>
                                                 <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" CornerRadius="9">
+                                                    <Border Background="{TemplateBinding Background}" CornerRadius="8">
                                                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     </Border>
                                                 </ControlTemplate>
@@ -564,7 +709,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 3 Bottom KPI Mini Tiles -->
+                                <!-- 3 KPI Mini Tiles -->
                                 <Grid Grid.Row="3" Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -573,22 +718,22 @@
                                         <ColumnDefinition Width="8"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Background="{DynamicResource BgSubCardBrush}" CornerRadius="10" Padding="9,8">
+                                    <Border Grid.Column="0" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="9,7">
                                         <StackPanel>
                                             <TextBlock Text="设备" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                             <TextBlock x:Name="LblTileOnline" Text="1" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="2" Background="{DynamicResource BgSubCardBrush}" CornerRadius="10" Padding="9,8">
+                                    <Border Grid.Column="2" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="9,7">
                                         <StackPanel>
                                             <TextBlock Text="传输" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                             <TextBlock x:Name="LblTileTransfers" Text="0" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="4" Background="{DynamicResource BgSubCardBrush}" CornerRadius="10" Padding="9,8">
+                                    <Border Grid.Column="4" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="9,7">
                                         <StackPanel>
                                             <TextBlock Text="虚拟屏" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                            <TextBlock x:Name="LblTileVdd" Text="检测中" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,4,0,0"/>
+                                            <TextBlock x:Name="LblTileVdd" Text="自动待机" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,4,0,0"/>
                                         </StackPanel>
                                     </Border>
                                 </Grid>
@@ -601,16 +746,16 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Content="🔗 协助" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="0,0,4,0" FontSize="11.5" Click="QuickGoAssistQr_Click"/>
-                                    <Button Grid.Column="1" Content="⇅ 传输" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="2,0,2,0" FontSize="11.5" Click="QuickGoTransfer_Click"/>
-                                    <Button Grid.Column="2" Content="⌨ 键鼠" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="2,0,2,0" FontSize="11.5" Click="OpenVirtualKeypad_Click"/>
+                                    <Button Grid.Column="0" Content="🤝 协助" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="0,0,4,0" FontSize="11.5" Click="QuickGoAssistQr_Click"/>
+                                    <Button Grid.Column="1" Content="📁 传输" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="2,0,2,0" FontSize="11.5" Click="QuickGoTransfer_Click"/>
+                                    <Button Grid.Column="2" Content="💻 终端" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="2,0,2,0" FontSize="11.5" Click="QuickGoTerminal_Click"/>
                                     <Button Grid.Column="3" Content="⚙ 设置" Style="{StaticResource GtGhostBtn}" Padding="4,6" Margin="4,0,0,0" FontSize="11.5" Click="QuickGoSettings_Click"/>
                                 </Grid>
                             </Grid>
                         </Border>
                     </Grid>
 
-                    <!-- ==================== PAGE 1: 设备管理 (GT Screenshot 3) ==================== -->
+                    <!-- ==================== PAGE 1: 设备管理 ==================== -->
                     <Grid x:Name="PageDevices" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -619,11 +764,10 @@
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header -->
                         <Grid Grid.Row="0" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="设备管理" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                <TextBlock Text="统一管理本机、局域网电脑及历史配对的手机/平板客户端，支持一键远控、备注与解绑"
+                                <TextBlock Text="统一管理本机、局域网电脑及历史配对的手机/平板客户端，支持一键远控、文件互传、备注与解绑"
                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -632,7 +776,6 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- 4 KPI Stat Cards -->
                         <Grid Grid.Row="1" Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -675,7 +818,6 @@
                             </Border>
                         </Grid>
 
-                        <!-- Filter Row -->
                         <Grid Grid.Row="2" Margin="0,0,0,10">
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="BtnDevFilterAll" Content="全部" Style="{StaticResource GtChoicePill}" Click="DevFilter_Click" Tag="all"/>
@@ -686,7 +828,6 @@
                                      Padding="10,5" FontSize="12" TextChanged="TxtDevSearch_TextChanged" ToolTip="按设备名、备注或 IP 筛选"/>
                         </Grid>
 
-                        <!-- Device Cards + Right Detail Drawer -->
                         <Grid Grid.Row="3">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -697,11 +838,10 @@
                                 <WrapPanel x:Name="DeviceCardsWrap" Orientation="Horizontal"/>
                             </ScrollViewer>
 
-                            <!-- Right Detail Drawer -->
                             <Border Grid.Column="1" Style="{StaticResource GtCard}" Padding="16">
                                 <StackPanel x:Name="DeviceDetailPanel">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,12">
-                                        <Border Width="42" Height="42" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
+                                        <Border Width="42" Height="42" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
                                             <TextBlock x:Name="LblDetailIcon" Text="🖥" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
@@ -744,13 +884,13 @@
                         </Grid>
                     </Grid>
 
-                    <!-- ==================== PAGE 2: 远程协助 (GT Screenshot 5) ==================== -->
+                    <!-- ==================== PAGE 2: 远程协助 ==================== -->
                     <ScrollViewer x:Name="PageAssist" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <Grid Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="远程协助与外网接入" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock Text="手机扫码自动带入局域网 + FRP 内网穿透 + 公网 IPv6 三路由，免 PIN 一键秒连"
+                                    <TextBlock Text="远程协助与异地接入" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="扫码或输入 9 位识别码即可跨网低延迟直连（内置防代理 UDP 打洞 + Tailscale/FRP 自动路由），彻底摆脱 IPv6 限制"
                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -774,14 +914,13 @@
                                                 <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}">
                                                     <TextBlock Text="🖥" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
-                                                <TextBlock Text="别人用识别码连我" FontSize="14.5" FontWeight="Bold"
+                                                <TextBlock Text="允许其他设备连接本机" FontSize="14.5" FontWeight="Bold"
                                                            Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                             </StackPanel>
                                             <CheckBox x:Name="SwAllowIncoming" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right"
                                                       Click="SwAllowIncoming_Click"/>
                                         </Grid>
 
-                                        <!-- 2-Column Wells: Device ID + Temp Passcode -->
                                         <Grid Margin="0,0,0,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -790,7 +929,7 @@
                                             </Grid.ColumnDefinitions>
 
                                             <Border Grid.Column="0" Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                    BorderThickness="1" CornerRadius="12" Padding="12,10">
+                                                    BorderThickness="1" CornerRadius="10" Padding="12,10">
                                                 <StackPanel>
                                                     <TextBlock Text="本机识别码" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                     <TextBlock x:Name="TxtDeviceId" Text="000 000 000" FontSize="22" FontWeight="Bold"
@@ -799,7 +938,7 @@
                                             </Border>
 
                                             <Border Grid.Column="2" Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                    BorderThickness="1" CornerRadius="12" Padding="12,10">
+                                                    BorderThickness="1" CornerRadius="10" Padding="12,10">
                                                 <StackPanel>
                                                     <Grid>
                                                         <TextBlock Text="临时密码" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
@@ -819,7 +958,6 @@
 
                                         <Button Content="📋 复制识别码和密码" Style="{StaticResource GtPrimaryBtn}" Height="40" Click="CopyInvite_Click"/>
 
-                                        <!-- Password Expiry Pills -->
                                         <TextBlock Text="密码有效期" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,14,0,8"/>
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="BtnExpOnce" Content="一次性" Style="{StaticResource GtChoicePill}" Click="PassExpiry_Click" Tag="once"/>
@@ -828,9 +966,8 @@
                                             <Button x:Name="BtnExpForever" Content="长期有效" Style="{StaticResource GtChoicePill}" Click="PassExpiry_Click" Tag="forever"/>
                                         </StackPanel>
 
-                                        <!-- Other connection method: Fixed password + LAN info -->
-                                        <TextBlock Text="其他连接方式" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,14,0,8"/>
-                                        <Border Background="{DynamicResource BgSubCardBrush}" CornerRadius="10" Padding="12,9">
+                                        <TextBlock Text="安全访问策略" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,14,0,8"/>
+                                        <Border Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="12,9">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="固定密码：" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold"/>
@@ -852,11 +989,11 @@
                                             <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}">
                                                 <TextBlock Text="🔗" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
-                                            <TextBlock Text="控制别人的电脑" FontSize="14.5" FontWeight="Bold"
+                                            <TextBlock Text="远程控制其他电脑" FontSize="14.5" FontWeight="Bold"
                                                        Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                         </StackPanel>
 
-                                        <TextBlock Text="对方识别码或局域网 IP" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                        <TextBlock Text="对方 9 位识别码（支持异地 P2P 直连）或局域网 IP" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
                                         <TextBox x:Name="TxtRemoteTarget" Style="{StaticResource GtInput}" Height="40"
                                                  TextChanged="TxtRemoteTarget_TextChanged"/>
 
@@ -865,7 +1002,7 @@
 
                                         <TextBlock Text="远控画质与刷新率预设" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,12,0,5"/>
                                         <ComboBox x:Name="CmbQuality" Height="38" SelectedIndex="0" FontSize="13">
-                                            <ComboBoxItem Content="2K 120Hz 电竞超清 (2560×1440 · 60Mbps)"/>
+                                            <ComboBoxItem Content="2K 120Hz 原画超清 (2560×1440 · 60Mbps)"/>
                                             <ComboBoxItem Content="2K 60Hz 极清流畅 (2560×1440 · 40Mbps)"/>
                                             <ComboBoxItem Content="1080P 120Hz 高刷 (1920×1080 · 35Mbps)"/>
                                             <ComboBoxItem Content="1080P 60Hz 均衡 (1920×1080 · 20Mbps)"/>
@@ -880,7 +1017,6 @@
                                 </Border>
                             </Grid>
 
-                            <!-- Collapsible QR Code Card (Always visible by default for 1-second mobile scan!) -->
                             <Border x:Name="QrAssistCard" Style="{StaticResource GtCard}" Margin="0,14,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -888,15 +1024,15 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                            BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,18,0">
-                                        <Image x:Name="QrImage" Width="156" Height="156" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                            BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,18,0">
+                                        <Image x:Name="QrImage" Width="150" Height="150" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="📱 手机扫码免 PIN 一键秒连" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="用月光闪连安卓 v2.0 扫一扫，或手机浏览器扫码极速下载 APK。支持局域网自动优先与 EasyTier 跨网 P2P 无缝穿透，彻底告别 Sunshine 手动配对。"
+                                        <TextBlock Text="二维码同时写入本机局域网、9 位 P2P 房间号、Tailscale/FRP 地址。出门切 5G 流量无需公网 IP 也无需 IPv6，自动完成国内 UDP 打洞直连。"
                                                    FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,12"/>
                                         <StackPanel Orientation="Horizontal">
-                                            <Button Content="🔄 刷新二维码安全令牌" Style="{StaticResource GtGhostBtn}" Click="RefreshQr_Click"/>
+                                            <Button Content="🔄 刷新安全令牌" Style="{StaticResource GtGhostBtn}" Click="RefreshQr_Click"/>
                                             <Button Content="📂 打开 APK 所在目录" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="OpenDataDir_Click"/>
                                         </StackPanel>
                                     </StackPanel>
@@ -905,7 +1041,7 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- ==================== PAGE 3: 文件传输 (GT Screenshot 4) ==================== -->
+                    <!-- ==================== PAGE 3: 文件传输 ==================== -->
                     <Grid x:Name="PageTransfer" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -915,7 +1051,7 @@
 
                         <Grid Grid.Row="0" Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="传输" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="不限速文件传输" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock x:Name="LblTransferFolderHint" Text="接收文件夹：..." FontSize="12"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                             </StackPanel>
@@ -925,22 +1061,20 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Dashed Drop Zone -->
                         <Border x:Name="DropZoneBorder" Grid.Row="1" Background="{DynamicResource BgCardBrush}"
                                 BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5"
-                                CornerRadius="16" Height="150" Margin="0,0,0,14"
+                                CornerRadius="14" Height="145" Margin="0,0,0,14"
                                 AllowDrop="True" Drop="TransferDropZone_Drop" DragOver="TransferDropZone_DragOver"
                                 MouseLeftButtonUp="TransferDropZone_Click" Cursor="Hand">
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <TextBlock Text="⬆" FontSize="28" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/>
-                                <TextBlock Text="拖文件到这里，或点击选择文件共享给手机 / 远端设备" FontSize="14" FontWeight="SemiBold"
+                                <TextBlock Text="拖文件到这里，或点击选择文件共享给手机 / 远端设备（不限大小与格式）" FontSize="14" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,4"/>
-                                <TextBlock Text="手机端打开「传输」页即可一键下载电脑共享文件，或直接将手机文件秒传到本机接收文件夹"
+                                <TextBlock Text="手机端打开「传输」页即可一键下载电脑共享文件，或将手机文件高速上传到本机接收目录"
                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
-                        <!-- Transfer History List -->
                         <Border Grid.Row="2" Style="{StaticResource GtCard}" Padding="14">
                             <Grid>
                                 <Grid.RowDefinitions>
@@ -956,40 +1090,37 @@
                         </Border>
                     </Grid>
 
-                    <!-- ==================== PAGE 4: 虚拟屏中心 ==================== -->
+                    <!-- ==================== PAGE 4: 超级虚拟屏 ==================== -->
                     <ScrollViewer x:Name="PageVirtualDisplay" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <Grid Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="虚拟显示器与高刷显示" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock Text="一键创建 2K 120Hz 与手机原生比例虚拟屏，支持隐私防窥黑屏与自动还原实体屏"
+                                    <TextBlock Text="超级虚拟屏 · 无黑边高刷适配" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="支持连接时自动创建并匹配手机分辨率，断开后自动关闭恢复本机实体屏幕，兼容隐私防窥黑屏"
                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
                                 <Button Content="↻ 刷新检测" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Style="{StaticResource GtGhostBtn}" Click="RefreshDisplayList_Click"/>
                             </Grid>
 
-                            <!-- Status & One-Click Actions Card -->
                             <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                 <StackPanel>
-                                    <Grid>
-                                        <StackPanel>
-                                            <TextBlock x:Name="TxtVddDetailStatus" Text="正在检测显卡与虚拟显示器状态..." FontSize="15" FontWeight="Bold"
-                                                       Foreground="{DynamicResource AccentBrush}"/>
-                                            <TextBlock x:Name="TxtVddGpuEncoder" Text="显卡编码器检测中..." FontSize="12"
-                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtVddDetailStatus" Text="正在检测显卡与虚拟显示器状态..." FontSize="15" FontWeight="Bold"
+                                                   Foreground="{DynamicResource AccentBrush}"/>
+                                        <TextBlock x:Name="TxtVddGpuEncoder" Text="显卡编码器检测中..." FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                    </StackPanel>
 
                                     <WrapPanel Margin="0,14,0,0">
-                                        <Button x:Name="BtnVddSetup" Content="✨ 一键创建 / 启用 2K 120Hz 虚拟屏" Style="{StaticResource GtPrimaryBtn}"
+                                        <Button x:Name="BtnVddSetup" Content="✨ 手动立即开启虚拟屏" Style="{StaticResource GtPrimaryBtn}"
                                                 Margin="0,0,8,8" Click="QuickSetupVdd_Click"/>
-                                        <Button Content="🎯 切为 2560×1440 @120Hz" Style="{StaticResource GtGhostBtn}"
+                                        <Button Content="🎯 2560×1440 @120Hz" Style="{StaticResource GtGhostBtn}"
                                                 Margin="0,0,8,8" Click="ApplyVddMode_Click" Tag="2560x1440x120"/>
-                                        <Button Content="📱 切为手机满屏 3120×1440 @120Hz" Style="{StaticResource GtGhostBtn}"
+                                        <Button Content="📱 2352×1080 @120Hz" Style="{StaticResource GtGhostBtn}"
+                                                Margin="0,0,8,8" Click="ApplyVddMode_Click" Tag="2352x1080x120"/>
+                                        <Button Content="📱 3120×1440 @120Hz" Style="{StaticResource GtGhostBtn}"
                                                 Margin="0,0,8,8" Click="ApplyVddMode_Click" Tag="3120x1440x120"/>
-                                        <Button Content="📱 2400×1080 @120Hz" Style="{StaticResource GtGhostBtn}"
-                                                Margin="0,0,8,8" Click="ApplyVddMode_Click" Tag="2400x1080x120"/>
                                         <Button x:Name="BtnVddDisable" Content="关闭虚拟屏" Style="{StaticResource GtGhostBtn}"
                                                 Margin="0,0,8,8" Click="DisableVdd_Click"/>
                                         <Button Content="🛟 紧急恢复单物理屏" Style="{StaticResource GtDangerBtn}"
@@ -998,10 +1129,9 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Display Binding Policy Card -->
                             <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="串流屏幕切换策略" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="串流屏幕与全自动生命周期策略" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <Grid Margin="0,12,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
@@ -1010,23 +1140,26 @@
                                         <TextBlock Text="串流工作模式：" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" Margin="0,0,12,0"/>
                                         <ComboBox x:Name="CmbDisplayMode" Grid.Column="1" Height="36" FontSize="13" SelectedIndex="1">
                                             <ComboBoxItem Content="扩展虚拟屏推流（物理屏保持主屏与亮屏）"/>
-                                            <ComboBoxItem Content="虚拟屏设为主屏推流（推荐：全屏游戏自动走虚拟屏且零坐标偏移，物理屏保亮）"/>
-                                            <ComboBoxItem Content="隐私黑屏模式（仅虚拟屏亮，远程连接时自动熄灭物理屏）"/>
+                                            <ComboBoxItem Content="虚拟屏设为主屏推流（推荐：全屏游戏自动走虚拟屏且零坐标偏移）"/>
+                                            <ComboBoxItem Content="隐私黑屏防窥模式（仅虚拟屏亮，远控接入自动熄灭物理屏）"/>
                                             <ComboBoxItem Content="仅物理主屏推流（不启用虚拟显示器）"/>
                                         </ComboBox>
                                     </Grid>
-                                    <WrapPanel Margin="0,4,0,12">
-                                        <CheckBox x:Name="ChkAutoRes" Content="自动匹配手机/客户端分辨率与 120Hz 刷新率" IsChecked="True"
-                                                  Style="{StaticResource GtSwitch}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,22,6"/>
-                                        <CheckBox x:Name="ChkPreferHevc" Content="优先 HEVC (H.265) 硬件编码" IsChecked="True"
-                                                  Style="{StaticResource GtSwitch}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                    </WrapPanel>
+                                    <StackPanel Margin="0,4,0,12">
+                                        <CheckBox x:Name="SwAutoCloseVdd" Content="全自动虚拟屏（推荐：手机连入时自动开启并匹配满屏，断开后自动关闭恢复实体屏）" IsChecked="True"
+                                                  Style="{StaticResource GtSwitch}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" Click="SwAutoCloseVdd_Click"/>
+                                        <WrapPanel>
+                                            <CheckBox x:Name="ChkAutoRes" Content="自动匹配手机/客户端分辨率与高刷" IsChecked="True"
+                                                      Style="{StaticResource GtSwitch}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,22,6"/>
+                                            <CheckBox x:Name="ChkPreferHevc" Content="优先 HEVC (H.265) 硬件编码" IsChecked="True"
+                                                      Style="{StaticResource GtSwitch}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
                                     <Button x:Name="BtnSaveDisplayPolicy" Content="保存策略并重载 Sunshine 内核" Style="{StaticResource GtPrimaryBtn}"
                                             HorizontalAlignment="Left" Click="SaveDisplayPolicy_Click"/>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Active Displays List -->
                             <Border Style="{StaticResource GtCard}">
                                 <StackPanel>
                                     <TextBlock Text="当前 Windows 显示输出列表" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
@@ -1036,14 +1169,142 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- ==================== PAGE 5: 设置中心 (8 TABS LIKE GT远程!) ==================== -->
+                    <!-- ==================== PAGE 5: 远程开机 (NetEase UU Remote Feature!) ==================== -->
+                    <ScrollViewer x:Name="PageWol" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Text="远程开机 (Wake-on-LAN) 与电源守护" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="管理需要远程唤醒的电脑 MAC 地址，一键发送局域网/跨子网唤醒魔术包，支持手机端同步调用"
+                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+
+                            <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
+                                <Grid>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="本机物理网卡 MAC 地址（被其他人/手机远程唤醒本机时使用）" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        <TextBlock x:Name="LblWolPageLocalMac" Text="检测中..." FontSize="18" FontWeight="Bold" FontFamily="Consolas"
+                                                   Foreground="{DynamicResource AccentBrush}" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Content="📋 复制本机 MAC" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopyLocalMac_Click"/>
+                                        <Button Content="🔒 立即锁定本机" Style="{StaticResource GtGhostBtn}" Click="LockWorkstation_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="添加或直接唤醒远端电脑" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.1*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="1.4*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="1*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtWolNewName" Grid.Column="0" Style="{StaticResource GtInput}" Text="家里台式机" ToolTip="设备备注名"/>
+                                        <TextBox x:Name="TxtWolMac" Grid.Column="2" Style="{StaticResource GtInput}" FontFamily="Consolas" ToolTip="输入目标电脑 12 位 MAC 地址，如 AA:BB:CC:DD:EE:FF"/>
+                                        <TextBox x:Name="TxtWolNewNote" Grid.Column="4" Style="{StaticResource GtInput}" Text="主板需开启 ERP/WOL" ToolTip="备注说明"/>
+                                        <Button Grid.Column="6" Content="+ 保存设备" Style="{StaticResource GtGhostBtn}" Click="WolAddDevice_Click"/>
+                                        <Button Grid.Column="8" Content="⚡ 立即唤醒" Style="{StaticResource GtPrimaryBtn}" Click="SendWol_Click"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="已保存的可唤醒电脑" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+                                    <StackPanel x:Name="WolDevicesPanel"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource GtCard}" Padding="18,8">
+                                <StackPanel>
+                                    <Grid Height="50">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="防止本机自动休眠（推荐长期开启）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="避免电脑长时间无操作休眠导致外网无法接入" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="SwWolPreventSleep" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwWolSleepToggle_Click"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}"/>
+                                    <Grid Height="50">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="合上笔记本盖子保持运行（插电时）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="配合「超级虚拟屏」，笔记本合盖放家里一样全屏 120Hz 远控" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="SwWolLidClose" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwWolLidToggle_Click"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ==================== PAGE 6: 远程终端 (NetEase UU Remote CLI Tool!) ==================== -->
+                    <Grid x:Name="PageTerminal" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="终端与网络排障控制台" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="快捷诊断网络延迟、监听端口与虚拟屏驱动；也可在安全设置后开放给已认证手机端"
+                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <CheckBox x:Name="SwTermAllowMobile" Content="允许已授权手机端调用远程终端 API" Style="{StaticResource GtSwitch}"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" Click="SwAllowRemoteTerm_Click"/>
+                        </Grid>
+
+                        <Border Grid.Row="1" Style="{StaticResource GtCard}" Padding="14" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtTermCmd" Grid.Column="0" Style="{StaticResource GtInput}" FontFamily="Consolas"
+                                             Text="Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '127*'} | Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize"
+                                             KeyDown="TxtTermCmd_KeyDown"/>
+                                    <Button x:Name="BtnTermRun" Grid.Column="2" Content="▶ 执行命令" Style="{StaticResource GtPrimaryBtn}" Click="TermRun_Click"/>
+                                    <Button Grid.Column="4" Content="清空输出" Style="{StaticResource GtGhostBtn}" Click="TermClear_Click"/>
+                                </Grid>
+
+                                <WrapPanel>
+                                    <Button Content="📡 探测物理网卡与代理状态" Style="{StaticResource GtChoicePill}" Click="TermPreset_Click" Tag="net"/>
+                                    <Button Content="⚡ P2P 实时节点与 NAT" Style="{StaticResource GtChoicePill}" Click="TermPreset_Click" Tag="p2p"/>
+                                    <Button Content="📺 虚拟屏 / 端口监听检查" Style="{StaticResource GtChoicePill}" Click="TermPreset_Click" Tag="ports"/>
+                                    <Button Content="📶 测试国内信令延迟" Style="{StaticResource GtChoicePill}" Click="TermPreset_Click" Tag="ping"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="2" Background="#0F172A" CornerRadius="12" Padding="14" BorderBrush="#1E293B" BorderThickness="1">
+                            <TextBox x:Name="TxtTermOutput" IsReadOnly="True" Background="Transparent" Foreground="#E2E8F0"
+                                     BorderThickness="0" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     Text="MoonShineLink Terminal Console v4.0 — 输入命令或点击上方快捷排障按钮立即测试。&#10;"/>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== PAGE 7: 系统设置 (8 Tabs + 异地低延迟 P2P 中心) ==================== -->
                     <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="系统设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                             <TextBlock x:Name="LblSettingsSubtitle" Text="所有更改自动生效并本地持久化保存" FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,14"/>
 
-                            <!-- TAB 0: 常规 (Screenshot 2) -->
+                            <!-- TAB 0: 常规 -->
                             <Border x:Name="SetPanel0" Style="{StaticResource GtCard}" Padding="20,6">
                                 <StackPanel>
                                     <Grid Height="56">
@@ -1057,7 +1318,7 @@
                                     <Grid Height="56">
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="开机自启" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="登录 Windows 时自动在后台启动被控串流服务" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="登录 Windows 时自动在后台启动被控与异地 P2P 引擎" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwLaunchOnStartup" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwLaunchOnStartup_Click"/>
                                     </Grid>
@@ -1073,14 +1334,14 @@
                                     <Grid Height="56">
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="关闭窗口时最小化到系统托盘" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="点右上角关闭按钮后保持远控与内网穿透后台在线" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="点右上角关闭按钮后保持远控与异地通道后台在线" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwMinimizeToTray" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SettingSwitch_Click"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 1: 外观画面 (Screenshot 6) -->
+                            <!-- TAB 1: 外观画面 -->
                             <Border x:Name="SetPanel1" Visibility="Collapsed" Style="{StaticResource GtCard}" Padding="20,6">
                                 <StackPanel>
                                     <Grid Height="58">
@@ -1097,7 +1358,7 @@
                                     <Grid Height="56">
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="PC 端发起远控后自动全屏" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="使用本机 Moonlight 控其他电脑时默认进入全屏画面" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="使用本机控其他电脑时默认进入全屏画面" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwAutoFullscreen" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SettingSwitch_Click"/>
                                     </Grid>
@@ -1105,14 +1366,14 @@
                                     <Grid Height="56">
                                         <TextBlock Text="外观主题" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Button x:Name="BtnThemeLight" Content="☀ 浅色" Style="{StaticResource GtChoicePill}" Click="SetThemeChoice_Click" Tag="light"/>
-                                            <Button x:Name="BtnThemeDark" Content="🌙 深色" Style="{StaticResource GtChoicePill}" Click="SetThemeChoice_Click" Tag="dark"/>
+                                            <Button x:Name="BtnThemeLight" Content="☀ 蓝白经典 (UU风)" Style="{StaticResource GtChoicePill}" Click="SetThemeChoice_Click" Tag="light"/>
+                                            <Button x:Name="BtnThemeDark" Content="🌙 深邃暗夜" Style="{StaticResource GtChoicePill}" Click="SetThemeChoice_Click" Tag="dark"/>
                                         </StackPanel>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="58">
                                         <TextBlock Text="本机被控硬件视频编码" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="12,5">
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="12,5">
                                             <TextBlock x:Name="LblSetEncoderBadge" Text="● 检测中..." FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                                         </Border>
                                     </Grid>
@@ -1120,7 +1381,7 @@
                                     <Grid Height="56">
                                         <TextBlock Text="虚拟屏驱动状态" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="10,4" Margin="0,0,8,0">
+                                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
                                                 <TextBlock x:Name="LblSetVddBadge" Text="检测中" FontSize="12" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                                             </Border>
                                             <Button Content="管理虚拟屏" Style="{StaticResource GtGhostBtn}" Click="QuickGoVdd_Click"/>
@@ -1129,15 +1390,15 @@
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="58">
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="隐私黑屏模式（连接时关闭物理屏）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="开启虚拟屏后勾选此项，手机连入时将自动熄灭电脑实体屏幕保护隐私" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="隐私防窥黑屏（远控连入时关闭物理屏）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="仅虚拟屏亮屏，旁人看不到你的电脑操作画面" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwPrivacyBlackScreen" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwPrivacyBlackScreen_Click"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 2: 操控 (Screenshot 7) -->
+                            <!-- TAB 2: 操控 -->
                             <Border x:Name="SetPanel2" Visibility="Collapsed" Style="{StaticResource GtCard}" Padding="20,6">
                                 <StackPanel>
                                     <Grid Height="60">
@@ -1146,7 +1407,7 @@
                                             <TextBlock Text="以管理员权限运行串流内核并启用底层扫描码，确保全屏游戏内触控与键鼠稳定响应" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Border x:Name="BadgeAdminInput" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="10,4" Margin="0,0,8,0">
+                                            <Border x:Name="BadgeAdminInput" Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
                                                 <TextBlock x:Name="LblAdminInputState" Text="检测中" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                                             </Border>
                                             <CheckBox x:Name="SwRunAsAdmin" Style="{StaticResource GtSwitch}" Margin="0,0,8,0" Click="SettingSwitch_Click"/>
@@ -1184,35 +1445,35 @@
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="48">
                                         <TextBlock Text="全屏 / 退出全屏 (Moonlight 串流窗口)" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="10,4">
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="6" Padding="10,4">
                                             <TextBlock Text="Ctrl + Alt + Shift + F" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </Border>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="48">
                                         <TextBlock Text="捕获 / 释放鼠标指针 (FPS / 3D 视角锁定)" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="10,4">
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="6" Padding="10,4">
                                             <TextBlock Text="Ctrl + Alt + Shift + Z" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </Border>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="48">
                                         <TextBlock Text="切换串流统计信息浮窗 (FPS / 延迟)" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="10,4">
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="6" Padding="10,4">
                                             <TextBlock Text="Ctrl + Alt + Shift + S" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </Border>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="48">
                                         <TextBlock Text="强制退出当前远控窗口" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="8" Padding="10,4">
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource BgSubCardBrush}" CornerRadius="6" Padding="10,4">
                                             <TextBlock Text="Ctrl + Alt + Shift + Q" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </Border>
                                     </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 3: 安全 (Screenshot 8) -->
+                            <!-- TAB 3: 安全 -->
                             <Border x:Name="SetPanel3" Visibility="Collapsed" Style="{StaticResource GtCard}" Padding="20,6">
                                 <StackPanel>
                                     <Grid Height="58">
@@ -1259,6 +1520,14 @@
                                         <CheckBox x:Name="SwSecAllowPower" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SettingSwitch_Click"/>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
+                                    <Grid Height="56">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="允许已授权手机端调用远程终端命令" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="默认关闭以保证安全；仅当你本人需要手机远程执行 PowerShell 时开启" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="SwSecAllowTerm" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SettingSwitch_Click"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="58">
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="Sunshine 已授权客户端证书" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -1269,7 +1538,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 4: 网络 (Screenshot 9) -->
+                            <!-- TAB 4: 网络 -->
                             <Border x:Name="SetPanel4" Visibility="Collapsed" Style="{StaticResource GtCard}" Padding="20,6">
                                 <StackPanel>
                                     <Grid Height="56">
@@ -1278,7 +1547,10 @@
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="56">
-                                        <TextBlock Text="启用 EasyTier 跨网 P2P 穿透节点" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="启用异地低延迟 UDP P2P 打洞引擎 (免公网 / 免 IPv6 推荐)" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="绑定物理网卡并自动绕过 Clash/FlClash 代理，直连国内 STUN 与信令打洞" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
                                         <CheckBox x:Name="SwNetP2pHost" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwNetP2pHost_Click"/>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
@@ -1289,17 +1561,6 @@
                                             <Button x:Name="BtnProtoTcp" Content="TCP" Style="{StaticResource GtChoicePill}" Click="ProtoChoice_Click" Tag="tcp"/>
                                             <Button x:Name="BtnProtoMixed" Content="混合" Style="{StaticResource GtChoicePill}" Click="ProtoChoice_Click" Tag="mixed"/>
                                             <Button x:Name="BtnProtoUdp" Content="UDP" Style="{StaticResource GtChoicePill}" Click="ProtoChoice_Click" Tag="udp"/>
-                                        </StackPanel>
-                                    </Grid>
-                                    <Border Height="1" Background="{DynamicResource DividerBrush}"/>
-                                    <Grid Height="58">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="远程开机 (Wake-on-LAN)" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock x:Name="LblLocalMac" Text="本机网卡 MAC：检测中..." FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBox x:Name="TxtWolMac" Width="155" Style="{StaticResource GtInput}" ToolTip="输入要唤醒的目标主机 MAC"/>
-                                            <Button Content="⚡ 发送唤醒包" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="SendWol_Click"/>
                                         </StackPanel>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
@@ -1316,6 +1577,7 @@
                                             <TextBlock Text="合上笔记本盖子不休眠（接通电源时）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                             <TextBlock Text="适合合盖放家里用手机远程玩游戏或办公" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
+                                        <CheckBox x:Name="SwWolLidCloseHidden" Visibility="Collapsed"/>
                                         <CheckBox x:Name="SwNetLidClose" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwNetLidClose_Click"/>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
@@ -1329,65 +1591,91 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 5: 内网穿透中心 (FRP v0.72 + 公网 IPv6 直连 + UPnP 自动映射 + 自定义 DDNS) -->
+                            <!-- TAB 5: 异地低延迟 / 穿透中心 (Smart Anti-Proxy P2P + Tailscale/ZeroTier + FRP + DDNS) -->
                             <StackPanel x:Name="SetPanel5" Visibility="Collapsed">
-                                <!-- Live Penetration Overview & Mode Switcher -->
                                 <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,12">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="🚇 内网穿透中心" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="8,2.5" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                        <TextBlock x:Name="LblTunnelHeroState" Text="正在检测穿透通道..." FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                                    <TextBlock Text="⚡ 异地低延迟直连与穿透中心" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="8,2.5" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="LblTunnelHeroState" Text="正在探测直连通道..." FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="支持公网 IPv6 零限速直连、路由器 UPnP 自动映射、内置官方 FRP v0.72 穿透及自定义 DDNS 域名"
+                                                <TextBlock Text="当运营商光猫屏蔽 IPv6 时，自动通过「物理网卡防代理 UDP 打洞」+ Tailscale/ZeroTier 组网 + FRP 多路并发直连"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
-                                            <Button Content="↻ 刷新检测" Style="{StaticResource GtGhostBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RefreshTunnelDiag_Click"/>
+                                            <Button Content="↻ 刷新诊断" Style="{StaticResource GtGhostBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RefreshTunnelDiag_Click"/>
                                         </Grid>
 
                                         <!-- Mode Pills -->
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                            <Button x:Name="BtnTunModeIpv6" Content="⚡ IPv6 / UPnP 直连（免服务器）" Style="{StaticResource GtChoicePill}" Click="TunnelMode_Click" Tag="ipv6_upnp"/>
-                                            <Button x:Name="BtnTunModeFrp" Content="🚇 内置 FRP 内网穿透（稳定推荐）" Style="{StaticResource GtChoicePill}" Click="TunnelMode_Click" Tag="frp"/>
-                                            <Button x:Name="BtnTunModeCustom" Content="🌐 自定义公网 / DDNS" Style="{StaticResource GtChoicePill}" Click="TunnelMode_Click" Tag="custom"/>
-                                            <Button x:Name="BtnTunModeOff" Content="🔒 仅局域网" Style="{StaticResource GtChoicePill}" Click="TunnelMode_Click" Tag="disabled"/>
-                                        </StackPanel>
+                                        <WrapPanel Margin="0,0,0,12">
+                                            <Button x:Name="BtnTunModeP2p" Content="⚡ 智能 P2P 打洞 (免 IPv6 推荐)" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="p2p_smart"/>
+                                            <Button x:Name="BtnTunModeFrp" Content="🚇 内置 FRP 穿透" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="frp"/>
+                                            <Button x:Name="BtnTunModeCustom" Content="🌐 Tailscale / DDNS 自定义" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="custom"/>
+                                            <Button x:Name="BtnTunModeIpv6" Content="📡 IPv6 / UPnP 直连" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="ipv6_upnp"/>
+                                            <Button x:Name="BtnTunModeOff" Content="🔒 仅局域网" Style="{StaticResource GtChoicePill}" Margin="0,0,0,6" Click="TunnelMode_Click" Tag="disabled"/>
+                                        </WrapPanel>
 
-                                        <!-- Live Address Readout Strip -->
-                                        <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                                        <!-- Live Diagnostic Readout Strip -->
+                                        <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10">
                                             <Grid>
                                                 <StackPanel>
-                                                    <TextBlock x:Name="LblTunnelIpv6Info" Text="本机公网 IPv6：检测中..." FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    <TextBlock x:Name="LblTunnelUpnpInfo" Text="路由器 UPnP：未探测" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
-                                                    <TextBlock x:Name="LblTunnelFrpInfo" Text="内置 FRP 状态：未启用" FontSize="11.5" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,4,0,0"/>
+                                                    <TextBlock x:Name="LblP2pNatInfo" Text="P2P UDP 打洞：正在绑定物理网卡并探测 NAT 类型..." FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                                    <TextBlock x:Name="LblTunnelOverlayInfo" Text="Tailscale / ZeroTier 自动发现：检测中..." FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,0"/>
+                                                    <TextBlock x:Name="LblTunnelIpv6Info" Text="公网 IPv6：备用" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                                    <TextBlock x:Name="LblTunnelUpnpInfo" Text="路由器 UPnP：备用" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="LblTunnelFrpInfo" Text="内置 FRP v0.72：未启用" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                                 </StackPanel>
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <Button Content="📋 复制公网 IPv6" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopyPublicIpv6_Click"/>
-                                                    <Button Content="🛡 放行 IPv6/IPv4 防火墙" Style="{StaticResource GtGhostBtn}" Click="Firewall_Click"/>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                    <Button Content="🛡 放行防火墙" Style="{StaticResource GtGhostBtn}" Click="Firewall_Click"/>
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Panel A: IPv6 + UPnP Options -->
-                                <Border x:Name="TunnelBoxIpv6" Style="{StaticResource GtCard}" Margin="0,0,0,14">
+                                <!-- Panel A: Domestic P2P Signaling & Self-Host Relay Benchmark -->
+                                <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                     <StackPanel>
-                                        <TextBlock Text="⚡ 公网 IPv6 直连 &amp; 路由器 UPnP 映射（免费无服务器）" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                        <TextBlock Text="Sunshine 已自动开启 IPv4+IPv6 双栈监听。手机在 4G/5G 或 IPv6 Wi-Fi 下扫码即可零中继直连，享 2K 120Hz 满速！"
-                                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                                        <Grid Height="46">
-                                            <TextBlock Text="将本机公网 IPv6 自动写入连接二维码（手机外网扫码零配置直连）" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <CheckBox x:Name="SwTunEnableIpv6" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SaveTunnelSwitches_Click"/>
+                                        <Grid Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="⚡ 国内低延迟 P2P 打洞信令节点（默认仅作打洞握手，直连成功后流量零中继）" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="自动通过 AliDNS (223.5.5.5) 解析并绑定物理网卡，完全绕开 FlClash/Clash 虚拟网卡代理干扰"
+                                                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                <Button x:Name="BtnPingRelays" Content="↻ 实测延迟" Style="{StaticResource GtGhostBtn}" Click="BenchmarkRelays_Click"/>
+                                            </StackPanel>
                                         </Grid>
-                                        <Border Height="1" Background="{DynamicResource DividerBrush}"/>
-                                        <Grid Height="46">
-                                            <TextBlock Text="自动通过路由器 UPnP 映射全部串流 TCP/UDP 端口 (47984-48010)" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <CheckBox x:Name="SwTunAutoUpnp" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SaveTunnelSwitches_Click"/>
+
+                                        <StackPanel x:Name="CommunityRelaysPanel" Margin="0,0,0,10"/>
+
+                                        <Grid Margin="0,4,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="135"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="当前信令地址列表" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBox x:Name="TxtRelayServers" Grid.Column="1" Style="{StaticResource GtInput}" FontFamily="Consolas" FontSize="11.5"/>
                                         </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox x:Name="SwUseCustomRelay" Content="追加自建私人中继 (IP:11010)" Style="{StaticResource GtSwitch}" Click="SettingSwitch_Click"/>
+                                            <TextBox x:Name="TxtCustomRelayAddr" Grid.Column="2" Style="{StaticResource GtInput}" FontFamily="Consolas" ToolTip="例如 tcp://你的服务器IP:11010"/>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="📋 复制自建中继 Docker 命令" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopySelfHostDocker_Click"/>
+                                            <Button Content="恢复默认" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="ResetRelays_Click"/>
+                                            <Button Content="💾 保存并重载 P2P 节点" Style="{StaticResource GtPrimaryBtn}" Click="SaveRelays_Click"/>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
 
@@ -1396,14 +1684,13 @@
                                     <StackPanel>
                                         <Grid Margin="0,0,0,10">
                                             <StackPanel>
-                                                <TextBlock Text="🚇 内置官方 FRP v0.72 穿透客户端 (frpc.exe)" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="支持自建云服务器 (阿里云/腾讯云 frps) 或直接粘贴 SakuraFrp / OpenFrp / ChmlFrp 配置文件一键穿透"
+                                                <TextBlock Text="🚇 内置官方 FRP v0.72 穿透客户端 (对称型 NAT4 终极保底)" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="如某特定 Wi-Fi 为极端对称型 NAT4 导致无法打洞，可接国内云服务器 (QUIC/KCP) 或免费 OpenFrp/SakuraFrp 稳定满速穿透"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                             </StackPanel>
                                             <CheckBox x:Name="SwFrpRawConfig" Content="粘贴第三方完整配置" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="SwFrpRawConfig_Click"/>
                                         </Grid>
 
-                                        <!-- Standard FRP Form -->
                                         <StackPanel x:Name="FrpFormPanel">
                                             <Grid Margin="0,0,0,8">
                                                 <Grid.ColumnDefinitions>
@@ -1414,7 +1701,7 @@
                                                     <ColumnDefinition Width="100"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="FRP 服务器地址" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpServerAddr" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="云服务器公网 IP 或域名，如 frp.example.com"/>
+                                                <TextBox x:Name="TxtFrpServerAddr" Grid.Column="1" Style="{StaticResource GtInput}"/>
                                                 <TextBlock Grid.Column="3" Text="服务端口" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                 <TextBox x:Name="TxtFrpServerPort" Grid.Column="4" Style="{StaticResource GtInput}" Text="7000"/>
                                             </Grid>
@@ -1428,7 +1715,7 @@
                                                     <ColumnDefinition Width="1*"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="认证 Token" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpToken" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="与 frps.toml 中的 auth.token 一致"/>
+                                                <TextBox x:Name="TxtFrpToken" Grid.Column="1" Style="{StaticResource GtInput}"/>
                                                 <TextBlock Grid.Column="3" Text="传输协议" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                 <ComboBox x:Name="CmbFrpProto" Grid.Column="4" Height="36" SelectedIndex="0">
                                                     <ComboBoxItem Content="QUIC（超低延迟推荐）"/>
@@ -1446,15 +1733,14 @@
                                                     <ColumnDefinition Width="90"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="外网连接域名(选)" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpPublicHost" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="留空则默认使用上方 FRP 服务器地址"/>
+                                                <TextBox x:Name="TxtFrpPublicHost" Grid.Column="1" Style="{StaticResource GtInput}"/>
                                                 <TextBlock Grid.Column="3" Text="端口偏移(默认0)" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                 <TextBox x:Name="TxtFrpPortOffset" Grid.Column="4" Style="{StaticResource GtInput}" Text="0"/>
                                             </Grid>
                                         </StackPanel>
 
-                                        <!-- Raw frpc.toml / frpc.ini Box (for SakuraFrp / OpenFrp / ChmlFrp) -->
                                         <StackPanel x:Name="FrpRawPanel" Visibility="Collapsed" Margin="0,0,0,10">
-                                            <TextBlock Text="直接粘贴 SakuraFrp / OpenFrp / ChmlFrp 提供的 frpc.toml 或 frpc.ini 配置内容，并在下方填写外网访问域名："
+                                            <TextBlock Text="直接粘贴 SakuraFrp / OpenFrp / ChmlFrp 提供的 frpc.toml 或 frpc.ini 配置内容："
                                                        FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                                             <TextBox x:Name="TxtFrpRawConfig" Height="130" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                                                      FontFamily="Consolas" FontSize="11.5" Style="{StaticResource GtInput}"/>
@@ -1470,19 +1756,17 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Panel C: Custom Public Host / DDNS / Tailscale -->
+                                <!-- Panel C: Custom Public Host / Tailscale / ZeroTier / IPv6 -->
                                 <Border x:Name="TunnelBoxCustom" Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                     <StackPanel>
-                                        <TextBlock Text="🌐 自定义公网穿透地址 / DDNS / 路由器手工映射" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                        <TextBlock Text="如您已使用 DDNS 域名、樱花/OpenFrp 客户端、Tailscale 或路由器手工端口转发，填入公网地址即可直接写入扫码二维码！"
-                                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                        <TextBlock Text="🌐 自定义公网 / Tailscale / DDNS 与备用 IPv6 设置" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
                                         <Grid Margin="0,0,0,8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="120"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="公网域名 / IP" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBox x:Name="TxtCustomPubHost" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="例如 home.mydomain.com、100.x.x.x 或 2408:..."/>
+                                            <TextBox x:Name="TxtCustomPubHost" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="例如 100.x.x.x (Tailscale) 或 DDNS 域名"/>
                                         </Grid>
                                         <Grid Margin="0,0,0,10">
                                             <Grid.ColumnDefinitions>
@@ -1496,40 +1780,39 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="映射端口(H/S/C/R)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBox x:Name="TxtCustomHp" Grid.Column="1" Style="{StaticResource GtInput}" Text="47989" ToolTip="HTTP 端口"/>
-                                            <TextBox x:Name="TxtCustomHsp" Grid.Column="3" Style="{StaticResource GtInput}" Text="47984" ToolTip="HTTPS 端口"/>
-                                            <TextBox x:Name="TxtCustomCp" Grid.Column="5" Style="{StaticResource GtInput}" Text="47991" ToolTip="协调器端口"/>
-                                            <TextBox x:Name="TxtCustomRp" Grid.Column="7" Style="{StaticResource GtInput}" Text="48010" ToolTip="RTSP 端口"/>
+                                            <TextBox x:Name="TxtCustomHp" Grid.Column="1" Style="{StaticResource GtInput}" Text="47989"/>
+                                            <TextBox x:Name="TxtCustomHsp" Grid.Column="3" Style="{StaticResource GtInput}" Text="47984"/>
+                                            <TextBox x:Name="TxtCustomCp" Grid.Column="5" Style="{StaticResource GtInput}" Text="47991"/>
+                                            <TextBox x:Name="TxtCustomRp" Grid.Column="7" Style="{StaticResource GtInput}" Text="48010"/>
                                         </Grid>
-                                        <Button Content="💾 保存自定义公网穿透地址并更新二维码" Style="{StaticResource GtPrimaryBtn}" HorizontalAlignment="Right" Click="SaveCustomTunnel_Click"/>
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <CheckBox x:Name="SwTunEnableIpv6" Content="附带 IPv6 地址" Style="{StaticResource GtSwitch}" Margin="0,0,14,0" Click="SaveTunnelSwitches_Click"/>
+                                                <CheckBox x:Name="SwTunAutoUpnp" Content="尝试 UPnP 自动映射" Style="{StaticResource GtSwitch}" Click="SaveTunnelSwitches_Click"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Content="📋 复制 IPv6" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopyPublicIpv6_Click"/>
+                                                <Button Content="💾 保存自定义穿透地址" Style="{StaticResource GtPrimaryBtn}" Click="SaveCustomTunnel_Click"/>
+                                            </StackPanel>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
-
-                                <!-- Legacy hidden placeholders to preserve old code-behind references cleanly -->
-                                <StackPanel Visibility="Collapsed">
-                                    <CheckBox x:Name="SwUseCustomRelay"/>
-                                    <TextBox x:Name="TxtCustomRelayAddr"/>
-                                    <TextBox x:Name="TxtRelayServers"/>
-                                    <Button x:Name="BtnPingRelays"/>
-                                    <StackPanel x:Name="CommunityRelaysPanel"/>
-                                </StackPanel>
                             </StackPanel>
 
-                            <!-- TAB 6: 端口映射 (Screenshot 11) -->
+                            <!-- TAB 6: 端口映射 -->
                             <Border x:Name="SetPanel6" Visibility="Collapsed" Style="{StaticResource GtCard}">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,12">
                                         <StackPanel>
-                                            <TextBlock Text="端口映射（EasyTier 自定义隧道转发）" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="端口映射（EasyTier 异地安全转发）" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                             <TextBlock Text="除内置串流端口外，可在此添加自定义 TCP/UDP 转发规则（如 SSH、远程桌面、NAS Web）"
                                                        FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                         </StackPanel>
                                         <Button Content="+ 添加规则" Style="{StaticResource GtPrimaryBtn}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAddPortRule_Click"/>
                                     </Grid>
 
-                                    <!-- Inline Add Rule Bar -->
                                     <Border x:Name="AddPortRuleBox" Visibility="Collapsed" Background="{DynamicResource BgSubCardBrush}"
-                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,12">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="1.1*"/>
@@ -1542,13 +1825,13 @@
                                                 <ColumnDefinition Width="8"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="TxtPrName" Grid.Column="0" Style="{StaticResource GtInput}" Text="Web 服务" ToolTip="规则名称"/>
+                                            <TextBox x:Name="TxtPrName" Grid.Column="0" Style="{StaticResource GtInput}" Text="Web 服务"/>
                                             <ComboBox x:Name="CmbPrProto" Grid.Column="2" SelectedIndex="0" Height="36">
                                                 <ComboBoxItem Content="tcp"/>
                                                 <ComboBoxItem Content="udp"/>
                                             </ComboBox>
-                                            <TextBox x:Name="TxtPrBind" Grid.Column="4" Style="{StaticResource GtInput}" Text="127.0.0.1:8080" ToolTip="本地监听地址"/>
-                                            <TextBox x:Name="TxtPrTarget" Grid.Column="6" Style="{StaticResource GtInput}" Text="10.144.88.1:8080" ToolTip="目标虚拟IP:端口"/>
+                                            <TextBox x:Name="TxtPrBind" Grid.Column="4" Style="{StaticResource GtInput}" Text="127.0.0.1:8080"/>
+                                            <TextBox x:Name="TxtPrTarget" Grid.Column="6" Style="{StaticResource GtInput}" Text="10.144.88.1:8080"/>
                                             <Button Grid.Column="8" Content="确认添加" Style="{StaticResource GtPrimaryBtn}" Click="ConfirmAddPortRule_Click"/>
                                         </Grid>
                                     </Border>
@@ -1565,8 +1848,8 @@
                                             <Image Source="pack://application:,,,/Assets/app_logo.png" Width="48" Height="48"
                                                    RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="月光闪连 MoonShineLink v3.2.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="超低延迟硬件编码双栈引擎 · 支持原生公网 IPv6、内置 FRP 穿透、2K 120Hz 虚拟屏与移动端全功能远控"
+                                                <TextBlock Text="月光闪连 MoonShineLink v4.0.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="低延迟无公网 P2P 打洞 + 全自动手机满屏虚拟屏 + UU 风格全功能远控（远程开机 / 终端 / 防窥 / 文件互传）"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </StackPanel>
