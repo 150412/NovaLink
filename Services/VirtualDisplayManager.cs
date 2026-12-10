@@ -271,7 +271,10 @@ public static class VirtualDisplayManager
     /// Builds Virtual Display Driver 26.12.3 XML bound to the real hardware GPU,
     /// including 2K 120Hz (2560x1440@120) and 16-aligned flagship phone native fullscreen resolutions!
     /// </summary>
-    public static string BuildOptimized2k120VddXml(string? gpuFriendlyName = null, (int W, int H, int Hz)? extraCustomMode = null)
+    public static string BuildOptimized2k120VddXml(
+        string? gpuFriendlyName = null,
+        (int W, int H, int Hz)? extraCustomMode = null,
+        IEnumerable<(int W, int H, int Hz)>? additionalModes = null)
     {
         string gpu = !string.IsNullOrWhiteSpace(gpuFriendlyName)
             ? gpuFriendlyName.Trim()
@@ -285,28 +288,40 @@ public static class VirtualDisplayManager
             (1920, 1080, 120), // 1080P 16:9 120Hz
             (1920, 1080, 60),  // 1080P 16:9 60Hz
             (3840, 2160, 60),  // 4K 60Hz
-            (3120, 1440, 120), // 16-aligned 2K 旗舰手机满屏 120Hz (兼容所有硬解)
-            (3136, 1440, 120), // 16-aligned 2K 旗舰手机满屏 120Hz
-            (3132, 1440, 120), // 2K 超宽旗舰手机原生 120Hz
-            (3200, 1440, 120), // 20:9 2K 手机满屏 120Hz
-            (2880, 1440, 120), // 2:1 2K 手机满屏 120Hz
-            (2800, 1264, 120), // 16-aligned 1.5K 手机满屏 120Hz
-            (2720, 1216, 120), // 16-aligned 1.5K 手机满屏 120Hz
-            (2560, 1200, 120), // 19.2:9 手机/平板满屏 120Hz
-            (2560, 1152, 120), // 20:9 准2K 手机满屏 120Hz
-            (2400, 1088, 120), // 16-aligned 20:9 FHD+ 手机满屏 120Hz
-            (2400, 1080, 120), // 20:9 FHD+ 手机满屏 120Hz
-            (2336, 1088, 120), // 16-aligned 19.5:9 FHD+ 手机满屏 120Hz
+            (3120, 1440, 120), // 16-aligned 2K 旗舰手机满屏 120Hz
+            (3120, 1440, 60),
+            (3136, 1440, 120),
+            (3200, 1440, 120),
+            (2880, 1440, 120),
+            (2800, 1264, 120),
+            (2720, 1216, 120),
+            (2560, 1200, 120),
+            (2560, 1152, 120),
+            (2400, 1088, 120),
+            (2400, 1088, 60),
+            (2336, 1088, 120), // 19.5:9 / 21.6:9 手机高清满屏
+            (2336, 1088, 60),
+            (1760, 816, 60),   // 手机清晰满屏 (810P 等比)
+            (1296, 608, 60),   // 手机流畅满屏 (弱网极速低延迟)
             (1280, 720, 60)
         };
 
-        if (extraCustomMode.HasValue && extraCustomMode.Value.W >= 640 && extraCustomMode.Value.H >= 480)
+        void AddIfMissing((int W, int H, int Hz) m)
         {
-            var m = extraCustomMode.Value;
-            if (!modes.Any(x => x.W == m.W && x.H == m.H && x.Hz == m.Hz))
+            if (m.W >= 640 && m.H >= 480 && m.Hz >= 30
+                && !modes.Any(x => x.W == m.W && x.H == m.H && x.Hz == m.Hz))
             {
                 modes.Insert(0, m);
             }
+        }
+
+        if (additionalModes != null)
+        {
+            foreach (var m in additionalModes) AddIfMissing(m);
+        }
+        if (extraCustomMode.HasValue)
+        {
+            AddIfMissing(extraCustomMode.Value);
         }
 
         var resSb = new StringBuilder();
@@ -429,13 +444,112 @@ public static class VirtualDisplayManager
 """;
     }
 
-    public static void WriteVddConfigFile(string? gpuFriendlyName = null, (int W, int H, int Hz)? extraCustomMode = null)
+    public static void WriteVddConfigFile(
+        string? gpuFriendlyName = null,
+        (int W, int H, int Hz)? extraCustomMode = null,
+        IEnumerable<(int W, int H, int Hz)>? additionalModes = null)
     {
         Directory.CreateDirectory(VddConfigDir);
-        File.WriteAllText(VddConfigFile, BuildOptimized2k120VddXml(gpuFriendlyName, extraCustomMode), new UTF8Encoding(false));
+        File.WriteAllText(VddConfigFile, BuildOptimized2k120VddXml(gpuFriendlyName, extraCustomMode, additionalModes), new UTF8Encoding(false));
     }
 
-    public static int RunElevatedSetup(string vddDriverDir, Action<string> log, (int W, int H, int Hz)? customMode = null)
+    private static readonly SemaphoreSlim AutoVddLock = new(1, 1);
+
+    /// <summary>
+    /// Automatically creates/enables the virtual display and matches the connected phone's exact aspect-ratio
+    /// fullscreen resolutions (原画/高清/清晰/流畅) before streaming starts.
+    /// </summary>
+    public static async Task<(bool Active, bool FreshlyActivated, string DeviceName)> EnsurePhoneFullscreenVirtualDisplayAsync(
+        string vddDriverDir,
+        int targetW,
+        int targetH,
+        int targetHz,
+        int phoneNativeW,
+        int phoneNativeH,
+        Action<string> log,
+        CancellationToken ct = default)
+    {
+        await AutoVddLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            targetW = Math.Max(640, (targetW / 16) * 16);
+            targetH = Math.Max(480, (targetH / 16) * 16);
+            targetHz = Math.Clamp(targetHz, 30, 144);
+            int baseW = phoneNativeW >= 640 ? (phoneNativeW / 16) * 16 : targetW;
+            int baseH = phoneNativeH >= 480 ? (phoneNativeH / 16) * 16 : targetH;
+            double aspect = (double)baseW / Math.Max(1, baseH);
+
+            // Pre-build all 4 phone-ratio quality tier resolutions so switching between 原画/高清/清晰/流畅 is instant!
+            static (int W, int H) ScaleTier(int hCap, double asp)
+            {
+                int h = Math.Max(480, (hCap / 16) * 16);
+                int w = Math.Max(640, ((int)Math.Round(h * asp) / 16) * 16);
+                return (w, h);
+            }
+            var hd = ScaleTier(Math.Min(baseH, 1088), aspect);
+            var clear = ScaleTier(Math.Min(baseH, 816), aspect);
+            var smooth = ScaleTier(Math.Min(baseH, 608), aspect);
+            var phoneModes = new List<(int W, int H, int Hz)>
+            {
+                (baseW, baseH, 120), (baseW, baseH, 60),
+                (hd.W, hd.H, 120), (hd.W, hd.H, 60),
+                (clear.W, clear.H, 60),
+                (smooth.W, smooth.H, 60),
+                (targetW, targetH, targetHz), (targetW, targetH, 60)
+            };
+
+            var status = InspectStatus();
+            if (status.HasActiveVirtualDisplay && !string.IsNullOrEmpty(status.ActiveVirtualDisplayName))
+            {
+                string dev = status.ActiveVirtualDisplayName;
+                if (CheckSupportsMode(dev, targetW, targetH, Math.Min(60, targetHz)))
+                {
+                    bool applied = ApplyDisplayMode(dev, targetW, targetH, targetHz)
+                                   || ApplyDisplayMode(dev, targetW, targetH, 60);
+                    log($"[自动虚拟屏] 已匹配手机全屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, applied={applied})");
+                    return (true, false, dev);
+                }
+
+                // Active virtual display lacks this exact phone aspect-ratio mode: inject & reload cleanly when elevated
+                if (SystemIntegrationService.IsRunningAsAdministrator())
+                {
+                    log($"[自动虚拟屏] 正在为新手机屏幕 ({baseW}×{baseH}) 注入满屏分辨率并刷新虚拟屏...");
+                    string gpu = DetectPrimaryHardwareGpuName();
+                    WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes);
+                    await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes), ct).ConfigureAwait(false);
+                    var after = InspectStatus();
+                    return (after.HasActiveVirtualDisplay, true, after.ActiveVirtualDisplayName);
+                }
+                return (true, false, dev);
+            }
+
+            // Virtual display is NOT active yet — auto-create & match phone fullscreen right now!
+            if (SystemIntegrationService.IsRunningAsAdministrator() && Directory.Exists(vddDriverDir))
+            {
+                log($"[自动虚拟屏] 检测到手机接入 ({baseW}×{baseH})，正在自动创建虚拟屏并匹配 {targetW}×{targetH}@{targetHz}Hz...");
+                string gpu = DetectPrimaryHardwareGpuName();
+                WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes);
+                await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes), ct).ConfigureAwait(false);
+                var after = InspectStatus();
+                if (after.HasActiveVirtualDisplay)
+                {
+                    log($"[自动虚拟屏] 虚拟屏创建成功并已全屏匹配手机: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode})");
+                    return (true, true, after.ActiveVirtualDisplayName);
+                }
+            }
+            return (false, false, "");
+        }
+        finally
+        {
+            AutoVddLock.Release();
+        }
+    }
+
+    public static int RunElevatedSetup(
+        string vddDriverDir,
+        Action<string> log,
+        (int W, int H, int Hz)? customMode = null,
+        IEnumerable<(int W, int H, int Hz)>? additionalModes = null)
     {
         var fileLog = new StringBuilder();
         void LogBoth(string m)
@@ -450,7 +564,7 @@ public static class VirtualDisplayManager
             string gpu = DetectPrimaryHardwareGpuName();
             LogBoth($"检测到主硬件 GPU: {gpu}");
             LogBoth("正在写入 26.12.3 格式 2K 120Hz + 16对齐手机满屏配置 C:\\VirtualDisplayDriver\\vdd_settings.xml ...");
-            WriteVddConfigFile(gpu, customMode);
+            WriteVddConfigFile(gpu, customMode, additionalModes);
 
             string infPath = Path.Combine(vddDriverDir, "MttVDD.inf");
             if (File.Exists(infPath))

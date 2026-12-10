@@ -40,6 +40,14 @@ public final class StreamIcons {
     public static final int AUTOHIDE   = 24; // 自动隐藏工具栏
     public static final int CUTOUT     = 25; // 自适应防遮挡
     public static final int EDIT_KEYS  = 26; // 按键编辑
+    public static final int SCAN       = 27; // 扫码
+    public static final int LINK       = 28; // 口令连接
+    public static final int SETTINGS   = 29; // 设置齿轮
+    public static final int MOON       = 30; // 深色主题
+    public static final int SUN        = 31; // 浅色主题
+    public static final int TOUCH      = 32; // 触控方式
+    public static final int QUALITY    = 33; // 画质
+    public static final int RULER      = 34; // 界面缩放
 
     private StreamIcons() {}
 
@@ -351,6 +359,84 @@ public final class StreamIcons {
                     path.lineTo(9.8f * u, 17.8f * u);
                     path.close();
                     c.drawPath(path, stroke);
+                    break;
+                }
+                case SCAN: {
+                    // Minimalist QR scan frame (matches Image 2 top-right scan icon!)
+                    float m = 4.2f * u, len = 4.2f * u;
+                    path.reset();
+                    path.moveTo(m, m + len); path.lineTo(m, m); path.lineTo(m + len, m);
+                    path.moveTo(24 * u - m - len, m); path.lineTo(24 * u - m, m); path.lineTo(24 * u - m, m + len);
+                    path.moveTo(m, 24 * u - m - len); path.lineTo(m, 24 * u - m); path.lineTo(m + len, 24 * u - m);
+                    path.moveTo(24 * u - m - len, 24 * u - m); path.lineTo(24 * u - m, 24 * u - m); path.lineTo(24 * u - m, 24 * u - m - len);
+                    c.drawPath(path, stroke);
+                    c.drawLine(6.5f * u, 12 * u, 17.5f * u, 12 * u, stroke);
+                    break;
+                }
+                case LINK: {
+                    rf.set(3.5f * u, 8.2f * u, 13.2f * u, 15.8f * u);
+                    c.drawRoundRect(rf, 3.8f * u, 3.8f * u, stroke);
+                    rf.set(10.8f * u, 8.2f * u, 20.5f * u, 15.8f * u);
+                    c.drawRoundRect(rf, 3.8f * u, 3.8f * u, stroke);
+                    break;
+                }
+                case SETTINGS: {
+                    c.drawCircle(12 * u, 12 * u, 3.3f * u, stroke);
+                    c.drawCircle(12 * u, 12 * u, 7.6f * u, stroke);
+                    for (int a = 0; a < 8; a++) {
+                        double rad = a * Math.PI / 4.0;
+                        float x1 = 12 * u + (float) Math.cos(rad) * 7.6f * u;
+                        float y1 = 12 * u + (float) Math.sin(rad) * 7.6f * u;
+                        float x2 = 12 * u + (float) Math.cos(rad) * 9.8f * u;
+                        float y2 = 12 * u + (float) Math.sin(rad) * 9.8f * u;
+                        c.drawLine(x1, y1, x2, y2, stroke);
+                    }
+                    break;
+                }
+                case MOON: {
+                    rf.set(4.5f * u, 4.5f * u, 19.5f * u, 19.5f * u);
+                    c.drawArc(rf, 35, 255, false, stroke);
+                    rf.set(9.5f * u, 4.5f * u, 20.5f * u, 15.5f * u);
+                    c.drawArc(rf, 95, 135, false, stroke);
+                    break;
+                }
+                case SUN: {
+                    c.drawCircle(12 * u, 12 * u, 4.2f * u, stroke);
+                    for (int a = 0; a < 8; a++) {
+                        double rad = a * Math.PI / 4.0;
+                        c.drawLine(12 * u + (float) Math.cos(rad) * 6.8f * u,
+                                12 * u + (float) Math.sin(rad) * 6.8f * u,
+                                12 * u + (float) Math.cos(rad) * 9.2f * u,
+                                12 * u + (float) Math.sin(rad) * 9.2f * u, stroke);
+                    }
+                    break;
+                }
+                case TOUCH: {
+                    c.drawCircle(12 * u, 8.5f * u, 3.2f * u, stroke);
+                    path.reset();
+                    path.moveTo(12 * u, 11.7f * u);
+                    path.lineTo(12 * u, 19.8f * u);
+                    path.moveTo(8.5f * u, 15.5f * u);
+                    path.lineTo(15.5f * u, 15.5f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case QUALITY: {
+                    rf.set(3.2f * u, 5 * u, 20.8f * u, 19 * u);
+                    c.drawRoundRect(rf, 2.8f * u, 2.8f * u, stroke);
+                    c.drawLine(7.5f * u, 9.2f * u, 7.5f * u, 14.8f * u, stroke);
+                    c.drawLine(11.2f * u, 9.2f * u, 11.2f * u, 14.8f * u, stroke);
+                    c.drawLine(7.5f * u, 12 * u, 11.2f * u, 12 * u, stroke);
+                    rf.set(14 * u, 9.2f * u, 17.6f * u, 14.8f * u);
+                    c.drawRoundRect(rf, 1.4f * u, 1.4f * u, stroke);
+                    break;
+                }
+                case RULER: {
+                    rf.set(4 * u, 7.5f * u, 20 * u, 16.5f * u);
+                    c.drawRoundRect(rf, 2 * u, 2 * u, stroke);
+                    c.drawLine(8 * u, 7.5f * u, 8 * u, 11.2f * u, stroke);
+                    c.drawLine(12 * u, 7.5f * u, 12 * u, 12.2f * u, stroke);
+                    c.drawLine(16 * u, 7.5f * u, 16 * u, 11.2f * u, stroke);
                     break;
                 }
             }

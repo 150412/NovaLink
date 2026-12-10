@@ -94,6 +94,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class StreamActivity extends Activity {
     public static final String EXTRA_ENDPOINT = "endpoint";
+    public static final String EXTRA_QUALITY_LEVEL = "quality_level";
     public static final String EXTRA_WIDTH = "width";
     public static final String EXTRA_HEIGHT = "height";
     public static final String EXTRA_FPS = "fps";
@@ -128,10 +129,10 @@ public class StreamActivity extends Activity {
     private static final int PAGE_MORE = 4;
     private static final int PAGE_SHORTCUTS = 5;
 
-    // Toolbar auto-hide modes
-    private static final int HIDE_NEVER = 0;
-    private static final int HIDE_FADE_3S = 1;
-    private static final int HIDE_COLLAPSE = 2;
+    // Toolbar display modes
+    private static final int HIDE_NEVER = 0;      // 悬浮开关（常亮）
+    private static final int HIDE_FADE_3S = 1;    // 悬浮开关（3秒淡出，默认）
+    private static final int HIDE_COLLAPSE = 2;   // 极简边缘小条
 
     // Signature MoonShine Obsidian Glass & Aurora Accent Palette
     private static final int COL_PANEL_BG       = 0xE6151922;
@@ -196,12 +197,17 @@ public class StreamActivity extends Activity {
     private TextView hudTelemetryText;
     private EditText hiddenImeInput;
 
-    // Right vertical quick dock + collapsed edge handle + floating mouse pad
+    // Right vertical quick dock (shown with panel) + compact draggable mini floating toggle + mouse pad
     private LinearLayout rightDockRail;
+    private FrameLayout miniFloatToggle;
     private View dockHandleTab;
     private View dockOpTile;
     private LinearLayout mouseButtonsPad;
     private boolean dockCollapsed = false;
+    private int qualityLevel = 0; // 0=原画, 1=高清, 2=清晰, 3=流畅
+    private final LinearLayout[] mainQualTabs = new LinearLayout[4];
+    private final TextView[] mainQualTvs = new TextView[4];
+    private final View[] mainQualBars = new View[4];
 
     // Multi-level semi-transparent control panel (sits directly left of rightDockRail)
     private FrameLayout panelBackdrop;
@@ -279,8 +285,8 @@ public class StreamActivity extends Activity {
 
     private final Runnable autoFadeDockRunnable = () -> {
         if (destroyed.get() || panelOpen) return;
-        if (toolbarHideMode == HIDE_FADE_3S && rightDockRail != null) {
-            rightDockRail.animate().alpha(0.32f).setDuration(280).start();
+        if (toolbarHideMode == HIDE_FADE_3S && miniFloatToggle != null) {
+            miniFloatToggle.animate().alpha(0.38f).setDuration(300).start();
         } else if (toolbarHideMode == HIDE_COLLAPSE) {
             setDockCollapsed(true);
         }
@@ -345,18 +351,13 @@ public class StreamActivity extends Activity {
         }
 
         SharedPreferences sp = getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE);
-        requestedWidth = align16(getIntent().getIntExtra(EXTRA_WIDTH, 2560));
-        requestedHeight = align16(getIntent().getIntExtra(EXTRA_HEIGHT, 1440));
-        requestedFps = sp.getInt("stream_fps", getIntent().getIntExtra(EXTRA_FPS, 120));
-        requestedBitrateKbps = sp.getInt("stream_bitrate_kbps", getIntent().getIntExtra(EXTRA_BITRATE, 60000));
-        width = requestedWidth;
-        height = requestedHeight;
-        fps = requestedFps;
-        bitrateKbps = requestedBitrateKbps;
+        qualityLevel = Math.max(0, Math.min(3, getIntent().getIntExtra(EXTRA_QUALITY_LEVEL, sp.getInt("quality_level", 0))));
+        qualityTier = qualityLevel;
+        applyQualityLevelParams(qualityLevel);
 
         useHevc = getIntent().getBooleanExtra(EXTRA_HEVC, sp.getBoolean("prefer_hevc", true));
-        // Strictly restore last user choices from previous exit
-        scaleMode = sp.getInt("scale_mode", getIntent().getIntExtra(EXTRA_SCALE_MODE, SCALE_STRETCH_FILL));
+        // Always default to edge-to-edge fullscreen matching phone aspect ratio
+        scaleMode = SCALE_STRETCH_FILL;
         inputMode = sp.getInt("input_mode", getIntent().getIntExtra(EXTRA_INPUT_MODE, INPUT_MOUSE_DIRECT));
         showHud = sp.getBoolean("show_hud", getIntent().getBooleanExtra(EXTRA_SHOW_HUD, true));
         audioEnabled = sp.getBoolean("audio_enabled", getIntent().getBooleanExtra(EXTRA_AUDIO_ENABLED, true));
@@ -367,7 +368,6 @@ public class StreamActivity extends Activity {
 
         showMouseButtonsPad = sp.getBoolean("show_mouse_buttons_pad", false);
         customBitrateMode = sp.getBoolean("custom_bitrate_mode", false);
-        qualityTier = sp.getInt("quality_tier", inferTierFromKbps(requestedBitrateKbps));
         avoidCutout = sp.getBoolean("avoid_cutout", false);
         lockHostOnExit = sp.getBoolean("lock_host_on_exit", false);
         muteHostDuringStream = sp.getBoolean("mute_host_during_stream", false);
@@ -415,10 +415,64 @@ public class StreamActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    private static int inferTierFromKbps(int kbps) {
-        if (kbps <= 10000) return 1;
-        if (kbps <= 28000) return 2;
-        return 3;
+    /**
+     * Computes exact phone-aspect-ratio 16-aligned dimensions for all 4 quality tiers:
+     *   0 = 原画 (Native 100% phone resolution @ 120Hz, 45 Mbps)
+     *   1 = 高清 (~1088p height, exact phone ratio @ 60Hz, 16 Mbps)
+     *   2 = 清晰 (~816p height, exact phone ratio @ 60Hz, 8 Mbps)
+     *   3 = 流畅 (~608p height, exact phone ratio @ 60Hz, 4 Mbps - weak network lowest latency!)
+     * Every single tier preserves the exact phone screen ratio so fullscreen has ZERO black bars & ZERO distortion.
+     */
+    private void applyQualityLevelParams(int level) {
+        qualityLevel = Math.max(0, Math.min(3, level));
+        qualityTier = qualityLevel;
+        double aspect = (double) phoneNativeW / Math.max(1, phoneNativeH);
+        int targetH;
+        int targetFps;
+        int targetKbps;
+        switch (qualityLevel) {
+            case 0: // 原画
+                targetH = Math.min(phoneNativeH, 1440);
+                targetFps = 120;
+                targetKbps = 45000;
+                break;
+            case 1: // 高清
+                targetH = Math.min(phoneNativeH, 1088);
+                targetFps = 60;
+                targetKbps = 16000;
+                break;
+            case 2: // 清晰
+                targetH = Math.min(phoneNativeH, 816);
+                targetFps = 60;
+                targetKbps = 8000;
+                break;
+            default: // 流畅 (弱网低延迟)
+                targetH = Math.min(phoneNativeH, 608);
+                targetFps = 60;
+                targetKbps = 4000;
+                break;
+        }
+        requestedHeight = align16(targetH);
+        requestedWidth = align16((int) Math.round(requestedHeight * aspect));
+        if (qualityLevel == 0) {
+            requestedWidth = align16(phoneNativeW);
+            requestedHeight = align16(phoneNativeH);
+        }
+        requestedFps = targetFps;
+        requestedBitrateKbps = targetKbps;
+        width = requestedWidth;
+        height = requestedHeight;
+        fps = requestedFps;
+        bitrateKbps = requestedBitrateKbps;
+    }
+
+    private static String qualityLevelLabel(int level) {
+        switch (level) {
+            case 0: return "原画";
+            case 1: return "高清";
+            case 2: return "清晰";
+            default: return "流畅";
+        }
     }
 
     private void persistStreamPreferences() {
@@ -431,6 +485,7 @@ public class StreamActivity extends Activity {
             ed.putBoolean("p2p_smart_opt", p2pSmartOpt);
             ed.putBoolean("show_mouse_buttons_pad", showMouseButtonsPad);
             ed.putBoolean("custom_bitrate_mode", customBitrateMode);
+            ed.putInt("quality_level", qualityLevel);
             ed.putInt("quality_tier", qualityTier);
             ed.putInt("stream_fps", requestedFps);
             ed.putInt("stream_bitrate_kbps", requestedBitrateKbps);
@@ -524,8 +579,9 @@ public class StreamActivity extends Activity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         int vis = isInPictureInPictureMode ? View.GONE : View.VISIBLE;
-        if (rightDockRail != null) rightDockRail.setVisibility(dockCollapsed || isInPictureInPictureMode ? View.GONE : View.VISIBLE);
-        if (dockHandleTab != null) dockHandleTab.setVisibility(dockCollapsed && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (rightDockRail != null) rightDockRail.setVisibility(panelOpen && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (miniFloatToggle != null) miniFloatToggle.setVisibility(!panelOpen && !dockCollapsed && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (dockHandleTab != null) dockHandleTab.setVisibility(!panelOpen && dockCollapsed && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (hudTelemetryText != null) hudTelemetryText.setVisibility(showHud && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (mouseButtonsPad != null) mouseButtonsPad.setVisibility(showMouseButtonsPad && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (virtualControls != null) virtualControls.setVisibility(vis);
@@ -713,8 +769,8 @@ public class StreamActivity extends Activity {
             @Override
             public void onEditModeChanged(boolean editing) {
                 if (editing) setPanelOpen(false);
-                if (rightDockRail != null) rightDockRail.setVisibility(editing || dockCollapsed ? View.GONE : View.VISIBLE);
-                if (dockHandleTab != null) dockHandleTab.setVisibility(!editing && dockCollapsed ? View.VISIBLE : View.GONE);
+                if (miniFloatToggle != null) miniFloatToggle.setVisibility(!editing && !panelOpen && !dockCollapsed ? View.VISIBLE : View.GONE);
+                if (dockHandleTab != null) dockHandleTab.setVisibility(!editing && !panelOpen && dockCollapsed ? View.VISIBLE : View.GONE);
                 refreshAllPanelWidgets();
             }
         });
@@ -960,9 +1016,73 @@ public class StreamActivity extends Activity {
 
         FrameLayout.LayoutParams railLp = new FrameLayout.LayoutParams(
                 dp(58), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+        // Hidden by default so the stream is 100% unobstructed fullscreen; revealed smoothly with the Control Panel!
+        rightDockRail.setVisibility(View.GONE);
         rootLayout.addView(rightDockRail, railLp);
 
-        // Slim breathing capsule tab shown when dock is collapsed ("全局隐藏/折叠")
+        // Compact Draggable Mini Floating Switch (tap to open Control Panel + Quick Dock; drag anywhere & snap to edge!)
+        miniFloatToggle = new FrameLayout(this);
+        GradientDrawable ftBg = new GradientDrawable();
+        ftBg.setShape(GradientDrawable.OVAL);
+        ftBg.setColor(0xD8141923);
+        ftBg.setStroke(dp(1.2f), 0x8838BDF8);
+        miniFloatToggle.setBackground(ftBg);
+        miniFloatToggle.setElevation(dp(6));
+
+        ImageView ftIv = new ImageView(this);
+        ftIv.setImageDrawable(StreamIcons.create(StreamIcons.SLIDERS, Color.WHITE, dp(19)));
+        miniFloatToggle.addView(ftIv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
+
+        miniFloatToggle.setOnTouchListener(new View.OnTouchListener() {
+            float downRawX, downRawY, startTx, startTy;
+            boolean dragging = false;
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        wakeDockRail();
+                        downRawX = e.getRawX();
+                        downRawY = e.getRawY();
+                        startTx = v.getTranslationX();
+                        startTy = v.getTranslationY();
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - downRawX;
+                        float dy = e.getRawY() - downRawY;
+                        if (Math.hypot(dx, dy) > dp(7)) dragging = true;
+                        if (dragging) {
+                            v.setTranslationX(startTx + dx);
+                            v.setTranslationY(startTy + dy);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (!dragging && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                            DisplayScaleHelper.vibrateTick(v, StreamActivity.this, false);
+                            showPanelPage(PAGE_MAIN);
+                            setPanelOpen(true);
+                        } else if (dragging && rootLayout != null) {
+                            // Snap smoothly to nearest left/right edge
+                            int rw = rootLayout.getWidth();
+                            int rh = rootLayout.getHeight();
+                            float cx = v.getX() + v.getWidth() * 0.5f;
+                            float targetTx = (cx < rw * 0.5f) ? -(rw - v.getWidth() - dp(20)) : 0f;
+                            float maxTy = rh * 0.44f;
+                            float clampedTy = Math.max(-maxTy, Math.min(maxTy, v.getTranslationY()));
+                            v.animate().translationX(targetTx).translationY(clampedTy).setDuration(180).start();
+                            scheduleDockAutoHide();
+                        }
+                        return true;
+                }
+                return true;
+            }
+        });
+        FrameLayout.LayoutParams ftLp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END | Gravity.CENTER_VERTICAL);
+        ftLp.rightMargin = dp(10);
+        rootLayout.addView(miniFloatToggle, ftLp);
+
+        // Ultra-slim edge capsule tab when user explicitly chooses "边缘小条" mode
         dockHandleTab = new View(this);
         GradientDrawable tabBg = new GradientDrawable();
         tabBg.setColor(0xAA0EA5E9);
@@ -972,9 +1092,10 @@ public class StreamActivity extends Activity {
         dockHandleTab.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             setDockCollapsed(false);
-            wakeDockRail();
+            showPanelPage(PAGE_MAIN);
+            setPanelOpen(true);
         });
-        FrameLayout.LayoutParams tabLp = new FrameLayout.LayoutParams(dp(7), dp(64), Gravity.END | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams tabLp = new FrameLayout.LayoutParams(dp(6), dp(54), Gravity.END | Gravity.CENTER_VERTICAL);
         rootLayout.addView(dockHandleTab, tabLp);
     }
 
@@ -1009,21 +1130,23 @@ public class StreamActivity extends Activity {
     private void wakeDockRail() {
         mainHandler.removeCallbacks(autoFadeDockRunnable);
         if (dockCollapsed) setDockCollapsed(false);
-        if (rightDockRail != null) rightDockRail.animate().alpha(1f).setDuration(150).start();
+        if (miniFloatToggle != null) miniFloatToggle.animate().alpha(1f).setDuration(140).start();
         scheduleDockAutoHide();
     }
 
     private void scheduleDockAutoHide() {
         mainHandler.removeCallbacks(autoFadeDockRunnable);
         if (!panelOpen && toolbarHideMode != HIDE_NEVER) {
-            mainHandler.postDelayed(autoFadeDockRunnable, 3400);
+            mainHandler.postDelayed(autoFadeDockRunnable, 3200);
         }
     }
 
     private void setDockCollapsed(boolean collapsed) {
         dockCollapsed = collapsed;
-        if (rightDockRail != null) rightDockRail.setVisibility(collapsed ? View.GONE : View.VISIBLE);
-        if (dockHandleTab != null) dockHandleTab.setVisibility(collapsed ? View.VISIBLE : View.GONE);
+        if (!panelOpen) {
+            if (miniFloatToggle != null) miniFloatToggle.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+            if (dockHandleTab != null) dockHandleTab.setVisibility(collapsed ? View.VISIBLE : View.GONE);
+        }
     }
 
     // ==================== MULTI-LEVEL TRANSLUCENT CONTROL PANEL ====================
@@ -1067,8 +1190,13 @@ public class StreamActivity extends Activity {
     private void setPanelOpen(boolean open) {
         panelOpen = open;
         if (open) {
-            wakeDockRail();
             mainHandler.removeCallbacks(autoFadeDockRunnable);
+            if (miniFloatToggle != null) miniFloatToggle.setVisibility(View.GONE);
+            if (dockHandleTab != null) dockHandleTab.setVisibility(View.GONE);
+            if (rightDockRail != null) {
+                rightDockRail.setVisibility(View.VISIBLE);
+                rightDockRail.setAlpha(1f);
+            }
             panelBackdrop.setVisibility(View.VISIBLE);
             panelContainer.setVisibility(View.VISIBLE);
             panelContainer.setAlpha(0f);
@@ -1079,6 +1207,15 @@ public class StreamActivity extends Activity {
         } else {
             panelBackdrop.setVisibility(View.GONE);
             panelContainer.setVisibility(View.GONE);
+            if (rightDockRail != null) rightDockRail.setVisibility(View.GONE);
+            boolean editing = virtualControls != null && virtualControls.isEditMode();
+            if (!editing) {
+                if (miniFloatToggle != null) {
+                    miniFloatToggle.setVisibility(dockCollapsed ? View.GONE : View.VISIBLE);
+                    miniFloatToggle.setAlpha(1f);
+                }
+                if (dockHandleTab != null) dockHandleTab.setVisibility(dockCollapsed ? View.VISIBLE : View.GONE);
+            }
             scheduleDockAutoHide();
         }
         if (dockOpTile != null) {
@@ -1148,6 +1285,41 @@ public class StreamActivity extends Activity {
         tileRow.addView(tileSound, tLpN);
         tileRow.addView(tileEdit, tLpN);
         root.addView(tileRow);
+
+        // Quick 1-Tap Fullscreen Quality Bar right on Main Panel: 原画 / 高清 / 清晰 / 流畅 (weak-network instant switch!)
+        root.addView(makePanelSectionLabel("画质切换（始终满屏 · 弱网可降画质降延迟）"));
+        LinearLayout mainQualCard = makeSurfaceCard();
+        mainQualCard.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout mqRow = new LinearLayout(this);
+        mqRow.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] mqNames = { "原画", "高清", "清晰", "流畅" };
+        for (int i = 0; i < 4; i++) {
+            final int qIdx = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(4), dp(9), dp(4), dp(7));
+            TextView tv = new TextView(this);
+            tv.setText(mqNames[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            tv.setGravity(Gravity.CENTER);
+            View bar = new View(this);
+            bar.setBackground(roundedBg(Color.WHITE, 2, 0));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(14), dp(2.2f));
+            bLp.topMargin = dp(3);
+            cell.addView(tv);
+            cell.addView(bar, bLp);
+            cell.setOnClickListener(v -> {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                switchQualityLevelLive(qIdx);
+            });
+            mainQualTabs[i] = cell;
+            mainQualTvs[i] = tv;
+            mainQualBars[i] = bar;
+            mqRow.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        mainQualCard.addView(mqRow);
+        root.addView(mainQualCard, marginTopLp(6));
 
         // Section: 操作
         root.addView(makePanelSectionLabel("操作"));
@@ -1376,13 +1548,12 @@ public class StreamActivity extends Activity {
         modeRow.addView(tabModeCustom, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         qualCard.addView(modeRow);
 
-        // Preset Tiers: 自动 / 高清 8M / 超清 20M / 原画 60M
+        // Preset Tiers: 原画 / 高清 / 清晰 / 流畅 (ALL preserve exact phone aspect ratio for 100% fullscreen!)
         presetTierRow = new LinearLayout(this);
         presetTierRow.setOrientation(LinearLayout.HORIZONTAL);
         presetTierRow.setPadding(0, dp(8), 0, dp(2));
-        final String[] tierTitles = { "自动", "高清", "超清", "原画" };
-        final String[] tierSubs = { "智能", "8M", "20M", "60M" };
-        final int[] tierKbps = { 18000, 8000, 20000, 60000 };
+        final String[] tierTitles = { "原画", "高清", "清晰", "流畅" };
+        final String[] tierSubs = { "原生满屏", "1080P满屏", "省流满屏", "弱网低延迟" };
         for (int i = 0; i < 4; i++) {
             final int ti = i;
             LinearLayout cell = new LinearLayout(this);
@@ -1397,7 +1568,7 @@ public class StreamActivity extends Activity {
 
             TextView t2 = new TextView(this);
             t2.setText(tierSubs[i]);
-            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             t2.setGravity(Gravity.CENTER);
 
             View bar = new View(this);
@@ -1410,12 +1581,7 @@ public class StreamActivity extends Activity {
             cell.addView(bar, bLp);
             cell.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
-                qualityTier = ti;
-                requestedBitrateKbps = tierKbps[ti];
-                bitrateKbps = tierKbps[ti];
-                displayConfigDirty = true;
-                persistStreamPreferences();
-                refreshAllPanelWidgets();
+                switchQualityLevelLive(ti);
             });
             tierTabs[i] = cell;
             tierTitleTvs[i] = t1;
@@ -2127,15 +2293,15 @@ public class StreamActivity extends Activity {
     }
 
     private void showAutoHidePickerDialog() {
-        final String[] labels = { "永不隐藏（常驻右侧栏）", "3 秒无操作淡出半透明", "全局折叠为极简边缘胶囊" };
+        final String[] labels = { "悬浮开关（常亮显示）", "悬浮开关（3 秒淡出半透明）", "极简边缘小条" };
         new AlertDialog.Builder(this)
-                .setTitle("自动隐藏工具栏")
+                .setTitle("悬浮开关显示模式")
                 .setItems(labels, (d, which) -> {
                     toolbarHideMode = which;
                     persistStreamPreferences();
                     if (which == HIDE_NEVER) {
                         setDockCollapsed(false);
-                        if (rightDockRail != null) rightDockRail.animate().alpha(1f).setDuration(150).start();
+                        if (miniFloatToggle != null) miniFloatToggle.animate().alpha(1f).setDuration(150).start();
                     }
                     refreshAllPanelWidgets();
                 })
@@ -2220,7 +2386,16 @@ public class StreamActivity extends Activity {
             customBitrateBox.setVisibility(customBitrateMode ? View.VISIBLE : View.GONE);
         }
         for (int i = 0; i < 4; i++) {
-            boolean on = (i == qualityTier);
+            boolean on = (i == qualityLevel);
+            if (mainQualTabs[i] != null) mainQualTabs[i].setBackground(on ? makeAccentGradient(10) : null);
+            if (mainQualTvs[i] != null) {
+                mainQualTvs[i].setTextColor(on ? Color.WHITE : COL_TEXT_SECONDARY);
+                mainQualTvs[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+            }
+            if (mainQualBars[i] != null) mainQualBars[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        }
+        for (int i = 0; i < 4; i++) {
+            boolean on = (i == qualityLevel);
             if (tierTabs[i] != null) tierTabs[i].setBackground(on ? makeAccentGradient(10) : null);
             if (tierTitleTvs[i] != null) {
                 tierTitleTvs[i].setTextColor(on ? Color.WHITE : COL_TEXT_PRIMARY);
@@ -2232,7 +2407,7 @@ public class StreamActivity extends Activity {
         updateTrafficEstimateUi();
         if (btnApplyDisplayNow != null) btnApplyDisplayNow.setVisibility(displayConfigDirty ? View.VISIBLE : View.GONE);
         if (lblPcDisplayTitle != null) lblPcDisplayTitle.setText(pcDisplayName);
-        if (lblDisplayResVal != null) lblDisplayResVal.setText(requestedWidth + "×" + requestedHeight);
+        if (lblDisplayResVal != null) lblDisplayResVal.setText(requestedWidth + "×" + requestedHeight + " (满屏)");
         if (lblDisplayScaleVal != null) {
             lblDisplayScaleVal.setText(scaleMode == SCALE_STRETCH_FILL ? "全屏铺满"
                     : scaleMode == SCALE_CROP_FILL ? "裁剪满屏" : "等比适配");
@@ -2240,8 +2415,7 @@ public class StreamActivity extends Activity {
         if (swAvoidCutout != null) swAvoidCutout.setChecked(avoidCutout);
 
         if (lblRowDisplayHint != null) {
-            String resTag = requestedHeight >= 1400 ? "2K" : (requestedHeight >= 1000 ? "1080P" : "720P");
-            lblRowDisplayHint.setText(resTag + " · " + requestedFps + "帧");
+            lblRowDisplayHint.setText(qualityLevelLabel(qualityLevel) + " · " + requestedFps + "帧");
         }
 
         // Security page
@@ -2687,15 +2861,48 @@ public class StreamActivity extends Activity {
         }, "MoonShine-Restart").start();
     }
 
+    private void switchQualityLevelLive(int newLevel) {
+        if (qualityLevel == newLevel && !displayConfigDirty) {
+            Toast.makeText(this, "当前已是「" + qualityLevelLabel(newLevel) + "」满屏画质", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        applyQualityLevelParams(newLevel);
+        displayConfigDirty = false;
+        persistStreamPreferences();
+        refreshAllPanelWidgets();
+        setPanelOpen(false);
+        Toast.makeText(this, "正在切换「" + qualityLevelLabel(newLevel) + "」满屏 (" + requestedWidth + "×" + requestedHeight + ")", Toast.LENGTH_SHORT).show();
+        restartStreamNow();
+    }
+
     private void applyAdaptiveWanParameters() {
         if (!isWanPenetration || !p2pSmartOpt) return;
-        double aspect = (double) requestedWidth / Math.max(1, requestedHeight);
-        if (requestedWidth > 1920) {
-            width = align16(1920);
-            height = align16((int) Math.round(width / aspect));
+        // Preserve exact phone aspect ratio even when capping WAN resolution/bitrate!
+        double aspect = (double) phoneNativeW / Math.max(1, phoneNativeH);
+        if (qualityLevel == 0 && requestedHeight > 1088) {
+            height = align16(1088);
+            width = align16((int) Math.round(height * aspect));
         }
         fps = Math.min(requestedFps, 60);
-        bitrateKbps = Math.min(requestedBitrateKbps, Math.max(4000, p2pBitrateMbps * 1000));
+        int wanCapKbps = qualityLevel == 0 ? 20000 : (qualityLevel == 1 ? 10000 : (qualityLevel == 2 ? 6000 : 4000));
+        bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
+    }
+
+    private void preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps) {
+        try {
+            setStatus("正在匹配电脑虚拟屏 (" + targetW + "×" + targetH + " 满屏)...");
+            String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + activeCoordPort + "/api/v1/prepare-display";
+            JSONObject body = new JSONObject();
+            body.put("width", targetW);
+            body.put("height", targetH);
+            body.put("fps", targetFps);
+            body.put("phoneW", phoneNativeW);
+            body.put("phoneH", phoneNativeH);
+            body.put("auth", endpoint.auth != null ? endpoint.auth : "");
+            GameStreamHttp.postJson(url, body.toString(), 15000);
+        } catch (Throwable ignored) {
+            // Gracefully proceed even if host is an older version without /api/v1/prepare-display
+        }
     }
 
     private void startConnectionWorker() {
@@ -2729,7 +2936,11 @@ public class StreamActivity extends Activity {
                 );
                 if (destroyed.get()) return;
 
-                setStatus("正在启动 " + width + "×" + height + " @" + fps + "Hz (" + (bitrateKbps / 1000) + "Mbps)...");
+                // Auto-create PC virtual display & match exact phone fullscreen resolution BEFORE launch!
+                preparePcVirtualDisplayForPhone(activeHost, width, height, fps);
+                if (destroyed.get()) return;
+
+                setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」满屏 (" + width + "×" + height + " @" + fps + "Hz)...");
                 GameStreamHttp http = new GameStreamHttp(activeHost, activeHttpPort, activeHttpsPort, keyStore, serverCert);
                 GameStreamHttp.ServerInfo info = http.getServerInfo(true);
                 List<GameStreamHttp.AppInfo> apps = http.getAppList();

@@ -51,6 +51,7 @@ import com.moonshinelink.app.net.LanScanner;
 import com.moonshinelink.app.net.SavedHostsStore;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
+import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 
 import org.json.JSONArray;
@@ -84,10 +85,11 @@ public class MainActivity extends Activity {
     private int cBgTop, cBgMid, cBgBot, cCard, cSubCard, cBorder, cText, cSubText, cAccent, cAccentDark, cAccentSoft, cInput, cNavBg;
 
     // Streaming & app preferences (synced bidirectionally with StreamActivity!)
-    private int selectedPreset = 1;
-    private int customBitrateMbps = 65;   // LAN bitrate (5 .. 150 Mbps)
+    // Quality levels (ALL keep exact phone native aspect ratio for 100% fullscreen!):
+    //   0 = 原画 (Native 120Hz), 1 = 高清 (~1080p 60Hz), 2 = 清晰 (~810p 60Hz), 3 = 流畅 (~600p 弱网极速)
+    private int qualityLevel = 0;
     private boolean p2pSmartOpt = true;   // Smart WAN anti-lag protection
-    private int p2pBitrateMbps = 16;      // WAN penetration bitrate cap (4 .. 50 Mbps)
+    private int p2pBitrateMbps = 16;
     private int scaleMode = StreamActivity.SCALE_STRETCH_FILL;
     private int inputMode = StreamActivity.INPUT_MOUSE_DIRECT;
     private boolean preferHevc = true;
@@ -107,18 +109,11 @@ public class MainActivity extends Activity {
     // UI references
     private View tabPage0, tabPage1, tabPage2;
     private final LinearLayout[] navItems = new LinearLayout[3];
-    private final TextView[] navIcons = new TextView[3];
+    private final ImageView[] navIconViews = new ImageView[3];
     private final TextView[] navLabels = new TextView[3];
-    private final Button[] presetButtons = new Button[6];
-    private final Button[] inputSegBtns = new Button[3];
-    private final Button[] scaleSegBtns = new Button[3];
-    private final Button[] uiScaleButtons = new Button[4];
 
-    private TextView heroTouchBadge;
-    private TextView lblBitrateValue;
-    private SeekBar sbBitrate;
-    private TextView lblP2pBitrateValue;
-    private SeekBar sbP2pBitrate;
+    private TextView lblQuickQualityTile, lblQuickTouchTile;
+    private TextView lblRowQualityVal, lblRowTouchVal, lblRowScaleVal;
     private TogglePillView swP2pSmart, swHevc, swHaptic, swAudio, swHud, swReconnect, swDark;
 
     private LinearLayout lanListContainer;
@@ -181,9 +176,7 @@ public class MainActivity extends Activity {
     private void syncPreferencesFromStore() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         darkTheme = sp.getBoolean("dark_theme", false);
-        selectedPreset = sp.getInt("quality_preset", 1);
-        if (selectedPreset < 0 || selectedPreset >= 6) selectedPreset = 1;
-        customBitrateMbps = Math.max(5, Math.min(150, sp.getInt("bitrate_mbps", defaultBitrateForPreset(selectedPreset))));
+        qualityLevel = Math.max(0, Math.min(3, sp.getInt("quality_level", 0)));
         p2pSmartOpt = sp.getBoolean("p2p_smart_opt", true);
         p2pBitrateMbps = Math.max(4, Math.min(50, sp.getInt("p2p_bitrate_mbps", 16)));
         scaleMode = sp.getInt("scale_mode", StreamActivity.SCALE_STRETCH_FILL);
@@ -194,14 +187,12 @@ public class MainActivity extends Activity {
         autoReconnect = sp.getBoolean("auto_reconnect", true);
     }
 
-    private static int defaultBitrateForPreset(int preset) {
-        switch (preset) {
-            case 0: return 65;
-            case 1: return 65;
-            case 2: return 45;
-            case 3: return 35;
-            case 4: return 22;
-            default: return 12;
+    private static String qualityLevelName(int level) {
+        switch (level) {
+            case 0: return "原画";
+            case 1: return "高清";
+            case 2: return "清晰";
+            default: return "流畅";
         }
     }
 
@@ -311,18 +302,16 @@ public class MainActivity extends Activity {
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{cBgTop, cBgMid, cBgBot});
         outer.setBackground(pageGrad);
 
-        // Top Brand Header Bar (Glassmorphic minimal)
+        // Top Clean Minimal Header Bar (Inspired by Reference Image 2)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(18), dp(12), dp(16), dp(10));
 
-        // Luxury Sculpted Brand Logo (matches Windows EXE & Android Launcher!)
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_brand_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setElevation(dp(4));
-        topBar.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        topBar.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -330,41 +319,25 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("月光闪连");
         title.setTextColor(cText);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f);
         title.setTypeface(null, Typeface.BOLD);
         TextView sub = new TextView(this);
-        sub.setText("高刷直连 · 内网穿透 · 极简远程桌面");
+        sub.setText("满屏适配 " + phoneNativeW + "×" + phoneNativeH);
         sub.setTextColor(cSubText);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
         titleCol.addView(title);
         titleCol.addView(sub);
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button btnQuickTheme = new Button(this);
-        btnQuickTheme.setText(darkTheme ? "☀" : "🌙");
-        btnQuickTheme.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        btnQuickTheme.setTextColor(cAccent);
-        GradientDrawable thBg = roundedBg(cCard, 18);
-        thBg.setStroke(dp(1), cBorder);
-        btnQuickTheme.setBackground(thBg);
-        btnQuickTheme.setPadding(0, 0, 0, 0);
-        btnQuickTheme.setMinWidth(0); btnQuickTheme.setMinimumWidth(0);
-        btnQuickTheme.setMinHeight(0); btnQuickTheme.setMinimumHeight(0);
-        btnQuickTheme.setOnClickListener(v -> toggleTheme());
-        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        thLp.rightMargin = dp(8);
-        topBar.addView(btnQuickTheme, thLp);
-
-        TextView badge = new TextView(this);
-        badge.setText("v3.1");
-        badge.setTextColor(cAccent);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        badge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        GradientDrawable bdBg = roundedBg(cAccentSoft, 12);
-        bdBg.setStroke(dp(1), darkTheme ? 0xFF1F585E : 0xFFB8E8DC);
-        badge.setBackground(bdBg);
-        badge.setPadding(dp(9), dp(5), dp(9), dp(5));
-        topBar.addView(badge);
+        // Clean top-right minimalist vector Scan button (matches Reference Image 2!)
+        ImageView btnTopScan = new ImageView(this);
+        btnTopScan.setImageDrawable(StreamIcons.create(StreamIcons.SCAN, cText, dp(22)));
+        btnTopScan.setPadding(dp(8), dp(8), dp(8), dp(8));
+        btnTopScan.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
+        });
+        topBar.addView(btnTopScan, new LinearLayout.LayoutParams(dp(38), dp(38)));
         outer.addView(topBar);
 
         // Middle Content Frame (3 Tabs)
@@ -377,53 +350,49 @@ public class MainActivity extends Activity {
         contentFrame.addView(tabPage2);
         outer.addView(contentFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Floating Capsule Bottom Navigation Bar Container (Edge-to-Edge Inset Aware)
+        // Clean Flat Minimalist Bottom Navigation Bar (Reference Image 2 aesthetic with crisp vector icons!)
         LinearLayout bottomWrap = new LinearLayout(this);
         bottomWrap.setOrientation(LinearLayout.VERTICAL);
-        bottomWrap.setPadding(dp(14), dp(6), dp(14), dp(10));
+        bottomWrap.setBackgroundColor(cNavBg);
 
-        LinearLayout bottomCapsule = new LinearLayout(this);
-        bottomCapsule.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable navBg = roundedBg(cNavBg, 22);
-        navBg.setStroke(dp(1), cBorder);
-        bottomCapsule.setBackground(navBg);
-        bottomCapsule.setElevation(dp(8));
-        bottomCapsule.setPadding(dp(8), dp(6), dp(8), dp(6));
+        View navTopLine = new View(this);
+        navTopLine.setBackgroundColor(cBorder);
+        bottomWrap.addView(navTopLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(0.7f)));
 
-        String[] icons = {"🖥", "⇅", "⚙"};
-        String[] labels = {"设备远控", "文件传输", "设置中心"};
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setPadding(dp(10), dp(7), dp(10), dp(8));
+
+        final int[] navIconKinds = { StreamIcons.DESKTOP, StreamIcons.FILE_XFER, StreamIcons.SETTINGS };
+        final String[] labels = { "设备", "传输", "我的设置" };
         for (int i = 0; i < 3; i++) {
             final int tabIdx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(6), dp(6), dp(6), dp(6));
+            item.setPadding(dp(4), dp(3), dp(4), dp(3));
             item.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
                 switchTab(tabIdx);
             });
 
-            TextView ic = new TextView(this);
-            ic.setText(icons[i]);
-            ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-            ic.setGravity(Gravity.CENTER);
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(StreamIcons.create(navIconKinds[i], cSubText, dp(22)));
 
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
-            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             lb.setGravity(Gravity.CENTER);
-            lb.setPadding(0, dp(2), 0, 0);
+            lb.setPadding(0, dp(3), 0, 0);
 
-            item.addView(ic);
+            item.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
             item.addView(lb);
             navItems[i] = item;
-            navIcons[i] = ic;
+            navIconViews[i] = iv;
             navLabels[i] = lb;
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) ilp.leftMargin = dp(6);
-            bottomCapsule.addView(item, ilp);
+            bottomBar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        bottomWrap.addView(bottomCapsule);
+        bottomWrap.addView(bottomBar);
         outer.addView(bottomWrap);
 
         setContentView(outer);
@@ -445,12 +414,17 @@ public class MainActivity extends Activity {
         tabPage0.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         tabPage1.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         tabPage2.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        final int[] navIconKinds = { StreamIcons.DESKTOP, StreamIcons.FILE_XFER, StreamIcons.SETTINGS };
         for (int i = 0; i < 3; i++) {
             boolean active = (i == idx);
-            navItems[i].setBackground(active ? roundedBg(cAccentSoft, 16) : null);
-            navIcons[i].setTextColor(active ? cAccent : cSubText);
-            navLabels[i].setTextColor(active ? cAccent : cSubText);
-            navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            int col = active ? cAccent : cSubText;
+            if (navIconViews[i] != null) {
+                navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], col, dp(22)));
+            }
+            if (navLabels[i] != null) {
+                navLabels[i].setTextColor(col);
+                navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            }
         }
         if (idx == 1) refreshTransferPcFiles();
     }
@@ -462,94 +436,43 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(4), dp(16), dp(14));
+        root.setPadding(dp(16), dp(4), dp(16), dp(16));
 
-        // Flagship Aurora Hero Card (custom radial light orbs + glass rim)
-        LinearLayout qrCard = new LinearLayout(this);
-        qrCard.setOrientation(LinearLayout.VERTICAL);
-        qrCard.setBackground(new HeroAuroraDrawable(dp(22), darkTheme));
-        qrCard.setElevation(dp(8));
-        qrCard.setPadding(dp(19), dp(17), dp(19), dp(17));
-
-        LinearLayout pills = new LinearLayout(this);
-        pills.setOrientation(LinearLayout.HORIZONTAL);
-        pills.addView(makeHeroPill("多路由极速并发"));
-        heroTouchBadge = makeHeroPill(getInputModeShortName(inputMode));
-        pills.addView(heroTouchBadge);
-        pills.addView(makeHeroPill(preferHevc ? "HEVC" : "H264"));
-        qrCard.addView(pills);
-
-        TextView qrTitle = new TextView(this);
-        qrTitle.setText("随时随地，清晰流畅控电脑");
-        qrTitle.setTextColor(Color.WHITE);
-        qrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
-        qrTitle.setTypeface(null, Typeface.BOLD);
-        qrTitle.setPadding(0, dp(10), 0, 0);
-
-        TextView qrDesc = new TextView(this);
-        qrDesc.setText("扫码一次自动同步局域网、FRP 穿透与公网 IPv6 通道，外网直连免配置");
-        qrDesc.setTextColor(0xFFE0F2FE);
-        qrDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        qrDesc.setPadding(0, dp(4), 0, dp(14));
-
-        LinearLayout heroBtns = new LinearLayout(this);
-        heroBtns.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button btnScan = new Button(this);
-        btnScan.setText("扫码秒连");
-        btnScan.setAllCaps(false);
-        btnScan.setTextColor(0xFF0369A1);
-        btnScan.setTypeface(null, Typeface.BOLD);
-        btnScan.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        btnScan.setBackground(roundedBg(Color.WHITE, 14));
-        btnScan.setElevation(dp(2));
-        btnScan.setPadding(dp(14), dp(12), dp(14), dp(12));
-        btnScan.setOnClickListener(v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR));
-
-        Button btnLink = new Button(this);
-        btnLink.setText("口令接入");
-        btnLink.setAllCaps(false);
-        btnLink.setTextColor(Color.WHITE);
-        btnLink.setTypeface(null, Typeface.BOLD);
-        btnLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        GradientDrawable lkBg = roundedBg(0x2EFFFFFF, 14);
-        lkBg.setStroke(dp(1), 0x55FFFFFF);
-        btnLink.setBackground(lkBg);
-        btnLink.setPadding(dp(12), dp(12), dp(12), dp(12));
-        btnLink.setOnClickListener(v -> showQuickLinkConnectDialog());
-
-        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
-        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        s2.leftMargin = dp(9);
-        heroBtns.addView(btnScan, s1);
-        heroBtns.addView(btnLink, s2);
-
-        qrCard.addView(qrTitle);
-        qrCard.addView(qrDesc);
-        qrCard.addView(heroBtns);
-        root.addView(qrCard);
+        // Clean Top 2-Column Quick Connect Tiles (Reference Image 2 crisp side-by-side white cards!)
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout tileScan = makeFeatureTile(StreamIcons.SCAN, 0xFF0284C7, "扫码连接", "扫电脑二维码 >",
+                v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR));
+        LinearLayout tileLink = makeFeatureTile(StreamIcons.LINK, 0xFF0D9488, "口令接入", "粘贴连接链接 >",
+                v -> showQuickLinkConnectDialog());
+        LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        q2.leftMargin = dp(10);
+        quickRow.addView(tileScan, q1);
+        quickRow.addView(tileLink, q2);
+        root.addView(quickRow);
 
         // LAN Online PCs Card
         LinearLayout lanCard = makeCard();
         LinearLayout lanTop = new LinearLayout(this);
         lanTop.setOrientation(LinearLayout.HORIZONTAL);
         lanTop.setGravity(Gravity.CENTER_VERTICAL);
-        lanTop.addView(makeSectionTitle("⚡ 局域网在线电脑"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        lanTop.addView(makeSectionTitle("局域网设备"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button btnRefresh = new Button(this);
-        btnRefresh.setText("↻ 扫描");
+        btnRefresh.setText("刷新");
         btnRefresh.setAllCaps(false);
         btnRefresh.setTextColor(cAccent);
         btnRefresh.setTypeface(null, Typeface.BOLD);
         btnRefresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        btnRefresh.setBackground(roundedBg(cAccentSoft, 11));
-        btnRefresh.setPadding(dp(12), dp(6), dp(12), dp(6));
+        btnRefresh.setBackground(roundedBg(cAccentSoft, 10));
+        btnRefresh.setPadding(dp(12), dp(5), dp(12), dp(5));
         btnRefresh.setMinHeight(0); btnRefresh.setMinimumHeight(0);
         btnRefresh.setOnClickListener(v -> scanLanHosts());
         lanTop.addView(btnRefresh);
         lanCard.addView(lanTop);
 
-        lanStatusLabel = makeHint("正在发现同 Wi-Fi 下的在线电脑...");
+        lanStatusLabel = makeHint("正在搜索同一 Wi-Fi 下的电脑...");
         lanCard.addView(lanStatusLabel);
         lanListContainer = new LinearLayout(this);
         lanListContainer.setOrientation(LinearLayout.VERTICAL);
@@ -558,20 +481,19 @@ public class MainActivity extends Activity {
 
         // Saved & Recent Hosts Card
         LinearLayout savedCard = makeCard();
-        savedCard.addView(makeSectionTitle("⭐ 最近与常用电脑"));
-        savedCard.addView(makeHint("自动记忆设备、支持置顶及 Wake-on-LAN 远程开机"));
+        savedCard.addView(makeSectionTitle("常用电脑"));
         savedHostsContainer = new LinearLayout(this);
         savedHostsContainer.setOrientation(LinearLayout.VERTICAL);
-        savedCard.addView(savedHostsContainer);
+        savedCard.addView(savedHostsContainer, topLp(6));
         root.addView(savedCard, cardLp());
 
-        // Direct Intranet Penetration Card (FRP / Public IPv6 / DDNS / UPnP)
+        // Direct Intranet Penetration Card (FRP / Public IPv6 / DDNS)
         LinearLayout tunnelCard = makeCard();
-        tunnelCard.addView(makeSectionTitle("🚇 内网穿透直连（FRP / 公网 IPv6 / DDNS）"));
-        tunnelCard.addView(makeHint("输入电脑端「内网穿透中心」的 FRP 服务器域名/IP、公网 IPv6 或 DDNS 地址，满速直连不卡顿"));
+        tunnelCard.addView(makeSectionTitle("内网穿透直连"));
+        tunnelCard.addView(makeHint("输入 FRP 域名、公网 IPv6 或 DDNS 地址"));
 
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        inputTunnelHost = makeEditText("穿透地址（例: frp.xxx.com 或 2408:820c:...）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        inputTunnelHost = makeEditText("穿透地址（FRP 域名或公网 IPv6）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         inputTunnelHost.setText(sp.getString("last_tunnel_host", ""));
 
         LinearLayout portRow = new LinearLayout(this);
@@ -586,7 +508,7 @@ public class MainActivity extends Activity {
         portRow.addView(inputTunnelHttpPort, p1);
         portRow.addView(inputTunnelCoordPort, p2);
 
-        inputAuthCode = makeEditText("访问密码（电脑端 6 位临时密码或固定密码）", InputType.TYPE_CLASS_TEXT);
+        inputAuthCode = makeEditText("访问密码", InputType.TYPE_CLASS_TEXT);
         inputAuthCode.setText(sp.getString("last_auth_code", ""));
 
         tunnelCard.addView(inputTunnelHost, fieldLp());
@@ -594,13 +516,13 @@ public class MainActivity extends Activity {
         tunnelCard.addView(inputAuthCode, fieldLp());
 
         Button btnTunnelConnect = new Button(this);
-        btnTunnelConnect.setText("🚀 发起公网内网穿透直连");
+        btnTunnelConnect.setText("立即连接");
         btnTunnelConnect.setAllCaps(false);
         btnTunnelConnect.setTextColor(Color.WHITE);
         btnTunnelConnect.setTypeface(null, Typeface.BOLD);
         btnTunnelConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        btnTunnelConnect.setBackground(makePrimaryGradient(13));
-        btnTunnelConnect.setPadding(dp(16), dp(12), dp(16), dp(12));
+        btnTunnelConnect.setBackground(makePrimaryGradient(12));
+        btnTunnelConnect.setPadding(dp(16), dp(11), dp(16), dp(11));
         btnTunnelConnect.setOnClickListener(v -> connectByPenetrationHost());
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         btnLp.topMargin = dp(12);
@@ -609,6 +531,49 @@ public class MainActivity extends Activity {
 
         scroll.addView(root);
         return scroll;
+    }
+
+    private LinearLayout makeFeatureTile(int iconKind, int badgeColor, String title, String sub, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = roundedBg(cCard, 16);
+        bg.setStroke(dp(0.8f), cBorder);
+        tile.setBackground(bg);
+        tile.setElevation(darkTheme ? dp(2) : dp(3));
+        tile.setPadding(dp(14), dp(14), dp(14), dp(13));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout iconCircle = new FrameLayout(this);
+        iconCircle.setBackground(roundedBg(badgeColor, 14));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, Color.WHITE, dp(16)));
+        iconCircle.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        head.addView(iconCircle, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(cText);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.8f);
+        t.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.leftMargin = dp(9);
+        head.addView(t, tLp);
+        tile.addView(head);
+
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(cSubText);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        s.setPadding(0, dp(8), 0, 0);
+        tile.addView(s);
+
+        tile.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            click.onClick(v);
+        });
+        return tile;
     }
 
     private TextView makeHeroPill(String text) {
@@ -1182,284 +1147,218 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ==================== TAB 2: 旗舰设置中心（带真实滑动开关 + P2P 极速防卡引擎） ====================
+    // ==================== TAB 2: 极简设置中心（参考清爽列表卡片设计） ====================
 
     private View buildSettingsTab() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(4), dp(16), dp(18));
+        root.setPadding(dp(16), dp(4), dp(16), dp(20));
 
-        // Card 1: Resolution & LAN Bitrate
-        LinearLayout resCard = makeCard();
-        resCard.addView(makeSectionTitle("📺 分辨率、高刷与码率"));
-        resCard.addView(makeHint("手机满屏自动 16 像素硬解对齐 (" + phoneNativeW + "×" + phoneNativeH + ")"));
+        // 1. Clean Top Highlight Banner (auto full-screen virtual display adaptation)
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.HORIZONTAL);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setBackground(new HeroAuroraDrawable(dp(16), darkTheme));
+        banner.setElevation(dp(4));
+        banner.setPadding(dp(16), dp(14), dp(16), dp(14));
 
-        String[] labels = {
-                "📱 手机满屏\n" + phoneNativeW + "×" + phoneNativeH,
-                "2K 120帧\n2560×1440",
-                "2K 60帧\n2560×1440",
-                "1080P 120帧\n高刷电竞",
-                "1080P 60帧\n高清均衡",
-                "720P 60帧\n极致省流"
-        };
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            LinearLayout presetRow = new LinearLayout(this);
-            presetRow.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.topMargin = dp(8);
-            for (int c = 0; c < 3; c++) {
-                final int idx = rowIdx * 3 + c;
-                Button b = new Button(this);
-                b.setText(labels[idx]);
-                b.setAllCaps(false);
-                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-                b.setPadding(dp(4), dp(9), dp(4), dp(9));
-                b.setMinWidth(0); b.setMinimumWidth(0);
-                b.setOnClickListener(v -> selectPreset(idx, true));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (c > 0) lp.leftMargin = dp(6);
-                presetButtons[idx] = b;
-                presetRow.addView(b, lp);
-            }
-            resCard.addView(presetRow, rLp);
-        }
+        LinearLayout bCol = new LinearLayout(this);
+        bCol.setOrientation(LinearLayout.VERTICAL);
+        TextView bTitle = new TextView(this);
+        bTitle.setText("满屏虚拟屏自适应");
+        bTitle.setTextColor(Color.WHITE);
+        bTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        bTitle.setTypeface(null, Typeface.BOLD);
+        TextView bSub = new TextView(this);
+        bSub.setText("已识别本机 " + phoneNativeW + "×" + phoneNativeH + " · 连接后自动匹配全屏");
+        bSub.setTextColor(0xFFE0F2FE);
+        bSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        bSub.setPadding(0, dp(3), 0, 0);
+        bCol.addView(bTitle);
+        bCol.addView(bSub);
+        banner.addView(bCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(banner);
 
-        lblBitrateValue = new TextView(this);
-        lblBitrateValue.setTextColor(cText);
-        lblBitrateValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        lblBitrateValue.setTypeface(null, Typeface.BOLD);
-        lblBitrateValue.setPadding(0, dp(14), 0, dp(4));
-        resCard.addView(lblBitrateValue);
+        // 2. Two Crisp Side-by-Side Quick Cards (画质档位 & 触控方式 — Image 2 aesthetic!)
+        LinearLayout twoRow = new LinearLayout(this);
+        twoRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tLp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams tLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp2.leftMargin = dp(10);
 
-        sbBitrate = new SeekBar(this);
-        sbBitrate.setMax(145);
-        sbBitrate.setProgress(Math.max(0, Math.min(145, customBitrateMbps - 5)));
-        sbBitrate.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
-                customBitrateMbps = 5 + p;
-                updateBitrateLabel();
-                if (fromUser) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("bitrate_mbps", customBitrateMbps).apply();
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-        resCard.addView(sbBitrate);
-        selectPreset(selectedPreset, false);
-        updateBitrateLabel();
-        root.addView(resCard);
+        lblQuickQualityTile = new TextView(this);
+        lblQuickTouchTile = new TextView(this);
+        twoRow.addView(makeQuickValueTile(StreamIcons.QUALITY, 0xFF0284C7, "当前画质", lblQuickQualityTile, v -> showQualityPickerDialog()), tLp1);
+        twoRow.addView(makeQuickValueTile(StreamIcons.TOUCH, 0xFF0D9488, "触控方式", lblQuickTouchTile, v -> showTouchModePickerDialog()), tLp2);
+        root.addView(twoRow, cardLp());
 
-        // Card 2: Dedicated Intranet Penetration Optimization Card (FRP / IPv6 / DDNS)
-        LinearLayout p2pOptCard = makeCard();
-        p2pOptCard.addView(makeSectionTitle("外网穿透流畅度优化"));
-        p2pOptCard.addView(makeHint("使用 4G/5G 或异地穿透连接时自动平衡码率与延迟，防止画面卡顿"));
+        // 3. Single Unified Clean White List Card (exact visual cleanliness of Image 2!)
+        LinearLayout listCard = makeCard();
+        listCard.setPadding(dp(16), dp(4), dp(14), dp(4));
+
+        lblRowQualityVal = new TextView(this);
+        lblRowTouchVal = new TextView(this);
+        lblRowScaleVal = new TextView(this);
 
         swP2pSmart = new TogglePillView(this);
-        p2pOptCard.addView(makeToggleRow("外网低延迟智能保护", "自动适配外网带宽上限，优先保障操作跟手度", swP2pSmart, () -> {
-            p2pSmartOpt = !p2pSmartOpt;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("p2p_smart_opt", p2pSmartOpt).apply();
-            refreshSettingsWidgets();
-        }), fieldLp());
-
-        lblP2pBitrateValue = new TextView(this);
-        lblP2pBitrateValue.setTextColor(cText);
-        lblP2pBitrateValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
-        lblP2pBitrateValue.setTypeface(null, Typeface.BOLD);
-        lblP2pBitrateValue.setPadding(0, dp(10), 0, dp(4));
-        p2pOptCard.addView(lblP2pBitrateValue);
-
-        sbP2pBitrate = new SeekBar(this);
-        sbP2pBitrate.setMax(46); // 4 .. 50 Mbps
-        sbP2pBitrate.setProgress(Math.max(0, Math.min(46, p2pBitrateMbps - 4)));
-        sbP2pBitrate.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
-                p2pBitrateMbps = 4 + p;
-                updateP2pBitrateLabel();
-                if (fromUser) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("p2p_bitrate_mbps", p2pBitrateMbps).apply();
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-        p2pOptCard.addView(sbP2pBitrate);
-        updateP2pBitrateLabel();
-        root.addView(p2pOptCard, cardLp());
-
-        // Card 3: Touch Mode Memory & Display Scale Segmented Controls + Real Sliding Toggles
-        LinearLayout optCard = makeCard();
-        optCard.addView(makeSectionTitle("操控与画面偏好"));
-
-        optCard.addView(makeSubHeader("默认触控方式（与远控页实时同步并自动记忆）"));
-        LinearLayout inSeg = new LinearLayout(this);
-        inSeg.setOrientation(LinearLayout.HORIZONTAL);
-        String[] inNames = {"屏幕触控", "鼠标指针", "原生多点"};
-        for (int i = 0; i < 3; i++) {
-            final int m = i;
-            Button b = makeSegmentBtn(inNames[i], v -> {
-                inputMode = m;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", m).apply();
-                refreshSettingsWidgets();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(6);
-            inputSegBtns[i] = b;
-            inSeg.addView(b, lp);
-        }
-        optCard.addView(inSeg, topLp(5));
-
-        optCard.addView(makeSubHeader("画面满屏比例"));
-        LinearLayout scSeg = new LinearLayout(this);
-        scSeg.setOrientation(LinearLayout.HORIZONTAL);
-        String[] scNames = {"全屏铺满", "裁剪满屏", "等比适配"};
-        for (int i = 0; i < 3; i++) {
-            final int m = i;
-            Button b = makeSegmentBtn(scNames[i], v -> {
-                scaleMode = m;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("scale_mode", m).apply();
-                refreshSettingsWidgets();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(6);
-            scaleSegBtns[i] = b;
-            scSeg.addView(b, lp);
-        }
-        optCard.addView(scSeg, topLp(5));
-
         swHevc = new TogglePillView(this);
-        swHaptic = new TogglePillView(this);
         swAudio = new TogglePillView(this);
         swHud = new TogglePillView(this);
+        swHaptic = new TogglePillView(this);
         swReconnect = new TogglePillView(this);
         swDark = new TogglePillView(this);
 
-        optCard.addView(makeToggleRow("HEVC (H.265) 硬件解码优先", "同等清晰度下节省约 40% 流量与带宽", swHevc, () -> {
+        listCard.addView(makeCleanNavListRow(StreamIcons.QUALITY, "默认画质", lblRowQualityVal, v -> showQualityPickerDialog()));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanNavListRow(StreamIcons.TOUCH, "触控方式", lblRowTouchVal, v -> showTouchModePickerDialog()));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.BOOST, "弱网低延迟保护", swP2pSmart, () -> {
+            p2pSmartOpt = !p2pSmartOpt;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("p2p_smart_opt", p2pSmartOpt).apply();
+            refreshSettingsWidgets();
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.DISPLAY, "HEVC 硬解优先", swHevc, () -> {
             preferHevc = !preferHevc;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("prefer_hevc", preferHevc).apply();
             refreshSettingsWidgets();
-        }), topLp(10));
-        optCard.addView(makeToggleRow("虚拟按键震动反馈", "按压虚拟按键与摇杆时提供轻柔微震动", swHaptic, () -> {
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.SOUND_ON, "远程音频", swAudio, () -> {
+            audioEnabled = !audioEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("audio_enabled", audioEnabled).apply();
+            refreshSettingsWidgets();
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.NETWORK, "状态监控", swHud, () -> {
+            showHud = !showHud;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("show_hud", showHud).apply();
+            refreshSettingsWidgets();
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.GAMEPAD, "按键震动", swHaptic, () -> {
             boolean next = !DisplayScaleHelper.isHapticEnabled(this);
             DisplayScaleHelper.setHapticEnabled(this, next);
             if (next) DisplayScaleHelper.vibrateTick(swHaptic, this, true);
             refreshSettingsWidgets();
-        }), topLp(8));
-        optCard.addView(makeToggleRow("远程音频同步输出", "将电脑游戏与系统声音低延迟传至手机", swAudio, () -> {
-            audioEnabled = !audioEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("audio_enabled", audioEnabled).apply();
-            refreshSettingsWidgets();
-        }), topLp(8));
-        optCard.addView(makeToggleRow("左上角网络与帧率监控", "简洁显示连接耗时、帧率、码率与网络延迟", swHud, () -> {
-            showHud = !showHud;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("show_hud", showHud).apply();
-            refreshSettingsWidgets();
-        }), topLp(8));
-        optCard.addView(makeToggleRow("网络波动自动重连", "切网或信号波动时自动尝试无缝恢复连接", swReconnect, () -> {
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.SHIELD, "断线自动重连", swReconnect, () -> {
             autoReconnect = !autoReconnect;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("auto_reconnect", autoReconnect).apply();
             refreshSettingsWidgets();
-        }), topLp(8));
-        optCard.addView(makeToggleRow("深色外观模式", "切换极简清透浅色 / 深邃暗夜界面主题", swDark, this::toggleTheme), topLp(8));
+        }));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanNavListRow(StreamIcons.RULER, "界面缩放", lblRowScaleVal, v -> showUiScalePickerDialog()));
+        listCard.addView(makeListDivider());
+        listCard.addView(makeCleanSwitchListRow(StreamIcons.MOON, "深色外观", swDark, this::toggleTheme));
 
+        root.addView(listCard, cardLp());
         refreshSettingsWidgets();
-        root.addView(optCard, cardLp());
-
-        // Card 4: DPI Protection & Manual UI Scale
-        LinearLayout dpiCard = makeCard();
-        dpiCard.addView(makeSectionTitle("📐 显示 DPI 保护与界面缩放"));
-        dpiCard.addView(makeHint("当前屏幕参数：" + DisplayScaleHelper.describeDisplayMetrics(this)));
-
-        LinearLayout scaleRow = new LinearLayout(this);
-        scaleRow.setOrientation(LinearLayout.HORIZONTAL);
-        final float[] factors = {0.90f, 1.00f, 1.10f, 1.20f};
-        String[] sNames = {"紧凑 90%", "标准 100%", "舒适 110%", "大字 120%"};
-        float curScale = DisplayScaleHelper.loadUserUiScale(this);
-        for (int i = 0; i < 4; i++) {
-            final float f = factors[i];
-            Button sb = new Button(this);
-            sb.setText(sNames[i]);
-            sb.setAllCaps(false);
-            sb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-            boolean active = Math.abs(curScale - f) < 0.04f;
-            sb.setBackground(active ? makePrimaryGradient(10) : roundedBg(cSubCard, 10));
-            sb.setTextColor(active ? Color.WHITE : cSubText);
-            sb.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-            sb.setPadding(dp(4), dp(9), dp(4), dp(9));
-            sb.setMinWidth(0); sb.setMinimumWidth(0);
-            sb.setOnClickListener(v -> {
-                DisplayScaleHelper.saveUserUiScale(this, f);
-                Toast.makeText(this, "界面缩放已设为 " + Math.round(f * 100) + "%", Toast.LENGTH_SHORT).show();
-                recreate();
-            });
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) slp.leftMargin = dp(6);
-            uiScaleButtons[i] = sb;
-            scaleRow.addView(sb, slp);
-        }
-        dpiCard.addView(scaleRow, topLp(8));
-        root.addView(dpiCard, cardLp());
 
         scroll.addView(root);
         return scroll;
     }
 
-    private TextView makeSubHeader(String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(cSubText);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        tv.setTypeface(null, Typeface.BOLD);
-        tv.setPadding(0, dp(10), 0, dp(2));
-        return tv;
-    }
+    private LinearLayout makeQuickValueTile(int iconKind, int badgeColor, String label, TextView valTv, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = roundedBg(cCard, 16);
+        bg.setStroke(dp(0.8f), cBorder);
+        tile.setBackground(bg);
+        tile.setElevation(darkTheme ? dp(2) : dp(3));
+        tile.setPadding(dp(14), dp(13), dp(14), dp(12));
 
-    private Button makeSegmentBtn(String text, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        b.setPadding(dp(4), dp(9), dp(4), dp(9));
-        b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setMinHeight(0); b.setMinimumHeight(0);
-        b.setOnClickListener(v -> {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout iconCircle = new FrameLayout(this);
+        iconCircle.setBackground(roundedBg(badgeColor, 13));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, Color.WHITE, dp(15)));
+        iconCircle.addView(iv, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+        head.addView(iconCircle, new LinearLayout.LayoutParams(dp(26), dp(26)));
+
+        valTv.setTextColor(cText);
+        valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        valTv.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vLp.leftMargin = dp(9);
+        head.addView(valTv, vLp);
+        tile.addView(head);
+
+        TextView sub = new TextView(this);
+        sub.setText(label + " · 点击切换 >");
+        sub.setTextColor(cSubText);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        sub.setPadding(0, dp(7), 0, 0);
+        tile.addView(sub);
+
+        tile.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
-            l.onClick(v);
+            click.onClick(v);
         });
-        return b;
+        return tile;
     }
 
-    private LinearLayout makeToggleRow(String title, String desc, TogglePillView sw, Runnable onToggle) {
+    private LinearLayout makeCleanNavListRow(int iconKind, String title, TextView rightValTv, View.OnClickListener click) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable bg = roundedBg(cSubCard, 13);
-        bg.setStroke(dp(1), cBorder);
-        row.setBackground(bg);
-        row.setPadding(dp(13), dp(11), dp(12), dp(11));
+        row.setPadding(0, dp(15), 0, dp(15));
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, cText, dp(20)));
+        row.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextColor(cText);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        t.setTypeface(null, Typeface.BOLD);
-        TextView d = new TextView(this);
-        d.setText(desc);
-        d.setTextColor(cSubText);
-        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        d.setPadding(0, dp(2), 0, 0);
-        col.addView(t);
-        col.addView(d);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.leftMargin = dp(13);
+        row.addView(t, tLp);
 
-        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swLp.leftMargin = dp(10);
-        row.addView(sw, swLp);
+        if (rightValTv != null) {
+            rightValTv.setTextColor(cSubText);
+            rightValTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vLp.rightMargin = dp(4);
+            row.addView(rightValTv, vLp);
+        }
 
+        ImageView chev = new ImageView(this);
+        chev.setImageDrawable(StreamIcons.create(StreamIcons.CHEVRON, cSubText, dp(15)));
+        row.addView(chev, new LinearLayout.LayoutParams(dp(15), dp(15)));
+
+        row.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            click.onClick(v);
+        });
+        return row;
+    }
+
+    private LinearLayout makeCleanSwitchListRow(int iconKind, String title, TogglePillView sw, Runnable onToggle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, cText, dp(20)));
+        row.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(cText);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.leftMargin = dp(13);
+        row.addView(t, tLp);
+
+        row.addView(sw);
         View.OnClickListener click = v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             onToggle.run();
@@ -1469,21 +1368,77 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    private View makeListDivider() {
+        View d = new View(this);
+        d.setBackgroundColor(cBorder);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(0.65f));
+        lp.leftMargin = dp(33);
+        d.setLayoutParams(lp);
+        return d;
+    }
+
+    private void showQualityPickerDialog() {
+        String[] items = {
+                "原画（满屏原生高刷，局域网推荐）",
+                "高清（满屏 1080P 清晰流畅）",
+                "清晰（满屏均衡省流）",
+                "流畅（弱网极速低延迟）"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("选择默认画质（均保持全屏显示）")
+                .setSingleChoiceItems(items, qualityLevel, (d, which) -> {
+                    qualityLevel = which;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("quality_level", which).apply();
+                    refreshSettingsWidgets();
+                    d.dismiss();
+                })
+                .show();
+    }
+
+    private void showTouchModePickerDialog() {
+        String[] items = {
+                "屏幕触控（指哪点哪）",
+                "鼠标指针（滑动移指针 / 3D 视角）",
+                "原生多点（Windows 触屏手势）"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("选择默认触控方式")
+                .setSingleChoiceItems(items, inputMode, (d, which) -> {
+                    inputMode = which;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", which).apply();
+                    refreshSettingsWidgets();
+                    d.dismiss();
+                })
+                .show();
+    }
+
+    private void showUiScalePickerDialog() {
+        final float[] factors = {0.90f, 1.00f, 1.10f, 1.20f};
+        String[] items = {"紧凑 90%", "标准 100%", "舒适 110%", "大字 120%"};
+        float cur = DisplayScaleHelper.loadUserUiScale(this);
+        int checked = 1;
+        for (int i = 0; i < factors.length; i++) {
+            if (Math.abs(cur - factors[i]) < 0.04f) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("界面缩放比例")
+                .setSingleChoiceItems(items, checked, (d, which) -> {
+                    DisplayScaleHelper.saveUserUiScale(this, factors[which]);
+                    d.dismiss();
+                    recreate();
+                })
+                .show();
+    }
+
     private void refreshSettingsWidgets() {
-        if (heroTouchBadge != null) heroTouchBadge.setText(getInputModeShortName(inputMode));
-        for (int i = 0; i < 3; i++) {
-            if (inputSegBtns[i] != null) {
-                boolean on = (i == inputMode);
-                inputSegBtns[i].setBackground(on ? makePrimaryGradient(10) : roundedBg(cSubCard, 10));
-                inputSegBtns[i].setTextColor(on ? Color.WHITE : cSubText);
-                inputSegBtns[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-            }
-            if (scaleSegBtns[i] != null) {
-                boolean on = (i == scaleMode);
-                scaleSegBtns[i].setBackground(on ? makePrimaryGradient(10) : roundedBg(cSubCard, 10));
-                scaleSegBtns[i].setTextColor(on ? Color.WHITE : cSubText);
-                scaleSegBtns[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-            }
+        String qName = qualityLevelName(qualityLevel);
+        String tName = getInputModeShortName(inputMode);
+        if (lblQuickQualityTile != null) lblQuickQualityTile.setText(qName);
+        if (lblQuickTouchTile != null) lblQuickTouchTile.setText(tName);
+        if (lblRowQualityVal != null) lblRowQualityVal.setText(qName);
+        if (lblRowTouchVal != null) lblRowTouchVal.setText(tName);
+        if (lblRowScaleVal != null) {
+            lblRowScaleVal.setText(Math.round(DisplayScaleHelper.loadUserUiScale(this) * 100) + "%");
         }
         if (swP2pSmart != null) { swP2pSmart.setDarkMode(darkTheme); swP2pSmart.setChecked(p2pSmartOpt); }
         if (swHevc != null) { swHevc.setDarkMode(darkTheme); swHevc.setChecked(preferHevc); }
@@ -1492,40 +1447,6 @@ public class MainActivity extends Activity {
         if (swHud != null) { swHud.setDarkMode(darkTheme); swHud.setChecked(showHud); }
         if (swReconnect != null) { swReconnect.setDarkMode(darkTheme); swReconnect.setChecked(autoReconnect); }
         if (swDark != null) { swDark.setDarkMode(darkTheme); swDark.setChecked(darkTheme); }
-    }
-
-    private void updateBitrateLabel() {
-        if (lblBitrateValue == null) return;
-        String desc = customBitrateMbps >= 60 ? "超清高刷 (局域网推荐)"
-                : customBitrateMbps >= 25 ? "高清流畅 (Wi-Fi)"
-                : "轻快省流";
-        lblBitrateValue.setText("⚡ 局域网串流码率：" + customBitrateMbps + " Mbps · " + desc);
-    }
-
-    private void updateP2pBitrateLabel() {
-        if (lblP2pBitrateValue == null) return;
-        String desc = p2pBitrateMbps <= 10 ? "极速省流 (弱网/小水管最稳)"
-                : p2pBitrateMbps <= 22 ? "高清流畅 (1080P 60Hz 推荐)"
-                : "超清直连 (IPv6 / 独享宽带)";
-        lblP2pBitrateValue.setText("🚇 外网穿透码率上限：" + p2pBitrateMbps + " Mbps · " + desc);
-    }
-
-    private void selectPreset(int idx, boolean updateSuggestedBitrate) {
-        selectedPreset = idx;
-        SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("quality_preset", idx);
-        if (updateSuggestedBitrate) {
-            customBitrateMbps = defaultBitrateForPreset(idx);
-            ed.putInt("bitrate_mbps", customBitrateMbps);
-            if (sbBitrate != null) sbBitrate.setProgress(Math.max(0, Math.min(145, customBitrateMbps - 5)));
-            updateBitrateLabel();
-        }
-        ed.apply();
-        for (int i = 0; i < 6; i++) {
-            boolean active = (i == idx);
-            presetButtons[i].setBackground(active ? makePrimaryGradient(11) : roundedBg(cSubCard, 11));
-            presetButtons[i].setTextColor(active ? Color.WHITE : cSubText);
-            presetButtons[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-        }
     }
 
     // ==================== LAN SCAN & STREAM LAUNCH ====================
@@ -1722,25 +1643,13 @@ public class MainActivity extends Activity {
         SavedHostsStore.saveOrUpdate(this, ep);
         renderSavedHosts();
 
-        int w = 2560, h = 1440, fps = 120;
-        switch (selectedPreset) {
-            case 0: w = phoneNativeW; h = phoneNativeH; fps = 120; break;
-            case 1: w = 2560; h = 1440; fps = 120; break;
-            case 2: w = 2560; h = 1440; fps = 60; break;
-            case 3: w = 1920; h = 1080; fps = 120; break;
-            case 4: w = 1920; h = 1080; fps = 60; break;
-            case 5: w = 1280; h = 720; fps = 60; break;
-        }
-        int bitrateKbps = Math.max(5000, Math.min(150000, customBitrateMbps * 1000));
-
         Intent intent = new Intent(this, StreamActivity.class);
         intent.putExtra(StreamActivity.EXTRA_ENDPOINT, ep);
-        intent.putExtra(StreamActivity.EXTRA_WIDTH, w);
-        intent.putExtra(StreamActivity.EXTRA_HEIGHT, h);
-        intent.putExtra(StreamActivity.EXTRA_FPS, fps);
-        intent.putExtra(StreamActivity.EXTRA_BITRATE, bitrateKbps);
+        intent.putExtra(StreamActivity.EXTRA_QUALITY_LEVEL, qualityLevel);
+        intent.putExtra(StreamActivity.EXTRA_WIDTH, phoneNativeW);
+        intent.putExtra(StreamActivity.EXTRA_HEIGHT, phoneNativeH);
         intent.putExtra(StreamActivity.EXTRA_HEVC, preferHevc);
-        intent.putExtra(StreamActivity.EXTRA_SCALE_MODE, scaleMode);
+        intent.putExtra(StreamActivity.EXTRA_SCALE_MODE, StreamActivity.SCALE_STRETCH_FILL);
         intent.putExtra(StreamActivity.EXTRA_INPUT_MODE, inputMode);
         intent.putExtra(StreamActivity.EXTRA_SHOW_HUD, showHud);
         intent.putExtra(StreamActivity.EXTRA_AUDIO_ENABLED, audioEnabled);

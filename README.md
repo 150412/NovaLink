@@ -1,4 +1,4 @@
-# 月光闪连 MoonShineLink v3.1.0
+# 月光闪连 MoonShineLink v3.2.0
 
 将 **Sunshine（被控端串流核心）**、**Moonlight（主控端硬解核心）**、**多模式内网穿透引擎（内置官方 FRP v0.72.0 / 原生公网 IPv6 直连 / 路由器 UPnP IGD / 自定义 DDNS）** 与 **Virtual Display Driver（2K 120Hz 虚拟显示器）** 深度融合的一体化远程控制软件，提供单文件 Windows 端与轻量化 Android 端。
 

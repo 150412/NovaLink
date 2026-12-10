@@ -280,6 +280,56 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.Json(new { ok = true, message = msg });
         });
 
+        // === Auto-Create Virtual Display & Match Connected Phone Resolution (Fullscreen) ===
+        _app.MapPost("/api/v1/prepare-display", async (HttpContext ctx) =>
+        {
+            var req = await JsonSerializer.DeserializeAsync<PrepareDisplayRequest>(ctx.Request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+            if (req == null)
+            {
+                return Results.Json(new { ok = false, error = "参数无效" }, statusCode: 400);
+            }
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
+            }
+
+            int w = req.Width >= 640 ? req.Width : 2400;
+            int h = req.Height >= 480 ? req.Height : 1088;
+            int hz = req.Fps >= 30 ? req.Fps : 60;
+            int pw = req.PhoneW >= 640 ? req.PhoneW : w;
+            int ph = req.PhoneH >= 480 ? req.PhoneH : h;
+
+            var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
+                _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted);
+
+            bool reloadedSunshine = false;
+            if (active && (freshlyActivated || !_settings.Current.UseVirtualDisplay || string.IsNullOrWhiteSpace(_settings.Current.VirtualDisplayOutputName)))
+            {
+                _settings.Current.UseVirtualDisplay = true;
+                _settings.Current.AutoMatchClientResolution = true;
+                if (string.Equals(_settings.Current.DisplayMode, "physical", StringComparison.OrdinalIgnoreCase))
+                {
+                    _settings.Current.DisplayMode = "virtual_primary";
+                }
+                _settings.Save();
+                await _sunshine.RestartAsync(ctx.RequestAborted);
+                reloadedSunshine = true;
+            }
+
+            return Results.Json(new
+            {
+                ok = true,
+                virtualDisplayActive = active,
+                freshlyActivated,
+                reloadedSunshine,
+                deviceName = devName,
+                width = w,
+                height = h,
+                fps = hz
+            });
+        });
+
         // === Remote Control Quick Actions (Lock / Host Mute / Privacy Black Screen / Displays) ===
         _app.MapGet("/api/v1/displays", (HttpContext ctx) =>
         {
@@ -560,6 +610,7 @@ async function submitPin() {
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
+    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth);
 
     public void Dispose()
     {

@@ -32,7 +32,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
 
 public class GameStreamAutoPairer {
-    private static final String APP_VERSION = "3.1.0";
+    private static final String APP_VERSION = "3.2.0";
     private final Context context;
     private final CertKeyStore keyStore;
 

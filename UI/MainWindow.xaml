@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="月光闪连 MoonShineLink v3.1"
+        Title="月光闪连 MoonShineLink v3.2"
         Icon="pack://application:,,,/Assets/app_logo.png"
         Width="1120" Height="730"
         MinWidth="980" MinHeight="640"
@@ -352,7 +352,7 @@
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center" Margin="10,0,7,0"/>
                     <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="7,2.5" VerticalAlignment="Center">
-                        <TextBlock Text="v3.1" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                        <TextBlock Text="v3.2" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                     </Border>
                 </StackPanel>
 
@@ -1565,7 +1565,7 @@
                                             <Image Source="pack://application:,,,/Assets/app_logo.png" Width="48" Height="48"
                                                    RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="月光闪连 MoonShineLink v3.1.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="月光闪连 MoonShineLink v3.2.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                 <TextBlock Text="超低延迟硬件编码双栈引擎 · 支持原生公网 IPv6、内置 FRP 穿透、2K 120Hz 虚拟屏与移动端全功能远控"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
