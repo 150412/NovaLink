@@ -280,6 +280,77 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.Json(new { ok = true, message = msg });
         });
 
+        // === Remote Control Quick Actions (Lock / Host Mute / Privacy Black Screen / Displays) ===
+        _app.MapGet("/api/v1/displays", (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权访问显示器列表" }, statusCode: 401);
+            }
+            var vdd = VirtualDisplayManager.InspectStatus();
+            var list = vdd.AllOutputs.Where(d => d.IsAttached).Select(d => new
+            {
+                name = d.DeviceName,
+                friendly = string.IsNullOrWhiteSpace(d.MonitorName) ? d.AdapterName : d.MonitorName,
+                isVirtual = d.IsVirtual,
+                isPrimary = d.IsPrimary,
+                width = d.Width,
+                height = d.Height,
+                hz = d.RefreshRate
+            });
+            return Results.Json(new
+            {
+                ok = true,
+                hasVirtual = vdd.HasActiveVirtualDisplay,
+                privacyMode = _settings.Current.PrivacyBlackScreen,
+                displayMode = _settings.Current.DisplayMode,
+                displays = list
+            });
+        });
+
+        _app.MapPost("/api/v1/remote-action", async (HttpContext ctx) =>
+        {
+            var req = await JsonSerializer.DeserializeAsync<RemoteActionRequest>(ctx.Request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+            if (req == null || string.IsNullOrWhiteSpace(req.Action))
+            {
+                return Results.Json(new { ok = false, error = "缺少操作指令" }, statusCode: 400);
+            }
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
+            }
+
+            string act = req.Action.Trim().ToLowerInvariant();
+            switch (act)
+            {
+                case "lock":
+                    _log("[远程安全] 应客户端请求，立即锁定本机 Windows 屏幕");
+                    SystemIntegrationService.LockLocalWorkstation();
+                    return Results.Json(new { ok = true, message = "已锁定被控端屏幕" });
+                case "mute":
+                    bool muted = SystemIntegrationService.SetHostSpeakerMute(true);
+                    _log($"[远程安全] 被控端扬声器静音: {(muted ? "已静音" : "尝试失败")}");
+                    return Results.Json(new { ok = muted, message = muted ? "被控端已静音" : "无法控制本机音量" });
+                case "unmute":
+                    bool unmuted = SystemIntegrationService.SetHostSpeakerMute(false);
+                    _log($"[远程安全] 被控端扬声器声音恢复: {(unmuted ? "已恢复" : "尝试失败")}");
+                    return Results.Json(new { ok = unmuted, message = unmuted ? "被控端声音已恢复" : "无法控制本机音量" });
+                case "privacy_on":
+                case "privacy_off":
+                    bool enablePriv = act == "privacy_on";
+                    _settings.Current.PrivacyBlackScreen = enablePriv;
+                    _settings.Current.DisplayMode = enablePriv ? "virtual_only" : "virtual_primary";
+                    _settings.Save();
+                    _ = Task.Run(() => _sunshine.RestartAsync());
+                    _log($"[远程安全] 隐私防窥模式切换: {(enablePriv ? "开启关闭物理屏" : "恢复物理屏显示")}");
+                    return Results.Json(new { ok = true, message = enablePriv ? "已切换防窥黑屏模式" : "已恢复物理屏显示" });
+                default:
+                    return Results.Json(new { ok = false, error = $"不支持的操作: {act}" }, statusCode: 400);
+            }
+        });
+
         // === Bidirectional File Transfer API ===
         _app.MapGet("/api/v1/files/list", (HttpContext ctx) =>
         {
@@ -488,6 +559,7 @@ async function submitPin() {
 
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
+    private sealed record RemoteActionRequest(string? Action, string? Auth);
 
     public void Dispose()
     {

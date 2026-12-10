@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.moonshinelink.app"
-    android:versionCode="7"
-    android:versionName="3.0.0">
+    android:versionCode="8"
+    android:versionName="3.1.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -60,6 +60,8 @@
         <activity
             android:name=".StreamActivity"
             android:exported="false"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|fontScale|layoutDirection"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/StreamTheme" />

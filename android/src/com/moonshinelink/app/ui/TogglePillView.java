@@ -57,10 +57,10 @@ public class TogglePillView extends View {
         trackRect.set(0, 0, w, h);
 
         if (checked) {
-            trackPaint.setShader(new LinearGradient(0, 0, w, h, 0xFF14B8A6, 0xFF0D9488, Shader.TileMode.CLAMP));
+            trackPaint.setShader(new LinearGradient(0, 0, w, h, 0xFF0EA5E9, 0xFF10B981, Shader.TileMode.CLAMP));
         } else {
             trackPaint.setShader(null);
-            trackPaint.setColor(darkMode ? 0xFF243B4A : 0xFFCBD5E1);
+            trackPaint.setColor(darkMode ? 0xFF475569 : 0xFFCBD5E1);
         }
         canvas.drawRoundRect(trackRect, r, r, trackPaint);
 

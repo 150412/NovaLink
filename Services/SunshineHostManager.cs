@@ -300,11 +300,22 @@ public sealed class SunshineHostManager : IDisposable
         confSb.AppendLine("native_pen_touch = enabled");
         confSb.AppendLine("high_resolution_scrolling = enabled");
 
+        // Ultra-low latency encoder & capture tuning (DDX + Intel QSV CAVLC + NVENC P1 + AMD Speed + LAN zero-overhead)
+        confSb.AppendLine("capture = ddx");
         confSb.AppendLine(_settings.Current.PreferHevc ? "hevc_mode = 2" : "hevc_mode = 0");
         confSb.AppendLine("min_threads = 2");
-        confSb.AppendLine("fec_percentage = 12");
-        confSb.AppendLine("qp = 28");
+        confSb.AppendLine("fec_percentage = 10");
+        confSb.AppendLine("qp = 24");
+        confSb.AppendLine("lan_encryption_mode = 0");
+        confSb.AppendLine("wan_encryption_mode = 1");
         confSb.AppendLine("nvenc_preset = 1");
+        confSb.AppendLine("nvenc_twopass = quarter_res");
+        confSb.AppendLine("nvenc_spatial_aq = disabled");
+        confSb.AppendLine("nvenc_latency_over_power = enabled");
+        confSb.AppendLine("qsv_preset = veryfast");
+        confSb.AppendLine("qsv_coder = cavlc");
+        confSb.AppendLine("amd_quality = speed");
+        confSb.AppendLine("amd_rc = cbr");
         await File.WriteAllTextAsync(confPath, confSb.ToString(), new UTF8Encoding(false), ct);
 
         if (!File.Exists(credsPath))

@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="月光闪连 MoonShineLink PRO v3.0"
+        Title="月光闪连 MoonShineLink v3.1"
         Icon="pack://application:,,,/Assets/app_logo.png"
         Width="1120" Height="730"
         MinWidth="980" MinHeight="640"
@@ -352,7 +352,7 @@
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center" Margin="10,0,7,0"/>
                     <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="7,2.5" VerticalAlignment="Center">
-                        <TextBlock Text="PRO v3.0" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                        <TextBlock Text="v3.1" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                     </Border>
                 </StackPanel>
 
@@ -961,8 +961,8 @@
                         <StackPanel>
                             <Grid Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="虚拟显示器与 2K 120Hz 高刷中心" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock Text="彻底修复开启虚拟屏后手机无法远控的问题 · 升级 Sunshine 防重复证书内核 · 默认保亮物理屏（隐私黑屏可单独开启）"
+                                    <TextBlock Text="虚拟显示器与高刷显示" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="一键创建 2K 120Hz 与手机原生比例虚拟屏，支持隐私防窥黑屏与自动还原实体屏"
                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
                                 <Button Content="↻ 刷新检测" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -1073,7 +1073,7 @@
                                     <Grid Height="56">
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="关闭窗口时最小化到系统托盘" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="点右上角关闭按钮后保持 Sunshine 与 P2P 后台在线" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="点右上角关闭按钮后保持远控与内网穿透后台在线" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwMinimizeToTray" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SettingSwitch_Click"/>
                                     </Grid>
@@ -1142,8 +1142,8 @@
                                 <StackPanel>
                                     <Grid Height="60">
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="高权限游戏输入穿透（解决全屏游戏触控/键鼠失效）" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="以管理员高权限运行 Sunshine 内核并开启 Scancode + 原生触控，防止 Windows UIPI 屏蔽全屏游戏输入" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="全屏游戏高权限输入支持" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="以管理员权限运行串流内核并启用底层扫描码，确保全屏游戏内触控与键鼠稳定响应" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Border x:Name="BadgeAdminInput" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="10,4" Margin="0,0,8,0">
@@ -1565,8 +1565,8 @@
                                             <Image Source="pack://application:,,,/Assets/app_logo.png" Width="48" Height="48"
                                                    RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="月光闪连 MoonShineLink PRO v3.0.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="内置核心：Sunshine v2026.1209 (IPv4+IPv6双栈) · FRP v0.72.0 · Moonlight v6.2.0 · MttVDD 26.12.3"
+                                                <TextBlock Text="月光闪连 MoonShineLink v3.1.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="超低延迟硬件编码双栈引擎 · 支持原生公网 IPv6、内置 FRP 穿透、2K 120Hz 虚拟屏与移动端全功能远控"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </StackPanel>

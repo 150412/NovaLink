@@ -35,7 +35,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "3.0.0";
+    public const string AppVersionString = "3.1.0";
     public const string DefaultP2pRelays = "tcp://easytier.weiai.org.cn:11010,tcp://225284.xyz:11010";
 
     // Core identity & ports

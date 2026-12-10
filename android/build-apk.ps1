@@ -67,8 +67,12 @@ $QuotedSources = $JavaFiles | ForEach-Object { '"' + ($_ -replace '\\', '/') + '
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Output '[4/6] Translating classes + ZXing into DEX with d8...'
-$ClassFiles = Get-ChildItem $ClassesDir -Filter '*.class' -Recurse | Select-Object -ExpandProperty FullName
-& $D8 --min-api 26 --lib $AndroidJar --output $DexDir $ClassFiles $ZxingJar
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$ClassesJar = Join-Path $BuildDir 'app-classes.jar'
+if (Test-Path $ClassesJar) { Remove-Item $ClassesJar -Force }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($ClassesDir, $ClassesJar, [System.IO.Compression.CompressionLevel]::Fastest, $false)
+& $D8 --min-api 26 --lib $AndroidJar --output $DexDir $ClassesJar $ZxingJar
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Output '[5/6] Packaging DEX files & native .so libraries, then zipalign...'

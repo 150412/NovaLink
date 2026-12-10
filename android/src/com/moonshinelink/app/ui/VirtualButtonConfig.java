@@ -29,6 +29,17 @@ public class VirtualButtonConfig {
     // Legacy alias kept for source clarity
     public static final int PROFILE_GAMING = PROFILE_FPS;
 
+    public static String profileShortName(int profile) {
+        switch (profile) {
+            case PROFILE_DESKTOP: return "办公快捷";
+            case PROFILE_FPS: return "FPS 射击";
+            case PROFILE_RPG: return "RPG 动作";
+            case PROFILE_GAMEPAD: return "Xbox 手柄";
+            case PROFILE_CUSTOM: return "自定义";
+            default: return "已关闭";
+        }
+    }
+
     public static final String TYPE_KEY = "KEY";
     public static final String TYPE_MOUSE = "MOUSE";
     public static final String TYPE_MACRO = "MACRO";

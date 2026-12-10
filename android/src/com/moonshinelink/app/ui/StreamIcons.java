@@ -1,0 +1,360 @@
+package com.moonshinelink.app.ui;
+
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+
+/**
+ * Crisp minimalist geometric vector icon drawables for MoonShineLink v3.1 remote control UI.
+ * Uniform rounded strokes, razor-sharp at any display density, zero emoji inconsistency.
+ */
+public final class StreamIcons {
+    public static final int SLIDERS    = 1;  // 操作 (control center)
+    public static final int KEYBOARD   = 2;  // 键盘
+    public static final int DESKTOP    = 3;  // 显示桌面
+    public static final int WINDOWS    = 4;  // 展示所有窗口
+    public static final int EXIT       = 5;  // 退出远控
+    public static final int ROTATE     = 6;  // 旋转屏幕
+    public static final int SOUND_ON   = 7;  // 声音开
+    public static final int SOUND_OFF  = 8;  // 声音关
+    public static final int KEYMAP     = 9;  // 启用按键映射
+    public static final int DISPLAY    = 10; // 显示
+    public static final int SHIELD     = 11; // 安全
+    public static final int GAMEPAD    = 12; // 外设与按键
+    public static final int MORE       = 13; // 更多
+    public static final int SYSTEM     = 14; // 系统快捷操作
+    public static final int BACK       = 15; // 返回 <
+    public static final int CHEVRON    = 16; // 箭头 >
+    public static final int LOCK       = 17; // 锁屏
+    public static final int MUTE_HOST  = 18; // 被控端静音
+    public static final int PRIVACY    = 19; // 防窥黑屏
+    public static final int FILE_XFER  = 20; // 文件传输
+    public static final int NETWORK    = 21; // 网络状态
+    public static final int BOOST      = 22; // 智能加速
+    public static final int PIP        = 23; // 小窗模式
+    public static final int AUTOHIDE   = 24; // 自动隐藏工具栏
+    public static final int CUTOUT     = 25; // 自适应防遮挡
+    public static final int EDIT_KEYS  = 26; // 按键编辑
+
+    private StreamIcons() {}
+
+    public static Drawable create(int kind, int color, int sizePx) {
+        return new VectorDrawable(kind, color, sizePx);
+    }
+
+    private static final class VectorDrawable extends Drawable {
+        private final int kind;
+        private final int sizePx;
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+        private final Path path = new Path();
+
+        VectorDrawable(int kind, int color, int sizePx) {
+            this.kind = kind;
+            this.sizePx = sizePx;
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setColor(color);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(color);
+        }
+
+        @Override public int getIntrinsicWidth() { return sizePx; }
+        @Override public int getIntrinsicHeight() { return sizePx; }
+        @Override public void setAlpha(int alpha) { stroke.setAlpha(alpha); fill.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { stroke.setColorFilter(cf); fill.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+        @Override
+        public void draw(Canvas c) {
+            Rect b = getBounds();
+            float s = Math.min(b.width(), b.height());
+            if (s <= 0f) s = sizePx;
+            float ox = b.left + (b.width() - s) * 0.5f;
+            float oy = b.top + (b.height() - s) * 0.5f;
+            float u = s / 24f;
+            stroke.setStrokeWidth(Math.max(1.6f, 1.85f * u));
+
+            c.save();
+            c.translate(ox, oy);
+            switch (kind) {
+                case SLIDERS: {
+                    // Two rounded pill sliders (matches "操作" dock icon)
+                    rf.set(3 * u, 5 * u, 21 * u, 10.5f * u);
+                    c.drawRoundRect(rf, 2.8f * u, 2.8f * u, stroke);
+                    c.drawCircle(15.8f * u, 7.75f * u, 1.55f * u, fill);
+                    rf.set(3 * u, 13.5f * u, 21 * u, 19 * u);
+                    c.drawRoundRect(rf, 2.8f * u, 2.8f * u, stroke);
+                    c.drawCircle(8.2f * u, 16.25f * u, 1.55f * u, fill);
+                    break;
+                }
+                case KEYBOARD: {
+                    rf.set(2.5f * u, 5.5f * u, 21.5f * u, 18.5f * u);
+                    c.drawRoundRect(rf, 2.6f * u, 2.6f * u, stroke);
+                    for (int i = 0; i < 4; i++) {
+                        c.drawCircle((6.2f + i * 3.85f) * u, 9.6f * u, 0.95f * u, fill);
+                        c.drawCircle((6.2f + i * 3.85f) * u, 12.6f * u, 0.95f * u, fill);
+                    }
+                    c.drawLine(7.5f * u, 15.6f * u, 16.5f * u, 15.6f * u, stroke);
+                    break;
+                }
+                case DESKTOP: {
+                    rf.set(3 * u, 4 * u, 21 * u, 16.2f * u);
+                    c.drawRoundRect(rf, 2.4f * u, 2.4f * u, stroke);
+                    c.drawLine(8 * u, 20 * u, 16 * u, 20 * u, stroke);
+                    c.drawLine(12 * u, 16.2f * u, 12 * u, 20 * u, stroke);
+                    c.drawLine(6.2f * u, 13.2f * u, 17.8f * u, 13.2f * u, stroke);
+                    break;
+                }
+                case WINDOWS: {
+                    rf.set(3 * u, 4 * u, 10.6f * u, 11.2f * u);
+                    c.drawRoundRect(rf, 1.8f * u, 1.8f * u, stroke);
+                    rf.set(13.4f * u, 4 * u, 21 * u, 11.2f * u);
+                    c.drawRoundRect(rf, 1.8f * u, 1.8f * u, stroke);
+                    rf.set(3 * u, 13.4f * u, 10.6f * u, 20 * u);
+                    c.drawRoundRect(rf, 1.8f * u, 1.8f * u, stroke);
+                    rf.set(13.4f * u, 13.4f * u, 21 * u, 20 * u);
+                    c.drawRoundRect(rf, 1.8f * u, 1.8f * u, stroke);
+                    break;
+                }
+                case EXIT: {
+                    path.reset();
+                    path.moveTo(13 * u, 4.5f * u);
+                    path.lineTo(6 * u, 4.5f * u);
+                    path.lineTo(6 * u, 19.5f * u);
+                    path.lineTo(13 * u, 19.5f * u);
+                    c.drawPath(path, stroke);
+                    c.drawLine(10.5f * u, 12 * u, 19.5f * u, 12 * u, stroke);
+                    path.reset();
+                    path.moveTo(16.2f * u, 8.6f * u);
+                    path.lineTo(19.6f * u, 12 * u);
+                    path.lineTo(16.2f * u, 15.4f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case ROTATE: {
+                    rf.set(4 * u, 5 * u, 12.2f * u, 19 * u);
+                    c.drawRoundRect(rf, 2 * u, 2 * u, stroke);
+                    rf.set(11.8f * u, 12.2f * u, 20.5f * u, 19 * u);
+                    c.drawRoundRect(rf, 1.8f * u, 1.8f * u, stroke);
+                    rf.set(13.2f * u, 4.5f * u, 20 * u, 11.3f * u);
+                    c.drawArc(rf, -80, 120, false, stroke);
+                    break;
+                }
+                case SOUND_ON: {
+                    path.reset();
+                    path.moveTo(4 * u, 9.2f * u);
+                    path.lineTo(8.2f * u, 9.2f * u);
+                    path.lineTo(13 * u, 5 * u);
+                    path.lineTo(13 * u, 19 * u);
+                    path.lineTo(8.2f * u, 14.8f * u);
+                    path.lineTo(4 * u, 14.8f * u);
+                    path.close();
+                    c.drawPath(path, fill);
+                    rf.set(13 * u, 8.2f * u, 18 * u, 15.8f * u);
+                    c.drawArc(rf, -52, 104, false, stroke);
+                    rf.set(13.5f * u, 5.2f * u, 21.2f * u, 18.8f * u);
+                    c.drawArc(rf, -52, 104, false, stroke);
+                    break;
+                }
+                case SOUND_OFF: {
+                    path.reset();
+                    path.moveTo(4 * u, 9.2f * u);
+                    path.lineTo(8.2f * u, 9.2f * u);
+                    path.lineTo(12.8f * u, 5.2f * u);
+                    path.lineTo(12.8f * u, 18.8f * u);
+                    path.lineTo(8.2f * u, 14.8f * u);
+                    path.lineTo(4 * u, 14.8f * u);
+                    path.close();
+                    c.drawPath(path, stroke);
+                    c.drawLine(16 * u, 9.2f * u, 20.6f * u, 14.8f * u, stroke);
+                    c.drawLine(20.6f * u, 9.2f * u, 16 * u, 14.8f * u, stroke);
+                    break;
+                }
+                case KEYMAP: {
+                    rf.set(3.5f * u, 3.5f * u, 20.5f * u, 20.5f * u);
+                    c.drawRoundRect(rf, 3.2f * u, 3.2f * u, stroke);
+                    path.reset();
+                    path.moveTo(8.6f * u, 16.5f * u);
+                    path.lineTo(12 * u, 7.5f * u);
+                    path.lineTo(15.4f * u, 16.5f * u);
+                    c.drawPath(path, stroke);
+                    c.drawLine(9.8f * u, 13.8f * u, 14.2f * u, 13.8f * u, stroke);
+                    break;
+                }
+                case DISPLAY: {
+                    rf.set(3 * u, 4.5f * u, 21 * u, 16.2f * u);
+                    c.drawRoundRect(rf, 2.4f * u, 2.4f * u, stroke);
+                    c.drawLine(8.5f * u, 19.8f * u, 15.5f * u, 19.8f * u, stroke);
+                    c.drawLine(12 * u, 16.2f * u, 12 * u, 19.8f * u, stroke);
+                    break;
+                }
+                case SHIELD: {
+                    path.reset();
+                    path.moveTo(12 * u, 3.2f * u);
+                    path.lineTo(19.5f * u, 6.2f * u);
+                    path.lineTo(19.5f * u, 12.2f * u);
+                    path.quadTo(19.5f * u, 18.2f * u, 12 * u, 21 * u);
+                    path.quadTo(4.5f * u, 18.2f * u, 4.5f * u, 12.2f * u);
+                    path.lineTo(4.5f * u, 6.2f * u);
+                    path.close();
+                    c.drawPath(path, stroke);
+                    path.reset();
+                    path.moveTo(9.2f * u, 12.2f * u);
+                    path.lineTo(11.2f * u, 14.4f * u);
+                    path.lineTo(15.2f * u, 9.8f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case GAMEPAD: {
+                    rf.set(2.8f * u, 6.5f * u, 21.2f * u, 17.8f * u);
+                    c.drawRoundRect(rf, 5.2f * u, 5.2f * u, stroke);
+                    c.drawLine(6.6f * u, 12.1f * u, 10.2f * u, 12.1f * u, stroke);
+                    c.drawLine(8.4f * u, 10.3f * u, 8.4f * u, 13.9f * u, stroke);
+                    c.drawCircle(15.5f * u, 10.8f * u, 1.05f * u, fill);
+                    c.drawCircle(17.7f * u, 13.2f * u, 1.05f * u, fill);
+                    break;
+                }
+                case MORE: {
+                    c.drawCircle(7.8f * u, 7.8f * u, 2.7f * u, stroke);
+                    c.drawCircle(16.2f * u, 7.8f * u, 2.7f * u, stroke);
+                    c.drawCircle(7.8f * u, 16.2f * u, 2.7f * u, stroke);
+                    c.drawCircle(16.2f * u, 16.2f * u, 2.7f * u, stroke);
+                    break;
+                }
+                case SYSTEM: {
+                    rf.set(3.5f * u, 3.5f * u, 10.8f * u, 10.8f * u);
+                    c.drawRoundRect(rf, 1.6f * u, 1.6f * u, fill);
+                    rf.set(13.2f * u, 3.5f * u, 20.5f * u, 10.8f * u);
+                    c.drawRoundRect(rf, 1.6f * u, 1.6f * u, fill);
+                    rf.set(3.5f * u, 13.2f * u, 10.8f * u, 20.5f * u);
+                    c.drawRoundRect(rf, 1.6f * u, 1.6f * u, fill);
+                    rf.set(13.2f * u, 13.2f * u, 20.5f * u, 20.5f * u);
+                    c.drawRoundRect(rf, 1.6f * u, 1.6f * u, fill);
+                    break;
+                }
+                case BACK: {
+                    path.reset();
+                    path.moveTo(15 * u, 5.2f * u);
+                    path.lineTo(8.5f * u, 12 * u);
+                    path.lineTo(15 * u, 18.8f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case CHEVRON: {
+                    path.reset();
+                    path.moveTo(9.2f * u, 6.2f * u);
+                    path.lineTo(15.2f * u, 12 * u);
+                    path.lineTo(9.2f * u, 17.8f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case LOCK: {
+                    rf.set(5 * u, 10.2f * u, 19 * u, 20.2f * u);
+                    c.drawRoundRect(rf, 2.5f * u, 2.5f * u, stroke);
+                    rf.set(8 * u, 4.2f * u, 16 * u, 13.2f * u);
+                    c.drawArc(rf, 180, 180, false, stroke);
+                    c.drawCircle(12 * u, 15.2f * u, 1.5f * u, fill);
+                    break;
+                }
+                case MUTE_HOST: {
+                    rf.set(3 * u, 5.2f * u, 21 * u, 18.8f * u);
+                    c.drawRoundRect(rf, 2.6f * u, 2.6f * u, stroke);
+                    path.reset();
+                    path.moveTo(6.2f * u, 10.2f * u);
+                    path.lineTo(8.8f * u, 10.2f * u);
+                    path.lineTo(11.6f * u, 7.8f * u);
+                    path.lineTo(11.6f * u, 16.2f * u);
+                    path.lineTo(8.8f * u, 13.8f * u);
+                    path.lineTo(6.2f * u, 13.8f * u);
+                    path.close();
+                    c.drawPath(path, fill);
+                    c.drawLine(14.5f * u, 9.8f * u, 18.4f * u, 14.2f * u, stroke);
+                    c.drawLine(18.4f * u, 9.8f * u, 14.5f * u, 14.2f * u, stroke);
+                    break;
+                }
+                case PRIVACY: {
+                    rf.set(3 * u, 5.2f * u, 21 * u, 18.8f * u);
+                    c.drawRoundRect(rf, 2.6f * u, 2.6f * u, stroke);
+                    rf.set(7 * u, 8.5f * u, 17 * u, 14.5f * u);
+                    c.drawArc(rf, 10, 160, false, stroke);
+                    c.drawLine(12 * u, 14.5f * u, 12 * u, 16.5f * u, stroke);
+                    c.drawLine(8.8f * u, 13.8f * u, 7.6f * u, 15.5f * u, stroke);
+                    c.drawLine(15.2f * u, 13.8f * u, 16.4f * u, 15.5f * u, stroke);
+                    break;
+                }
+                case FILE_XFER: {
+                    path.reset();
+                    path.moveTo(3.5f * u, 6 * u);
+                    path.lineTo(9.5f * u, 6 * u);
+                    path.lineTo(11.4f * u, 8.4f * u);
+                    path.lineTo(20.5f * u, 8.4f * u);
+                    path.lineTo(20.5f * u, 18.5f * u);
+                    path.lineTo(3.5f * u, 18.5f * u);
+                    path.close();
+                    c.drawPath(path, stroke);
+                    c.drawLine(9 * u, 13.5f * u, 15.5f * u, 13.5f * u, stroke);
+                    c.drawLine(13.2f * u, 11.4f * u, 15.5f * u, 13.5f * u, stroke);
+                    c.drawLine(13.2f * u, 15.6f * u, 15.5f * u, 13.5f * u, stroke);
+                    break;
+                }
+                case NETWORK: {
+                    c.drawCircle(12 * u, 12 * u, 8.4f * u, stroke);
+                    c.drawLine(3.6f * u, 12 * u, 20.4f * u, 12 * u, stroke);
+                    rf.set(8.2f * u, 3.6f * u, 15.8f * u, 20.4f * u);
+                    c.drawOval(rf, stroke);
+                    break;
+                }
+                case BOOST: {
+                    c.drawCircle(12 * u, 12 * u, 8.4f * u, stroke);
+                    c.drawLine(8 * u, 10 * u, 16 * u, 10 * u, stroke);
+                    c.drawLine(13.5f * u, 7.8f * u, 16 * u, 10 * u, stroke);
+                    c.drawLine(16 * u, 14 * u, 8 * u, 14 * u, stroke);
+                    c.drawLine(10.5f * u, 16.2f * u, 8 * u, 14 * u, stroke);
+                    break;
+                }
+                case PIP: {
+                    rf.set(3 * u, 5 * u, 21 * u, 19 * u);
+                    c.drawRoundRect(rf, 2.4f * u, 2.4f * u, stroke);
+                    rf.set(11.8f * u, 11.5f * u, 18.6f * u, 16.6f * u);
+                    c.drawRoundRect(rf, 1.4f * u, 1.4f * u, fill);
+                    break;
+                }
+                case AUTOHIDE: {
+                    rf.set(4 * u, 4 * u, 20 * u, 20 * u);
+                    c.drawArc(rf, -30, 60, false, stroke);
+                    c.drawArc(rf, 150, 60, false, stroke);
+                    rf.set(7.2f * u, 9.2f * u, 16.8f * u, 14.8f * u);
+                    c.drawArc(rf, 10, 160, false, stroke);
+                    break;
+                }
+                case CUTOUT: {
+                    rf.set(3 * u, 5.2f * u, 21 * u, 18.8f * u);
+                    c.drawRoundRect(rf, 2.6f * u, 2.6f * u, stroke);
+                    c.drawLine(7.5f * u, 5.2f * u, 7.5f * u, 18.8f * u, stroke);
+                    c.drawLine(16.5f * u, 5.2f * u, 16.5f * u, 18.8f * u, stroke);
+                    break;
+                }
+                case EDIT_KEYS: {
+                    path.reset();
+                    path.moveTo(4.5f * u, 19.5f * u);
+                    path.lineTo(6.2f * u, 14.2f * u);
+                    path.lineTo(15.6f * u, 4.8f * u);
+                    path.lineTo(19.2f * u, 8.4f * u);
+                    path.lineTo(9.8f * u, 17.8f * u);
+                    path.close();
+                    c.drawPath(path, stroke);
+                    break;
+                }
+            }
+            c.restore();
+        }
+    }
+}

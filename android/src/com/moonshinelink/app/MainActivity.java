@@ -76,6 +76,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int REQ_QR = 2001;
     private static final int REQ_PICK_FILE = 2002;
+    private static final int REQ_STREAM = 2003;
     private static final String PREFS = DisplayScaleHelper.PREFS;
 
     // Flagship Theme Palette (Pearl-Mint Glass Light <-> Obsidian-Aurora Dark)
@@ -205,39 +206,39 @@ public class MainActivity extends Activity {
     }
 
     private String getInputModeShortName(int mode) {
-        if (mode == StreamActivity.INPUT_CAMERA_SLIDE) return "🎥 视角滑动";
-        if (mode == StreamActivity.INPUT_NATIVE_TOUCH) return "👆 原生触屏";
-        return "🎯 鼠标直点";
+        if (mode == StreamActivity.INPUT_CAMERA_SLIDE) return "鼠标指针";
+        if (mode == StreamActivity.INPUT_NATIVE_TOUCH) return "原生多点";
+        return "屏幕触控";
     }
 
     private void applyThemePalette() {
         if (darkTheme) {
-            cBgTop = 0xFF060E14;
-            cBgMid = 0xFF08141D;
-            cBgBot = 0xFF060D13;
-            cCard = 0xFF0F1D28;
-            cSubCard = 0xFF0B1620;
-            cBorder = 0xFF1C3545;
+            cBgTop = 0xFF0A0F18;
+            cBgMid = 0xFF0D1420;
+            cBgBot = 0xFF090E16;
+            cCard = 0xFF141C2B;
+            cSubCard = 0xFF101724;
+            cBorder = 0xFF223047;
             cText = 0xFFF8FAFC;
             cSubText = 0xFF94A3B8;
-            cAccent = 0xFF14B8A6;
-            cAccentDark = 0xFF0F766E;
-            cAccentSoft = 0xFF0E343B;
-            cInput = 0xFF09131B;
-            cNavBg = 0xF20D1B25;
+            cAccent = 0xFF0EA5E9;
+            cAccentDark = 0xFF10B981;
+            cAccentSoft = 0xFF12283A;
+            cInput = 0xFF0C121E;
+            cNavBg = 0xF5121A28;
         } else {
-            cBgTop = 0xFFE6F8F3;
-            cBgMid = 0xFFF2FAF9;
-            cBgBot = 0xFFEEF4FB;
+            cBgTop = 0xFFF2F7FC;
+            cBgMid = 0xFFF7FAFD;
+            cBgBot = 0xFFF1F6FA;
             cCard = 0xFFFFFFFF;
-            cSubCard = 0xFFF3FAF8;
-            cBorder = 0xFFD4EAE3;
+            cSubCard = 0xFFF5F8FB;
+            cBorder = 0xFFE2EBF2;
             cText = 0xFF0F172A;
             cSubText = 0xFF64748B;
-            cAccent = 0xFF0D9488;
-            cAccentDark = 0xFF0F766E;
-            cAccentSoft = 0xFFE0F7F2;
-            cInput = 0xFFF7FBF9;
+            cAccent = 0xFF0284C7;
+            cAccentDark = 0xFF0D9488;
+            cAccentSoft = 0xFFE6F4FA;
+            cInput = 0xFFF8FAFC;
             cNavBg = 0xFAFFFFFF;
         }
     }
@@ -332,7 +333,7 @@ public class MainActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         title.setTypeface(null, Typeface.BOLD);
         TextView sub = new TextView(this);
-        sub.setText("2K 120Hz · FRP / IPv6 内网穿透 · 极速直连");
+        sub.setText("高刷直连 · 内网穿透 · 极简远程桌面");
         sub.setTextColor(cSubText);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         titleCol.addView(title);
@@ -355,7 +356,7 @@ public class MainActivity extends Activity {
         topBar.addView(btnQuickTheme, thLp);
 
         TextView badge = new TextView(this);
-        badge.setText("PRO 3.0");
+        badge.setText("v3.1");
         badge.setTextColor(cAccent);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         badge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -472,22 +473,22 @@ public class MainActivity extends Activity {
 
         LinearLayout pills = new LinearLayout(this);
         pills.setOrientation(LinearLayout.HORIZONTAL);
-        pills.addView(makeHeroPill("🚇 FRP / IPv6 穿透"));
+        pills.addView(makeHeroPill("多路由极速并发"));
         heroTouchBadge = makeHeroPill(getInputModeShortName(inputMode));
         pills.addView(heroTouchBadge);
         pills.addView(makeHeroPill(preferHevc ? "HEVC" : "H264"));
         qrCard.addView(pills);
 
         TextView qrTitle = new TextView(this);
-        qrTitle.setText("一扫即连 · 满速内网穿透远控");
+        qrTitle.setText("随时随地，清晰流畅控电脑");
         qrTitle.setTextColor(Color.WHITE);
-        qrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        qrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         qrTitle.setTypeface(null, Typeface.BOLD);
         qrTitle.setPadding(0, dp(10), 0, 0);
 
         TextView qrDesc = new TextView(this);
-        qrDesc.setText("扫码自动获取局域网 + FRP 穿透 + 公网 IPv6 三路由，无中继限速 · 记忆上次触控方式");
-        qrDesc.setTextColor(0xFFD9FBF5);
+        qrDesc.setText("扫码一次自动同步局域网、FRP 穿透与公网 IPv6 通道，外网直连免配置");
+        qrDesc.setTextColor(0xFFE0F2FE);
         qrDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         qrDesc.setPadding(0, dp(4), 0, dp(14));
 
@@ -495,9 +496,9 @@ public class MainActivity extends Activity {
         heroBtns.setOrientation(LinearLayout.HORIZONTAL);
 
         Button btnScan = new Button(this);
-        btnScan.setText("📷  扫码免 PIN 秒连");
+        btnScan.setText("扫码秒连");
         btnScan.setAllCaps(false);
-        btnScan.setTextColor(0xFF095853);
+        btnScan.setTextColor(0xFF0369A1);
         btnScan.setTypeface(null, Typeface.BOLD);
         btnScan.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         btnScan.setBackground(roundedBg(Color.WHITE, 14));
@@ -506,7 +507,7 @@ public class MainActivity extends Activity {
         btnScan.setOnClickListener(v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR));
 
         Button btnLink = new Button(this);
-        btnLink.setText("🔗 口令连接");
+        btnLink.setText("口令接入");
         btnLink.setAllCaps(false);
         btnLink.setTextColor(Color.WHITE);
         btnLink.setTypeface(null, Typeface.BOLD);
@@ -1253,11 +1254,11 @@ public class MainActivity extends Activity {
 
         // Card 2: Dedicated Intranet Penetration Optimization Card (FRP / IPv6 / DDNS)
         LinearLayout p2pOptCard = makeCard();
-        p2pOptCard.addView(makeSectionTitle("🚇 外网内网穿透优化（FRP / IPv6 / DDNS）"));
-        p2pOptCard.addView(makeHint("走 FRP、公网 IPv6 或 DDNS 远程连接时自动防上行拥塞，保持丝滑低延迟"));
+        p2pOptCard.addView(makeSectionTitle("外网穿透流畅度优化"));
+        p2pOptCard.addView(makeHint("使用 4G/5G 或异地穿透连接时自动平衡码率与延迟，防止画面卡顿"));
 
         swP2pSmart = new TogglePillView(this);
-        p2pOptCard.addView(makeToggleRow("外网穿透智能码率保护", "外网串流时自动限制冗余码率与帧率，杜绝缓冲卡顿", swP2pSmart, () -> {
+        p2pOptCard.addView(makeToggleRow("外网低延迟智能保护", "自动适配外网带宽上限，优先保障操作跟手度", swP2pSmart, () -> {
             p2pSmartOpt = !p2pSmartOpt;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("p2p_smart_opt", p2pSmartOpt).apply();
             refreshSettingsWidgets();
@@ -1290,12 +1291,12 @@ public class MainActivity extends Activity {
 
         // Card 3: Touch Mode Memory & Display Scale Segmented Controls + Real Sliding Toggles
         LinearLayout optCard = makeCard();
-        optCard.addView(makeSectionTitle("🎮 触控记忆、画面与开关"));
+        optCard.addView(makeSectionTitle("操控与画面偏好"));
 
-        optCard.addView(makeSubHeader("触控方式（与串流页双向同步，按上次退出自动记忆）"));
+        optCard.addView(makeSubHeader("默认触控方式（与远控页实时同步并自动记忆）"));
         LinearLayout inSeg = new LinearLayout(this);
         inSeg.setOrientation(LinearLayout.HORIZONTAL);
-        String[] inNames = {"🎯 鼠标直点", "🎥 视角滑动", "👆 原生触屏"};
+        String[] inNames = {"屏幕触控", "鼠标指针", "原生多点"};
         for (int i = 0; i < 3; i++) {
             final int m = i;
             Button b = makeSegmentBtn(inNames[i], v -> {
@@ -1313,7 +1314,7 @@ public class MainActivity extends Activity {
         optCard.addView(makeSubHeader("画面满屏比例"));
         LinearLayout scSeg = new LinearLayout(this);
         scSeg.setOrientation(LinearLayout.HORIZONTAL);
-        String[] scNames = {"📺 全屏铺满", "🖥 裁剪满屏", "⬜ 等比居中"};
+        String[] scNames = {"全屏铺满", "裁剪满屏", "等比适配"};
         for (int i = 0; i < 3; i++) {
             final int m = i;
             Button b = makeSegmentBtn(scNames[i], v -> {
@@ -1335,33 +1336,33 @@ public class MainActivity extends Activity {
         swReconnect = new TogglePillView(this);
         swDark = new TogglePillView(this);
 
-        optCard.addView(makeToggleRow("⚡ HEVC (H.265) 硬件编码优先", "同码率画质提升 45%，2K 120Hz 与 P2P 必开", swHevc, () -> {
+        optCard.addView(makeToggleRow("HEVC (H.265) 硬件解码优先", "同等清晰度下节省约 40% 流量与带宽", swHevc, () -> {
             preferHevc = !preferHevc;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("prefer_hevc", preferHevc).apply();
             refreshSettingsWidgets();
         }), topLp(10));
-        optCard.addView(makeToggleRow("📳 虚拟按键触觉震动反馈", "按压虚拟键/摇杆时提供清晰细腻微震动", swHaptic, () -> {
+        optCard.addView(makeToggleRow("虚拟按键震动反馈", "按压虚拟按键与摇杆时提供轻柔微震动", swHaptic, () -> {
             boolean next = !DisplayScaleHelper.isHapticEnabled(this);
             DisplayScaleHelper.setHapticEnabled(this, next);
             if (next) DisplayScaleHelper.vibrateTick(swHaptic, this, true);
             refreshSettingsWidgets();
         }), topLp(8));
-        optCard.addView(makeToggleRow("🔊 串流电脑音频到手机", "低延迟游戏立体声音频输出", swAudio, () -> {
+        optCard.addView(makeToggleRow("远程音频同步输出", "将电脑游戏与系统声音低延迟传至手机", swAudio, () -> {
             audioEnabled = !audioEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("audio_enabled", audioEnabled).apply();
             refreshSettingsWidgets();
         }), topLp(8));
-        optCard.addView(makeToggleRow("📊 左上角性能 HUD 悬浮条", "实时显示直连/中继状态、帧率与延迟", swHud, () -> {
+        optCard.addView(makeToggleRow("左上角网络与帧率监控", "简洁显示连接耗时、帧率、码率与网络延迟", swHud, () -> {
             showHud = !showHud;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("show_hud", showHud).apply();
             refreshSettingsWidgets();
         }), topLp(8));
-        optCard.addView(makeToggleRow("🔄 网络抖动自动重连", "异地切网或波动时自动重连最多 2 次", swReconnect, () -> {
+        optCard.addView(makeToggleRow("网络波动自动重连", "切网或信号波动时自动尝试无缝恢复连接", swReconnect, () -> {
             autoReconnect = !autoReconnect;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("auto_reconnect", autoReconnect).apply();
             refreshSettingsWidgets();
         }), topLp(8));
-        optCard.addView(makeToggleRow("🌙 深邃黑曜极光深色主题", "切换珍珠薄荷浅色 / 黑曜极光深色外观", swDark, this::toggleTheme), topLp(8));
+        optCard.addView(makeToggleRow("深色外观模式", "切换极简清透浅色 / 深邃暗夜界面主题", swDark, this::toggleTheme), topLp(8));
 
         refreshSettingsWidgets();
         root.addView(optCard, cardLp());
@@ -1710,6 +1711,9 @@ public class MainActivity extends Activity {
             launchStream(ep);
         } else if (requestCode == REQ_PICK_FILE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             uploadUriToPc(data.getData());
+        } else if (requestCode == REQ_STREAM && resultCode == RESULT_OK && data != null
+                && data.getBooleanExtra(StreamActivity.RESULT_OPEN_TRANSFER, false)) {
+            switchTab(1);
         }
     }
 
@@ -1743,7 +1747,7 @@ public class MainActivity extends Activity {
         intent.putExtra(StreamActivity.EXTRA_AUTO_RECONNECT, autoReconnect);
         intent.putExtra(StreamActivity.EXTRA_P2P_SMART_OPT, p2pSmartOpt);
         intent.putExtra(StreamActivity.EXTRA_P2P_BITRATE_MBPS, p2pBitrateMbps);
-        startActivity(intent);
+        startActivityForResult(intent, REQ_STREAM);
     }
 
     // ==================== FLAGSHIP DRAWABLES & HELPERS ====================
@@ -1776,8 +1780,8 @@ public class MainActivity extends Activity {
             if (w <= 0 || h <= 0) return;
 
             int[] colors = dark
-                    ? new int[]{0xFF0A4D4D, 0xFF0B3544, 0xFF0D2333}
-                    : new int[]{0xFF0B7872, 0xFF0D9488, 0xFF0F766E};
+                    ? new int[]{0xFF0C3B5E, 0xFF0B4F6C, 0xFF0A3D47}
+                    : new int[]{0xFF0284C7, 0xFF0EA5E9, 0xFF0D9488};
             basePaint.setShader(new LinearGradient(0, 0, w, h, colors, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rect, radius, radius, basePaint);
 
