@@ -14,9 +14,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v3";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v3";
-    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v3";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v3_2_1";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v3_2_1";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v3_2_1";
 
     [STAThread]
     public static int Main(string[] args)
@@ -256,6 +256,16 @@ public static class Program
             try { tunnel.Dispose(); } catch { }
             try { easyTier.Dispose(); } catch { }
             try { sunshine.Dispose(); } catch { }
+            try
+            {
+                if (settings.Current.AutoCloseVirtualDisplayOnDisconnect
+                    && SystemIntegrationService.IsRunningAsAdministrator()
+                    && VirtualDisplayManager.InspectStatus().HasActiveVirtualDisplay)
+                {
+                    Task.Run(() => VirtualDisplayManager.DisableVirtualDisplaySilentAsync(_ => { }, restoreInternal: false)).Wait(2500);
+                }
+            }
+            catch { }
             try { job.Dispose(); } catch { }
             try { ownedMutex?.ReleaseMutex(); } catch { }
         }
@@ -293,6 +303,16 @@ public static class Program
             try
             {
                 extractor.EnsureExtracted();
+                if (settings.Current.AutoCloseVirtualDisplayOnDisconnect && SystemIntegrationService.IsRunningAsAdministrator())
+                {
+                    var vddInit = VirtualDisplayManager.InspectStatus();
+                    if (vddInit.DriverNodeInstalled && (vddInit.HasActiveVirtualDisplay || !vddInit.DriverNodeDisabled || vddInit.DriverProblemCode != 0))
+                    {
+                        await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(Log, restoreInternal: false, cts.Token);
+                        Log("[自动虚拟屏] 待机状态已自动关闭虚拟屏（手机连接时自动开启匹配满屏，断开后自动关闭）");
+                        window?.Dispatcher.BeginInvoke(() => { /* refreshed via timer/events */ });
+                    }
+                }
                 await sunshine.StartAsync(cts.Token);
                 discovery.Start();
                 await coordinator.StartAsync(cts.Token);
@@ -384,11 +404,12 @@ public static class Program
         // 2b. Verify bundled VDD driver extracted & 2K 120Hz + 16-aligned phone fullscreen XML
         if (!File.Exists(extractor.VddInfPath))
             throw new InvalidOperationException("Missing extracted MttVDD.inf driver payload");
-        string vddXml = VirtualDisplayManager.BuildOptimized2k120VddXml();
-        if (!vddXml.Contains("<width>2560</width>") || !vddXml.Contains("<width>3120</width>") || !vddXml.Contains("<refresh_rate>120</refresh_rate>"))
-            throw new InvalidOperationException("VDD XML missing 2560x1440@120Hz or 3120x1440@120Hz mode");
+        string vddXml = VirtualDisplayManager.BuildOptimized2k120VddXml(null, (2352, 1080, 120));
+        int resCount = System.Text.RegularExpressions.Regex.Matches(vddXml, "<resolution>").Count;
+        if (!vddXml.Contains("<width>2560</width>") || !vddXml.Contains("<width>2352</width>") || !vddXml.Contains("<refresh_rate>120</refresh_rate>") || resCount > 14)
+            throw new InvalidOperationException($"VDD XML validation failed (resCount={resCount})");
         var vddStatus = VirtualDisplayManager.InspectStatus();
-        Log($"CHECK 2B PASS: Bundled MttVDD.inf present & VDD XML valid | Host VDD={vddStatus.StatusSummary}");
+        Log($"CHECK 2B PASS: Bundled MttVDD.inf present & compact VDD XML valid ({resCount} unique res, <= {resCount * 4} modes < 100) | Host VDD={vddStatus.StatusSummary}");
 
         // 3. Verify UDP 47992 discovery
         var hosts = await discovery.ScanAsync(1200);

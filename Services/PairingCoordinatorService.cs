@@ -18,10 +18,15 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
     private WebApplication? _app;
     private string _qrToken = SettingsStore.GenerateSecretToken(16);
+    private readonly object _vddLifecycleLock = new();
+    private CancellationTokenSource? _vddAutoCloseCts;
+    private CancellationTokenSource? _vddOrphanWatchCts;
+    private volatile bool _vddOpenedForRemoteSession;
 
     public string CurrentQrToken => _qrToken;
     public event Action? DevicesUpdated;
     public event Action? PasscodeAutoRotated;
+    public event Action? VirtualDisplayStateChanged;
 
     public PairingCoordinatorService(
         SettingsStore settings,
@@ -39,6 +44,137 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         _tunnel = tunnel;
         _transfers = transfers;
         _log = log;
+
+        _sunshine.ClientConnected += OnSunshineClientConnected;
+        _sunshine.ClientDisconnected += OnSunshineClientDisconnected;
+    }
+
+    private void CancelPendingVddAutoClose()
+    {
+        lock (_vddLifecycleLock)
+        {
+            try { _vddAutoCloseCts?.Cancel(); } catch { }
+            try { _vddAutoCloseCts?.Dispose(); } catch { }
+            _vddAutoCloseCts = null;
+        }
+    }
+
+    private void CancelVddOrphanWatch()
+    {
+        lock (_vddLifecycleLock)
+        {
+            try { _vddOrphanWatchCts?.Cancel(); } catch { }
+            try { _vddOrphanWatchCts?.Dispose(); } catch { }
+            _vddOrphanWatchCts = null;
+        }
+    }
+
+    private void ArmVddOrphanWatch(TimeSpan timeout)
+    {
+        CancellationTokenSource cts;
+        lock (_vddLifecycleLock)
+        {
+            try { _vddOrphanWatchCts?.Cancel(); } catch { }
+            try { _vddOrphanWatchCts?.Dispose(); } catch { }
+            cts = new CancellationTokenSource();
+            _vddOrphanWatchCts = cts;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(timeout, cts.Token).ConfigureAwait(false);
+                if (cts.IsCancellationRequested || _sunshine.IsClientStreaming) return;
+                if (_settings.Current.AutoCloseVirtualDisplayOnDisconnect && _vddOpenedForRemoteSession)
+                {
+                    _log("[自动虚拟屏] 客户端准备后长时间未进入串流，自动关闭虚拟屏以恢复实体显示器");
+                    await ExecuteAutoCloseVirtualDisplayAsync(cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log($"[自动虚拟屏] 闲置回收异常: {ex.Message}"); }
+        });
+    }
+
+    private void ScheduleVddAutoClose(TimeSpan delay, string reason)
+    {
+        if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
+        CancelVddOrphanWatch();
+
+        CancellationTokenSource cts;
+        lock (_vddLifecycleLock)
+        {
+            try { _vddAutoCloseCts?.Cancel(); } catch { }
+            try { _vddAutoCloseCts?.Dispose(); } catch { }
+            cts = new CancellationTokenSource();
+            _vddAutoCloseCts = cts;
+        }
+
+        _log($"[自动虚拟屏] {reason}，将在 {delay.TotalSeconds:0.0} 秒后自动关闭虚拟屏幕（若切画质重连则自动取消）");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+                if (cts.IsCancellationRequested) return;
+                if (_sunshine.IsClientStreaming)
+                {
+                    _log("[自动虚拟屏] 检测到客户端已重新接入，取消关闭虚拟屏");
+                    return;
+                }
+                await ExecuteAutoCloseVirtualDisplayAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log($"[自动虚拟屏] 自动关闭异常: {ex.Message}"); }
+        });
+    }
+
+    private async Task ExecuteAutoCloseVirtualDisplayAsync(CancellationToken ct)
+    {
+        if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
+        var st = VirtualDisplayManager.InspectStatus();
+        if (!st.HasActiveVirtualDisplay && st.DriverNodeDisabled)
+        {
+            _vddOpenedForRemoteSession = false;
+            return;
+        }
+
+        _vddOpenedForRemoteSession = false;
+        try { await _sunshine.CloseActiveAppAsync(ct).ConfigureAwait(false); } catch { }
+        await Task.Delay(450, ct).ConfigureAwait(false);
+
+        bool closed = await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(_log, restoreInternal: false, ct).ConfigureAwait(false);
+        if (closed)
+        {
+            if (_settings.Current.PrivacyBlackScreen)
+            {
+                _settings.Current.PrivacyBlackScreen = false;
+                if (_settings.Current.DisplayMode == "virtual_only")
+                {
+                    _settings.Current.DisplayMode = "virtual_primary";
+                }
+                _settings.Save();
+            }
+            try { await _sunshine.RestartAsync(ct).ConfigureAwait(false); } catch { }
+            VirtualDisplayStateChanged?.Invoke();
+        }
+    }
+
+    private void OnSunshineClientConnected()
+    {
+        CancelPendingVddAutoClose();
+        CancelVddOrphanWatch();
+    }
+
+    private void OnSunshineClientDisconnected()
+    {
+        if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
+        var st = VirtualDisplayManager.InspectStatus();
+        if (_vddOpenedForRemoteSession || st.HasActiveVirtualDisplay)
+        {
+            // 4.8s debounce: quality switching (原画<->高清<->清晰<->流畅) calls /prepare-display within ~1.5s and cancels this cleanly
+            ScheduleVddAutoClose(TimeSpan.FromSeconds(4.8), "检测到远程客户端断开连接");
+        }
     }
 
     public string RefreshQrToken()
@@ -294,8 +430,12 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
             }
 
-            int w = req.Width >= 640 ? req.Width : 2400;
-            int h = req.Height >= 480 ? req.Height : 1088;
+            // Immediately cancel any pending auto-close timer (e.g. quality switch or quick reconnect)
+            CancelPendingVddAutoClose();
+            CancelVddOrphanWatch();
+
+            int w = req.Width >= 640 ? req.Width : 2352;
+            int h = req.Height >= 480 ? req.Height : 1080;
             int hz = req.Fps >= 30 ? req.Fps : 60;
             int pw = req.PhoneW >= 640 ? req.PhoneW : w;
             int ph = req.PhoneH >= 480 ? req.PhoneH : h;
@@ -304,17 +444,27 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted);
 
             bool reloadedSunshine = false;
-            if (active && (freshlyActivated || !_settings.Current.UseVirtualDisplay || string.IsNullOrWhiteSpace(_settings.Current.VirtualDisplayOutputName)))
+            if (active)
             {
-                _settings.Current.UseVirtualDisplay = true;
-                _settings.Current.AutoMatchClientResolution = true;
-                if (string.Equals(_settings.Current.DisplayMode, "physical", StringComparison.OrdinalIgnoreCase))
+                _vddOpenedForRemoteSession = true;
+                bool needRestart = freshlyActivated
+                                   || !_sunshine.IsBoundToVirtualDisplay
+                                   || !_settings.Current.UseVirtualDisplay
+                                   || string.IsNullOrWhiteSpace(_settings.Current.VirtualDisplayOutputName);
+                if (needRestart)
                 {
-                    _settings.Current.DisplayMode = "virtual_primary";
+                    _settings.Current.UseVirtualDisplay = true;
+                    _settings.Current.AutoMatchClientResolution = true;
+                    if (string.Equals(_settings.Current.DisplayMode, "physical", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _settings.Current.DisplayMode = "virtual_primary";
+                    }
+                    _settings.Save();
+                    await _sunshine.RestartAsync(ctx.RequestAborted);
+                    reloadedSunshine = true;
                 }
-                _settings.Save();
-                await _sunshine.RestartAsync(ctx.RequestAborted);
-                reloadedSunshine = true;
+                ArmVddOrphanWatch(TimeSpan.FromSeconds(45));
+                VirtualDisplayStateChanged?.Invoke();
             }
 
             return Results.Json(new
@@ -328,6 +478,32 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 height = h,
                 fps = hz
             });
+        });
+
+        // === Auto-Close Virtual Display on Client Explicit Disconnect ===
+        _app.MapPost("/api/v1/release-display", async (HttpContext ctx) =>
+        {
+            ReleaseDisplayRequest? req = null;
+            try
+            {
+                req = await JsonSerializer.DeserializeAsync<ReleaseDisplayRequest>(ctx.Request.Body,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
+            }
+            catch { }
+
+            string auth = req?.Auth ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            {
+                return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
+            }
+
+            bool scheduled = false;
+            if (_settings.Current.AutoCloseVirtualDisplayOnDisconnect)
+            {
+                ScheduleVddAutoClose(TimeSpan.FromSeconds(1.8), "收到客户端主动断开通知");
+                scheduled = true;
+            }
+            return Results.Json(new { ok = true, scheduledClose = scheduled });
         });
 
         // === Remote Control Quick Actions (Lock / Host Mute / Privacy Black Screen / Displays) ===
@@ -611,6 +787,7 @@ async function submitPin() {
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
     private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth);
+    private sealed record ReleaseDisplayRequest(string? Auth, string? Reason);
 
     public void Dispose()
     {
@@ -619,6 +796,11 @@ async function submitPin() {
 
     public async ValueTask DisposeAsync()
     {
+        _sunshine.ClientConnected -= OnSunshineClientConnected;
+        _sunshine.ClientDisconnected -= OnSunshineClientDisconnected;
+        CancelPendingVddAutoClose();
+        CancelVddOrphanWatch();
+
         var app = Interlocked.Exchange(ref _app, null);
         if (app != null)
         {

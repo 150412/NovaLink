@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void detectPhoneNativeLandscapeResolution() {
         int rawW = 2400;
-        int rawH = 1088;
+        int rawH = 1080;
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 WindowMetrics wm = getWindowManager().getMaximumWindowMetrics();
@@ -252,26 +252,12 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {}
 
-        int[][] vddAlignedPhoneModes = {
-                {3120, 1440}, {3200, 1440}, {2880, 1440}, {2800, 1264},
-                {2720, 1216}, {2560, 1200}, {2560, 1152}, {2400, 1088}, {2336, 1088}
-        };
         double targetAspect = (double) rawW / Math.max(1, rawH);
         int cappedH = Math.min(rawH, 1440);
-        int bestH = (cappedH / 16) * 16;
-        int bestW = ((int) Math.round(bestH * targetAspect) / 16) * 16;
-
-        double bestDiff = 0.04;
-        for (int[] m : vddAlignedPhoneModes) {
-            double diff = Math.abs(((double) m[0] / m[1]) - targetAspect);
-            if (diff < bestDiff && m[1] <= Math.max(rawH, 1440)) {
-                bestDiff = diff;
-                bestW = m[0];
-                bestH = m[1];
-            }
-        }
-        phoneNativeW = Math.max(1280, bestW);
-        phoneNativeH = Math.max(720, bestH);
+        int bestH = Math.max(480, (cappedH / 8) * 8);
+        int bestW = Math.max(640, ((int) Math.round(bestH * targetAspect) / 8) * 8);
+        phoneNativeW = bestW;
+        phoneNativeH = bestH;
     }
 
     @Override

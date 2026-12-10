@@ -35,7 +35,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "3.2.0";
+    public const string AppVersionString = "3.2.1";
     public const string DefaultP2pRelays = "tcp://easytier.weiai.org.cn:11010,tcp://225284.xyz:11010";
 
     // Core identity & ports
@@ -76,6 +76,7 @@ public sealed class AppSettings
     public bool PrivacyBlackScreen { get; set; } = false;
     public string VirtualDisplayOutputName { get; set; } = "";
     public bool AutoMatchClientResolution { get; set; } = true;
+    public bool AutoCloseVirtualDisplayOnDisconnect { get; set; } = true;
 
     // Controls (操控)
     public bool RunAsAdminForGameInput { get; set; } = true;

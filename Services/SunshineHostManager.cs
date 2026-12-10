@@ -33,14 +33,20 @@ public sealed class SunshineHostManager : IDisposable
     private Task? _sessionWatchTask;
     private volatile bool _disposed;
     private bool _wasSessionBusy;
+    private long _sunshineLogReadOffset;
+    private readonly object _streamStateLock = new();
 
     public bool IsRunning => _process != null && !_process.HasExited;
     public bool IsReady { get; private set; }
     public bool IsSessionActive { get; private set; }
+    public bool IsClientStreaming { get; private set; }
+    public bool IsBoundToVirtualDisplay { get; private set; }
     public string LastError { get; private set; } = "";
     public string DetectedEncoderSummary { get; private set; } = "检测中...";
 
     public event Action? StateChanged;
+    public event Action? ClientConnected;
+    public event Action? ClientDisconnected;
 
     public SunshineHostManager(
         SettingsStore settings,
@@ -108,6 +114,8 @@ public sealed class SunshineHostManager : IDisposable
     {
         IsReady = false;
         IsSessionActive = false;
+        IsClientStreaming = false;
+        IsBoundToVirtualDisplay = false;
         _wasSessionBusy = false;
         try { _cts?.Cancel(); } catch { }
         try
@@ -255,6 +263,7 @@ public sealed class SunshineHostManager : IDisposable
 
         if (!string.IsNullOrWhiteSpace(targetOutputId))
         {
+            IsBoundToVirtualDisplay = true;
             confSb.AppendLine($"output_name = {targetOutputId}");
             string ddMode = effectiveMode switch
             {
@@ -269,7 +278,7 @@ public sealed class SunshineHostManager : IDisposable
                 confSb.AppendLine("dd_resolution_option = auto");
                 confSb.AppendLine("dd_refresh_rate_option = auto");
                 confSb.AppendLine("dd_config_revert_on_disconnect = enabled");
-                confSb.AppendLine("dd_config_revert_delay = 2500");
+                confSb.AppendLine("dd_config_revert_delay = 500");
             }
             else
             {
@@ -280,11 +289,12 @@ public sealed class SunshineHostManager : IDisposable
         }
         else
         {
+            IsBoundToVirtualDisplay = false;
             // When streaming physical display without VDD, disable dd resolution forcing to prevent Error 1610 DisplayModePrepFailed
             confSb.AppendLine("dd_configuration_option = disabled");
             confSb.AppendLine("dd_resolution_option = disabled");
             confSb.AppendLine("dd_refresh_rate_option = disabled");
-            _log("Sunshine 串流目标: 本机主物理显示器（安全无切换模式）");
+            _log("Sunshine 串流目标: 本机主物理显示器（待机状态，手机连接时自动开启虚拟屏）");
         }
 
         if (!_settings.Current.AllowAudio)
@@ -366,15 +376,17 @@ public sealed class SunshineHostManager : IDisposable
                     _log($"Sunshine 核心已就绪 (HTTP {_settings.Current.SunshineHttpPort} / HTTPS {_settings.Current.SunshineHttpsPort} · {DetectedEncoderSummary})");
                     StateChanged?.Invoke();
 
-                    // Only upgrade \\.\DISPLAYx -> {guid} if we didn't already have the GUID
-                    if (allowGuidUpgradeRestart && !string.IsNullOrEmpty(targetDisplayName) && !targetOutputId.StartsWith('{'))
+                    // Verify & upgrade virtual display GUID against the freshly enumerated display list in sunshine.log
+                    if (allowGuidUpgradeRestart && !string.IsNullOrEmpty(targetDisplayName))
                     {
-                        string? resolvedGuid = VirtualDisplayManager.TryFindSunshineDeviceIdForDisplay(confDir, targetDisplayName);
-                        if (!string.IsNullOrWhiteSpace(resolvedGuid) && resolvedGuid.StartsWith('{'))
+                        string? resolvedGuid = VirtualDisplayManager.TryFindCurrentRunSunshineDeviceId(logPath, targetDisplayName);
+                        if (!string.IsNullOrWhiteSpace(resolvedGuid)
+                            && resolvedGuid.StartsWith('{')
+                            && !string.Equals(resolvedGuid, targetOutputId, StringComparison.OrdinalIgnoreCase))
                         {
                             _settings.Current.VirtualDisplayOutputName = resolvedGuid;
                             _settings.Save();
-                            _log($"首次识别虚拟屏稳定 GUID={resolvedGuid}，执行单次热重载以锁定虚拟屏...");
+                            _log($"识别虚拟屏稳定 GUID={resolvedGuid}，执行单次热重载以精确锁定虚拟屏...");
                             StopInternal();
                             await Task.Delay(350, ct);
                             await StartInternalAsync(allowGuidUpgradeRestart: false, ct);
@@ -382,7 +394,9 @@ public sealed class SunshineHostManager : IDisposable
                         }
                     }
 
-                    StartSessionWatcher(_cts.Token);
+                    // Position log tail offset at current end of sunshine.log so we only react to NEW connect/disconnect events
+                    try { _sunshineLogReadOffset = File.Exists(logPath) ? new FileInfo(logPath).Length : 0; } catch { _sunshineLogReadOffset = 0; }
+                    StartSessionWatcher(logPath, _cts.Token);
                     return;
                 }
             }
@@ -396,34 +410,105 @@ public sealed class SunshineHostManager : IDisposable
         }
     }
 
-    private void StartSessionWatcher(CancellationToken ct)
+    private void NotifyClientConnected()
+    {
+        bool changed = false;
+        lock (_streamStateLock)
+        {
+            if (!IsClientStreaming)
+            {
+                IsClientStreaming = true;
+                IsSessionActive = true;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            _log("[串流会话] 检测到远程客户端已接入开始串流");
+            StateChanged?.Invoke();
+            ClientConnected?.Invoke();
+        }
+    }
+
+    private void NotifyClientDisconnected()
+    {
+        bool changed = false;
+        lock (_streamStateLock)
+        {
+            if (IsClientStreaming || IsSessionActive)
+            {
+                IsClientStreaming = false;
+                IsSessionActive = false;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            _log("[串流会话] 检测到远程客户端已断开连接");
+            StateChanged?.Invoke();
+            if (_settings.Current.AutoLockOnDisconnect)
+            {
+                _log("[安全策略] 已开启「断开后自动锁屏」，正在锁定本机 Windows 屏幕...");
+                SystemIntegrationService.LockLocalWorkstation();
+            }
+            ClientDisconnected?.Invoke();
+        }
+    }
+
+    private void StartSessionWatcher(string logPath, CancellationToken ct)
     {
         _sessionWatchTask = Task.Run(async () =>
         {
+            int pollTick = 0;
             while (!ct.IsCancellationRequested && !_disposed)
             {
                 try
                 {
-                    await Task.Delay(2500, ct);
+                    await Task.Delay(900, ct);
                     if (!IsReady) continue;
-                    string xml = await _httpClient.GetStringAsync($"http://127.0.0.1:{_settings.Current.SunshineHttpPort}/serverinfo", ct);
-                    bool busy = xml.Contains("_SERVER_BUSY", StringComparison.OrdinalIgnoreCase);
-                    if (busy != IsSessionActive)
+
+                    // 1. Primary instant signal: incrementally tail sunshine.log for CLIENT CONNECTED / CLIENT DISCONNECTED
+                    // (Reliable even when Moonlight disconnects without calling /cancel and /serverinfo stays _SERVER_BUSY!)
+                    if (File.Exists(logPath))
                     {
-                        IsSessionActive = busy;
-                        StateChanged?.Invoke();
+                        try
+                        {
+                            using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                            if (fs.Length < _sunshineLogReadOffset) _sunshineLogReadOffset = 0;
+                            if (fs.Length > _sunshineLogReadOffset)
+                            {
+                                fs.Seek(_sunshineLogReadOffset, SeekOrigin.Begin);
+                                using var sr = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
+                                string? line;
+                                while ((line = sr.ReadLine()) != null)
+                                {
+                                    if (line.Contains("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        NotifyClientConnected();
+                                    }
+                                    else if (line.Contains("CLIENT DISCONNECTED", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        NotifyClientDisconnected();
+                                    }
+                                }
+                                _sunshineLogReadOffset = fs.Position;
+                            }
+                        }
+                        catch { }
                     }
 
-                    if (_wasSessionBusy && !busy)
+                    // 2. Secondary fallback check every ~2.7s via /serverinfo
+                    pollTick++;
+                    if (pollTick % 3 == 0)
                     {
-                        _log("检测到远程串流会话已结束");
-                        if (_settings.Current.AutoLockOnDisconnect)
+                        string xml = await _httpClient.GetStringAsync($"http://127.0.0.1:{_settings.Current.SunshineHttpPort}/serverinfo", ct);
+                        bool busy = xml.Contains("_SERVER_BUSY", StringComparison.OrdinalIgnoreCase);
+                        if (_wasSessionBusy && !busy)
                         {
-                            _log("[安全策略] 已开启「断开后自动锁屏」，正在锁定本机 Windows 屏幕...");
-                            SystemIntegrationService.LockLocalWorkstation();
+                            NotifyClientDisconnected();
                         }
+                        _wasSessionBusy = busy;
                     }
-                    _wasSessionBusy = busy;
                 }
                 catch (OperationCanceledException)
                 {
@@ -432,6 +517,26 @@ public sealed class SunshineHostManager : IDisposable
                 catch { }
             }
         }, ct);
+    }
+
+    /// <summary>
+    /// Cleanly closes any active/paused Sunshine desktop app so /serverinfo returns to SUNSHINE_SERVER_FREE.
+    /// </summary>
+    public async Task<bool> CloseActiveAppAsync(CancellationToken ct = default)
+    {
+        if (!IsReady) return false;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{_settings.Current.SunshineWebPort}/api/apps/close");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Basic", GetBasicAuthToken());
+            req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var resp = await _httpsInsecureClient.SendAsync(req, ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string ParseDetectedEncoders(string logPath, string fallbackGpu)
@@ -479,10 +584,19 @@ public sealed class SunshineHostManager : IDisposable
 
         _process.OutputDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data)
-                && (e.Data.Contains("Error", StringComparison.OrdinalIgnoreCase)
-                    || e.Data.Contains("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase)
-                    || e.Data.Contains("SSL Verification", StringComparison.OrdinalIgnoreCase)))
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            if (e.Data.Contains("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                _log($"[Sunshine] {e.Data}");
+                NotifyClientConnected();
+            }
+            else if (e.Data.Contains("CLIENT DISCONNECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                _log($"[Sunshine] {e.Data}");
+                NotifyClientDisconnected();
+            }
+            else if (e.Data.Contains("Error", StringComparison.OrdinalIgnoreCase)
+                     || e.Data.Contains("SSL Verification", StringComparison.OrdinalIgnoreCase))
             {
                 _log($"[Sunshine] {e.Data}");
             }

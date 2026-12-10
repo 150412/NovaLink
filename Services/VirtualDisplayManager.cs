@@ -268,8 +268,11 @@ public static class VirtualDisplayManager
     }
 
     /// <summary>
-    /// Builds Virtual Display Driver 26.12.3 XML bound to the real hardware GPU,
-    /// including 2K 120Hz (2560x1440@120) and 16-aligned flagship phone native fullscreen resolutions!
+    /// Builds Virtual Display Driver 26.12.3 XML bound to the real hardware GPU.
+    /// IMPORTANT: Windows IddCx hard-caps TargetModes at 100 (Status -1073741637 / STATUS_NOT_SUPPORTED if >100!).
+    /// MttVDD generates (entries + unique(W,H) * globalRefreshRates) modes, so we strictly deduplicate by (W,H),
+    /// use 3 global rates (60/90/120Hz), and cap unique resolutions to <= 14 (<= 56 total modes — NEVER overflows!).
+    /// Connected phone fullscreen tiers are always inserted FIRST so they are guaranteed present.
     /// </summary>
     public static string BuildOptimized2k120VddXml(
         string? gpuFriendlyName = null,
@@ -281,51 +284,47 @@ public static class VirtualDisplayManager
             : DetectPrimaryHardwareGpuName();
         if (string.IsNullOrWhiteSpace(gpu)) gpu = "default";
 
-        var modes = new List<(int W, int H, int Hz)>
-        {
-            (2560, 1440, 120), // 2K 16:9 120Hz
-            (2560, 1440, 60),  // 2K 16:9 60Hz
-            (1920, 1080, 120), // 1080P 16:9 120Hz
-            (1920, 1080, 60),  // 1080P 16:9 60Hz
-            (3840, 2160, 60),  // 4K 60Hz
-            (3120, 1440, 120), // 16-aligned 2K 旗舰手机满屏 120Hz
-            (3120, 1440, 60),
-            (3136, 1440, 120),
-            (3200, 1440, 120),
-            (2880, 1440, 120),
-            (2800, 1264, 120),
-            (2720, 1216, 120),
-            (2560, 1200, 120),
-            (2560, 1152, 120),
-            (2400, 1088, 120),
-            (2400, 1088, 60),
-            (2336, 1088, 120), // 19.5:9 / 21.6:9 手机高清满屏
-            (2336, 1088, 60),
-            (1760, 816, 60),   // 手机清晰满屏 (810P 等比)
-            (1296, 608, 60),   // 手机流畅满屏 (弱网极速低延迟)
-            (1280, 720, 60)
-        };
+        var uniqueModes = new List<(int W, int H, int Hz)>();
+        var seenWh = new HashSet<(int W, int H)>();
 
-        void AddIfMissing((int W, int H, int Hz) m)
+        void AddUnique((int W, int H, int Hz) m)
         {
-            if (m.W >= 640 && m.H >= 480 && m.Hz >= 30
-                && !modes.Any(x => x.W == m.W && x.H == m.H && x.Hz == m.Hz))
+            if (uniqueModes.Count >= 14) return;
+            if (m.W < 640 || m.H < 480) return;
+            int hz = Math.Clamp(m.Hz, 60, 120);
+            if (seenWh.Add((m.W, m.H)))
             {
-                modes.Insert(0, m);
+                uniqueModes.Add((m.W, m.H, hz));
             }
         }
 
-        if (additionalModes != null)
-        {
-            foreach (var m in additionalModes) AddIfMissing(m);
-        }
+        // 1. Connected phone's exact target & 4 quality-tier fullscreen resolutions ALWAYS go first!
         if (extraCustomMode.HasValue)
         {
-            AddIfMissing(extraCustomMode.Value);
+            AddUnique(extraCustomMode.Value);
+        }
+        if (additionalModes != null)
+        {
+            foreach (var m in additionalModes) AddUnique(m);
         }
 
+        // 2. Compact standard & flagship phone presets (unique (W,H) only; global rates add 60/90/120Hz automatically!)
+        var defaults = new (int W, int H, int Hz)[]
+        {
+            (2560, 1440, 120), // 2K 16:9
+            (1920, 1080, 120), // 1080P 16:9
+            (3120, 1440, 120), // 旗舰 2K 手机满屏
+            (2400, 1080, 120), // 主流 20:9 手机满屏
+            (2352, 1080, 120), // 旗舰 21.7:9 手机满屏 (GT8 Pro 等)
+            (3840, 2160, 60),  // 4K 16:9
+            (1760, 808, 60),   // 手机清晰满屏
+            (1312, 600, 60),   // 手机流畅满屏
+            (1280, 720, 60)    // 720P 兜底
+        };
+        foreach (var d in defaults) AddUnique(d);
+
         var resSb = new StringBuilder();
-        foreach (var m in modes)
+        foreach (var m in uniqueModes)
         {
             resSb.AppendLine("        <resolution>");
             resSb.AppendLine($"            <width>{m.W}</width>");
@@ -350,7 +349,6 @@ public static class VirtualDisplayManager
         <g_refresh_rate>60</g_refresh_rate>
         <g_refresh_rate>90</g_refresh_rate>
         <g_refresh_rate>120</g_refresh_rate>
-        <g_refresh_rate>144</g_refresh_rate>
     </global>
 
     <resolutions>
@@ -379,9 +377,16 @@ public static class VirtualDisplayManager
 
     <edid>
         <CustomEdid>false</CustomEdid>
+        <CustomDisplayId>false</CustomDisplayId>
         <PreventSpoof>false</PreventSpoof>
         <EdidCeaOverride>false</EdidCeaOverride>
     </edid>
+
+    <iddcx>
+        <D3D12SwapChain>true</D3D12SwapChain>
+        <VirtualI2c>false</VirtualI2c>
+        <StaticDesktopReencodeFrameCount>0</StaticDesktopReencodeFrameCount>
+    </iddcx>
 
     <hdr_advanced>
         <hdr10_static_metadata>
@@ -472,30 +477,32 @@ public static class VirtualDisplayManager
         await AutoVddLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            targetW = Math.Max(640, (targetW / 16) * 16);
-            targetH = Math.Max(480, (targetH / 16) * 16);
-            targetHz = Math.Clamp(targetHz, 30, 144);
-            int baseW = phoneNativeW >= 640 ? (phoneNativeW / 16) * 16 : targetW;
-            int baseH = phoneNativeH >= 480 ? (phoneNativeH / 16) * 16 : targetH;
+            static int Align8(int v, int minVal) => Math.Max(minVal, (v / 8) * 8);
+
+            targetW = Align8(targetW, 640);
+            targetH = Align8(targetH, 480);
+            targetHz = Math.Clamp(targetHz, 30, 120);
+            int baseW = phoneNativeW >= 640 ? Align8(phoneNativeW, 640) : targetW;
+            int baseH = phoneNativeH >= 480 ? Align8(phoneNativeH, 480) : targetH;
             double aspect = (double)baseW / Math.Max(1, baseH);
 
-            // Pre-build all 4 phone-ratio quality tier resolutions so switching between 原画/高清/清晰/流畅 is instant!
+            // Pre-build all 4 phone-ratio quality tier resolutions (align8 -> exact 2352x1080 / 3120x1440 match!)
             static (int W, int H) ScaleTier(int hCap, double asp)
             {
-                int h = Math.Max(480, (hCap / 16) * 16);
-                int w = Math.Max(640, ((int)Math.Round(h * asp) / 16) * 16);
+                int h = Align8(hCap, 480);
+                int w = Align8((int)Math.Round(h * asp), 640);
                 return (w, h);
             }
-            var hd = ScaleTier(Math.Min(baseH, 1088), aspect);
-            var clear = ScaleTier(Math.Min(baseH, 816), aspect);
-            var smooth = ScaleTier(Math.Min(baseH, 608), aspect);
+            var hd = ScaleTier(Math.Min(baseH, 1080), aspect);
+            var clear = ScaleTier(Math.Min(baseH, 808), aspect);
+            var smooth = ScaleTier(Math.Min(baseH, 600), aspect);
             var phoneModes = new List<(int W, int H, int Hz)>
             {
-                (baseW, baseH, 120), (baseW, baseH, 60),
-                (hd.W, hd.H, 120), (hd.W, hd.H, 60),
+                (targetW, targetH, targetHz),
+                (baseW, baseH, 120),
+                (hd.W, hd.H, 60),
                 (clear.W, clear.H, 60),
-                (smooth.W, smooth.H, 60),
-                (targetW, targetH, targetHz), (targetW, targetH, 60)
+                (smooth.W, smooth.H, 60)
             };
 
             var status = InspectStatus();
@@ -506,7 +513,7 @@ public static class VirtualDisplayManager
                 {
                     bool applied = ApplyDisplayMode(dev, targetW, targetH, targetHz)
                                    || ApplyDisplayMode(dev, targetW, targetH, 60);
-                    log($"[自动虚拟屏] 已匹配手机全屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, applied={applied})");
+                    log($"[自动虚拟屏] 已瞬时匹配手机全屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, applied={applied})");
                     return (true, false, dev);
                 }
 
@@ -526,18 +533,57 @@ public static class VirtualDisplayManager
             // Virtual display is NOT active yet — auto-create & match phone fullscreen right now!
             if (SystemIntegrationService.IsRunningAsAdministrator() && Directory.Exists(vddDriverDir))
             {
-                log($"[自动虚拟屏] 检测到手机接入 ({baseW}×{baseH})，正在自动创建虚拟屏并匹配 {targetW}×{targetH}@{targetHz}Hz...");
+                log($"[自动虚拟屏] 检测到手机接入 ({baseW}×{baseH})，正在自动开启虚拟屏并匹配 {targetW}×{targetH}@{targetHz}Hz...");
                 string gpu = DetectPrimaryHardwareGpuName();
                 WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes);
                 await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes), ct).ConfigureAwait(false);
                 var after = InspectStatus();
                 if (after.HasActiveVirtualDisplay)
                 {
-                    log($"[自动虚拟屏] 虚拟屏创建成功并已全屏匹配手机: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode})");
+                    log($"[自动虚拟屏] 虚拟屏开启成功并已满屏匹配手机: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode})");
                     return (true, true, after.ActiveVirtualDisplayName);
                 }
             }
             return (false, false, "");
+        }
+        finally
+        {
+            AutoVddLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Cleanly disables ONLY MttVDD (Virtual Display Driver) when remote streaming disconnects,
+    /// immediately restoring the PC to its native physical screen(s) with zero flicker or stray monitors.
+    /// </summary>
+    public static async Task<bool> DisableVirtualDisplaySilentAsync(Action<string> log, bool restoreInternal = false, CancellationToken ct = default)
+    {
+        await AutoVddLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var before = InspectStatus();
+            if (!before.HasActiveVirtualDisplay && before.DriverNodeDisabled && before.DriverProblemCode == CM_PROB_DISABLED)
+            {
+                return true; // Already cleanly disabled!
+            }
+            if (!SystemIntegrationService.IsRunningAsAdministrator())
+            {
+                log("[自动虚拟屏] 当前非管理员权限，跳过自动关闭虚拟屏");
+                return false;
+            }
+
+            int rc = await Task.Run(() => RunElevatedDisable(log, restoreInternal), ct).ConfigureAwait(false);
+            for (int i = 0; i < 8; i++)
+            {
+                var st = InspectStatus();
+                if (!st.HasActiveVirtualDisplay)
+                {
+                    log("[自动虚拟屏] 已自动关闭虚拟屏幕，本机已恢复原生实体显示器");
+                    return true;
+                }
+                await Task.Delay(300, ct).ConfigureAwait(false);
+            }
+            return rc == 0;
         }
         finally
         {
@@ -611,11 +657,12 @@ public static class VirtualDisplayManager
 
             if (!after.HasActiveVirtualDisplay && after.DriverNodeInstalled && !after.DriverNodeDisabled && after.DriverProblemCode == 0)
             {
-                LogBoth("虚拟显示器驱动已启动但尚未附加到桌面，正在调用 DisplaySwitch.exe /extend ...");
+                LogBoth("虚拟显示器驱动已启动但尚未附加到桌面，正在调用 SetDisplayConfig + DisplaySwitch /extend ...");
+                try { SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SDC_APPLY | SDC_TOPOLOGY_EXTEND); } catch { }
                 RunProcess("DisplaySwitch.exe", "/extend", LogBoth);
-                for (int i = 0; i < 6 && !after.HasActiveVirtualDisplay; i++)
+                for (int i = 0; i < 8 && !after.HasActiveVirtualDisplay; i++)
                 {
-                    Thread.Sleep(500);
+                    Thread.Sleep(450);
                     after = InspectStatus();
                 }
             }
@@ -630,6 +677,10 @@ public static class VirtualDisplayManager
                 if (ApplyDisplayMode(after.ActiveVirtualDisplayName, targetW, targetH, targetHz))
                 {
                     LogBoth($"已将虚拟显示器 {after.ActiveVirtualDisplayName} 设为 {targetW}x{targetH} @ {targetHz}Hz！");
+                }
+                else if (ApplyDisplayMode(after.ActiveVirtualDisplayName, targetW, targetH, 60))
+                {
+                    LogBoth($"已将虚拟显示器 {after.ActiveVirtualDisplayName} 设为 {targetW}x{targetH} @ 60Hz！");
                 }
                 else if (ApplyDisplayMode(after.ActiveVirtualDisplayName, 2560, 1440, 120))
                 {
@@ -733,6 +784,14 @@ public static class VirtualDisplayManager
         }
         log($"管理员虚拟显示器操作完成 (exit={proc.ExitCode})");
         return proc.ExitCode == 0;
+    }
+
+    /// <summary>
+    /// Reads ONLY the active sunshine.log to find the live device_id GUID for targetDisplayName in the current run.
+    /// </summary>
+    public static string? TryFindCurrentRunSunshineDeviceId(string sunshineLogPath, string? targetDisplayName)
+    {
+        return File.Exists(sunshineLogPath) ? ParseSunshineDeviceIdFromSingleLog(sunshineLogPath, targetDisplayName) : null;
     }
 
     /// <summary>
@@ -1000,6 +1059,8 @@ public static class VirtualDisplayManager
     private const int DM_DISPLAYFREQUENCY = 0x00400000;
     private const int CDS_UPDATEREGISTRY = 0x01;
     private const int DISP_CHANGE_SUCCESSFUL = 0;
+    private const uint SDC_TOPOLOGY_EXTEND = 0x00000004;
+    private const uint SDC_APPLY = 0x00000080;
 
     private const uint DIGCF_PRESENT = 0x02;
     private const uint DICD_GENERATE_ID = 0x01;
@@ -1079,6 +1140,9 @@ public static class VirtualDisplayManager
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int ChangeDisplaySettingsExW(string lpszDeviceName, ref DEVMODEW lpDevMode, IntPtr hwnd, int dwflags, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int SetDisplayConfig(uint numPathArrayElements, IntPtr pathArray, uint numModeInfoArrayElements, IntPtr modeInfoArray, uint flags);
 
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, string? enumerator, IntPtr hwndParent, uint flags);

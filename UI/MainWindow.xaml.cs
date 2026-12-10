@@ -100,7 +100,8 @@ public partial class MainWindow : Window
         _transfers.RecordsChanged += () => Dispatcher.BeginInvoke(RefreshTransfersUi);
         _coordinator.DevicesUpdated += () => Dispatcher.BeginInvoke(() => _ = RefreshAllDevicesAsync());
         _coordinator.PasscodeAutoRotated += () => Dispatcher.BeginInvoke(RefreshAssistPasscodeDisplay);
-        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(UpdateStatusPills);
+        _coordinator.VirtualDisplayStateChanged += () => Dispatcher.BeginInvoke(RefreshDisplayUi);
+        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); });
         _tunnel.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
 
         ApplyTheme(string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase));
@@ -895,10 +896,10 @@ public partial class MainWindow : Window
             }
             else if (st.DriverNodeInstalled)
             {
-                LblTileVdd.Text = "未启用";
-                LblHomeVddBadge.Text = "可一键开启";
-                LblHomeVddDesc.Text = "已检测到 MttVDD 虚拟屏驱动，点击下方一键开启 2K 120Hz + 手机原生满屏模式。";
-                LblSetVddBadge.Text = "○ 驱动已安装(未启用)";
+                LblTileVdd.Text = "自动待机";
+                LblHomeVddBadge.Text = "连接自启";
+                LblHomeVddDesc.Text = "虚拟屏驱动已就绪：手机连接时将自动开启并匹配手机全屏分辨率，断开连接后自动关闭恢复实体屏。";
+                LblSetVddBadge.Text = "○ 待机中 (连接自动开启)";
             }
             else
             {
@@ -952,8 +953,17 @@ public partial class MainWindow : Window
         BtnVddSetup.IsEnabled = false;
         try
         {
-            AppendLog("正在请求管理员权限以创建/启用 2K 120Hz 虚拟显示器...");
-            bool ok = await VirtualDisplayManager.LaunchElevatedActionAsync($"--vdd-setup \"{_extractor.VddDir}\"", AppendLog);
+            bool ok;
+            if (SystemIntegrationService.IsRunningAsAdministrator())
+            {
+                AppendLog("正在配置并启用 2K 120Hz / 手机满屏虚拟显示器...");
+                ok = await Task.Run(() => VirtualDisplayManager.RunElevatedSetup(_extractor.VddDir, AppendLog) == 0);
+            }
+            else
+            {
+                AppendLog("正在请求管理员权限以创建/启用 2K 120Hz 虚拟显示器...");
+                ok = await VirtualDisplayManager.LaunchElevatedActionAsync($"--vdd-setup \"{_extractor.VddDir}\"", AppendLog);
+            }
             await Task.Delay(1000);
             RefreshDisplayUi();
             var st = VirtualDisplayManager.InspectStatus();
@@ -1020,7 +1030,14 @@ public partial class MainWindow : Window
         BtnVddDisable.IsEnabled = false;
         try
         {
-            await VirtualDisplayManager.LaunchElevatedActionAsync("--vdd-disable", AppendLog);
+            if (SystemIntegrationService.IsRunningAsAdministrator())
+            {
+                await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(AppendLog, restoreInternal: false);
+            }
+            else
+            {
+                await VirtualDisplayManager.LaunchElevatedActionAsync("--vdd-disable", AppendLog);
+            }
             await Task.Delay(700);
             _settings.Current.VirtualDisplayOutputName = "";
             _settings.Current.PrivacyBlackScreen = false;
@@ -1039,7 +1056,14 @@ public partial class MainWindow : Window
         try
         {
             AppendLog("正在执行紧急恢复：切换回单物理屏并关闭虚拟显示器...");
-            await VirtualDisplayManager.LaunchElevatedActionAsync("--vdd-restore-physical", AppendLog);
+            if (SystemIntegrationService.IsRunningAsAdministrator())
+            {
+                await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(AppendLog, restoreInternal: true);
+            }
+            else
+            {
+                await VirtualDisplayManager.LaunchElevatedActionAsync("--vdd-restore-physical", AppendLog);
+            }
             await Task.Delay(700);
             _settings.Current.VirtualDisplayOutputName = "";
             _settings.Current.PrivacyBlackScreen = false;

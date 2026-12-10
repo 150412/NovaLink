@@ -270,6 +270,9 @@ public class StreamActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean destroyed = new AtomicBoolean(false);
     private final AtomicBoolean streamStarted = new AtomicBoolean(false);
+    private final AtomicBoolean releaseDisplaySent = new AtomicBoolean(false);
+    private volatile boolean isSwitchingStream = false;
+    private volatile GameStreamHttp activeHttpClient = null;
     private final AtomicInteger decodedFrameCounter = new AtomicInteger(0);
     private volatile boolean isWanPenetration = false;
     private volatile String activeRouteTag = "UDP LAN";
@@ -410,17 +413,21 @@ public class StreamActivity extends Activity {
                 getWindowManager().getDefaultDisplay().getRealMetrics(dm);
                 rw = dm.widthPixels; rh = dm.heightPixels;
             }
-            phoneNativeW = align16(Math.max(rw, rh));
-            phoneNativeH = align16(Math.min(rw, rh));
+            int rawW = Math.max(rw, rh);
+            int rawH = Math.min(rw, rh);
+            double aspect = (double) rawW / Math.max(1, rawH);
+            int cappedH = Math.min(rawH, 1440);
+            phoneNativeH = align8Height(cappedH);
+            phoneNativeW = align8Width((int) Math.round(phoneNativeH * aspect));
         } catch (Throwable ignored) {}
     }
 
     /**
-     * Computes exact phone-aspect-ratio 16-aligned dimensions for all 4 quality tiers:
+     * Computes exact phone-aspect-ratio 8-aligned dimensions (1:1 match for 2352x1080 & 3120x1440!) for all 4 quality tiers:
      *   0 = 原画 (Native 100% phone resolution @ 120Hz, 45 Mbps)
-     *   1 = 高清 (~1088p height, exact phone ratio @ 60Hz, 16 Mbps)
-     *   2 = 清晰 (~816p height, exact phone ratio @ 60Hz, 8 Mbps)
-     *   3 = 流畅 (~608p height, exact phone ratio @ 60Hz, 4 Mbps - weak network lowest latency!)
+     *   1 = 高清 (~1080p height, exact phone ratio @ 60Hz, 16 Mbps)
+     *   2 = 清晰 (~808p height, exact phone ratio @ 60Hz, 8 Mbps)
+     *   3 = 流畅 (~600p height, exact phone ratio @ 60Hz, 4 Mbps - weak network lowest latency!)
      * Every single tier preserves the exact phone screen ratio so fullscreen has ZERO black bars & ZERO distortion.
      */
     private void applyQualityLevelParams(int level) {
@@ -437,26 +444,26 @@ public class StreamActivity extends Activity {
                 targetKbps = 45000;
                 break;
             case 1: // 高清
-                targetH = Math.min(phoneNativeH, 1088);
+                targetH = Math.min(phoneNativeH, 1080);
                 targetFps = 60;
                 targetKbps = 16000;
                 break;
             case 2: // 清晰
-                targetH = Math.min(phoneNativeH, 816);
+                targetH = Math.min(phoneNativeH, 808);
                 targetFps = 60;
                 targetKbps = 8000;
                 break;
             default: // 流畅 (弱网低延迟)
-                targetH = Math.min(phoneNativeH, 608);
+                targetH = Math.min(phoneNativeH, 600);
                 targetFps = 60;
                 targetKbps = 4000;
                 break;
         }
-        requestedHeight = align16(targetH);
-        requestedWidth = align16((int) Math.round(requestedHeight * aspect));
+        requestedHeight = align8Height(targetH);
+        requestedWidth = align8Width((int) Math.round(requestedHeight * aspect));
         if (qualityLevel == 0) {
-            requestedWidth = align16(phoneNativeW);
-            requestedHeight = align16(phoneNativeH);
+            requestedWidth = align8Width(phoneNativeW);
+            requestedHeight = align8Height(phoneNativeH);
         }
         requestedFps = targetFps;
         requestedBitrateKbps = targetKbps;
@@ -540,14 +547,18 @@ public class StreamActivity extends Activity {
     }
 
     private void exitStreamGracefully(boolean openTransferTab) {
+        isSwitchingStream = false;
         persistStreamPreferences();
-        if (streamStarted.get() && !activeResolvedHost.isEmpty()) {
-            if (muteHostDuringStream && restoreHostAudioOnExit) {
-                sendHostRemoteAction("unmute", false);
+        if (!activeResolvedHost.isEmpty()) {
+            if (streamStarted.get()) {
+                if (muteHostDuringStream && restoreHostAudioOnExit) {
+                    sendHostRemoteAction("unmute", false);
+                }
+                if (lockHostOnExit) {
+                    sendHostRemoteAction("lock", false);
+                }
             }
-            if (lockHostOnExit) {
-                sendHostRemoteAction("lock", false);
-            }
+            notifyPcReleaseDisplayOnce("user_exit");
         }
         if (openTransferTab) {
             Intent res = new Intent();
@@ -557,9 +568,35 @@ public class StreamActivity extends Activity {
         finish();
     }
 
-    private static int align16(int v) {
+    private void notifyPcReleaseDisplayOnce(final String reason) {
+        if (activeResolvedHost.isEmpty()) return;
+        if (!releaseDisplaySent.compareAndSet(false, true)) return;
+        final String host = activeResolvedHost;
+        final int cPort = activeCoordPort;
+        final String auth = endpoint != null && endpoint.auth != null ? endpoint.auth : "";
+        final GameStreamHttp httpRef = activeHttpClient;
+        new Thread(() -> {
+            if (httpRef != null) {
+                try { httpRef.cancelCurrentApp(); } catch (Throwable ignored) {}
+            }
+            try {
+                String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + cPort + "/api/v1/release-display";
+                JSONObject body = new JSONObject();
+                body.put("auth", auth);
+                body.put("reason", reason);
+                GameStreamHttp.postJson(url, body.toString(), 4000);
+            } catch (Throwable ignored) {}
+        }, "MoonShine-ReleaseVdd").start();
+    }
+
+    private static int align8Width(int v) {
         int clamped = Math.max(640, v);
-        return (clamped / 16) * 16;
+        return (clamped / 8) * 8;
+    }
+
+    private static int align8Height(int v) {
+        int clamped = Math.max(480, v);
+        return (clamped / 8) * 8;
     }
 
     @Override
@@ -696,7 +733,9 @@ public class StreamActivity extends Activity {
             }
         }
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(targetW, targetH, Gravity.CENTER);
+        FrameLayout.LayoutParams lp = (!avoidCutout && scaleMode == SCALE_STRETCH_FILL)
+                ? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
+                : new FrameLayout.LayoutParams(targetW, targetH, Gravity.CENTER);
         if (avoidCutout) {
             lp.leftMargin = padL;
             lp.topMargin = padT;
@@ -723,7 +762,7 @@ public class StreamActivity extends Activity {
                     if (avoidCutout) mainHandler.post(this::updateSurfaceLayout);
                 }
             }
-            return insets;
+            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : insets;
         });
         rootLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
@@ -2269,8 +2308,8 @@ public class StreamActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("选择串流分辨率")
                 .setItems(labels, (d, which) -> {
-                    requestedWidth = align16(dims[which][0]);
-                    requestedHeight = align16(dims[which][1]);
+                    requestedWidth = align8Width(dims[which][0]);
+                    requestedHeight = align8Height(dims[which][1]);
                     width = requestedWidth;
                     height = requestedHeight;
                     displayConfigDirty = true;
@@ -2840,6 +2879,8 @@ public class StreamActivity extends Activity {
     // ==================== PARALLEL MULTI-ROUTE RACING & CONNECTION WORKER ====================
 
     private void restartStreamNow() {
+        isSwitchingStream = true;
+        releaseDisplaySent.set(false);
         streamStarted.set(false);
         mainHandler.post(() -> {
             errorActionsRow.setVisibility(View.GONE);
@@ -2879,18 +2920,18 @@ public class StreamActivity extends Activity {
         if (!isWanPenetration || !p2pSmartOpt) return;
         // Preserve exact phone aspect ratio even when capping WAN resolution/bitrate!
         double aspect = (double) phoneNativeW / Math.max(1, phoneNativeH);
-        if (qualityLevel == 0 && requestedHeight > 1088) {
-            height = align16(1088);
-            width = align16((int) Math.round(height * aspect));
+        if (qualityLevel == 0 && requestedHeight > 1080) {
+            height = align8Height(1080);
+            width = align8Width((int) Math.round(height * aspect));
         }
         fps = Math.min(requestedFps, 60);
         int wanCapKbps = qualityLevel == 0 ? 20000 : (qualityLevel == 1 ? 10000 : (qualityLevel == 2 ? 6000 : 4000));
         bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
     }
 
-    private void preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps) {
+    private boolean preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps) {
         try {
-            setStatus("正在匹配电脑虚拟屏 (" + targetW + "×" + targetH + " 满屏)...");
+            setStatus("正在开启电脑虚拟屏并匹配全屏 (" + targetW + "×" + targetH + ")...");
             String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + activeCoordPort + "/api/v1/prepare-display";
             JSONObject body = new JSONObject();
             body.put("width", targetW);
@@ -2899,15 +2940,30 @@ public class StreamActivity extends Activity {
             body.put("phoneW", phoneNativeW);
             body.put("phoneH", phoneNativeH);
             body.put("auth", endpoint.auth != null ? endpoint.auth : "");
-            GameStreamHttp.postJson(url, body.toString(), 15000);
+            String resp = GameStreamHttp.postJson(url, body.toString(), 28000);
+            if (resp != null && !resp.isEmpty()) {
+                JSONObject j = new JSONObject(resp);
+                boolean active = j.optBoolean("virtualDisplayActive", false);
+                boolean reloaded = j.optBoolean("reloadedSunshine", false);
+                if (active) {
+                    setStatus("虚拟屏已开启 (" + targetW + "×" + targetH + ")，正在建立满屏串流...");
+                }
+                if (reloaded) {
+                    try { Thread.sleep(350); } catch (InterruptedException ignored) {}
+                }
+                return active;
+            }
         } catch (Throwable ignored) {
             // Gracefully proceed even if host is an older version without /api/v1/prepare-display
         }
+        return false;
     }
 
     private void startConnectionWorker() {
         new Thread(() -> {
             try {
+                isSwitchingStream = false;
+                releaseDisplaySent.set(false);
                 String activeHost = resolveTargetHostParallel();
                 activeResolvedHost = activeHost;
                 if (destroyed.get()) return;
@@ -2942,7 +2998,21 @@ public class StreamActivity extends Activity {
 
                 setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」满屏 (" + width + "×" + height + " @" + fps + "Hz)...");
                 GameStreamHttp http = new GameStreamHttp(activeHost, activeHttpPort, activeHttpsPort, keyStore, serverCert);
-                GameStreamHttp.ServerInfo info = http.getServerInfo(true);
+                activeHttpClient = http;
+                GameStreamHttp.ServerInfo info = null;
+                Exception lastInfoErr = null;
+                for (int attempt = 0; attempt < 3 && !destroyed.get(); attempt++) {
+                    try {
+                        info = http.getServerInfo(true);
+                        break;
+                    } catch (Exception ex) {
+                        lastInfoErr = ex;
+                        try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+                    }
+                }
+                if (info == null) {
+                    throw lastInfoErr != null ? lastInfoErr : new IllegalStateException("无法连接 Sunshine 串流服务");
+                }
                 List<GameStreamHttp.AppInfo> apps = http.getAppList();
                 if (apps.isEmpty()) {
                     throw new IllegalStateException("被控端未配置可串流应用");
@@ -3361,6 +3431,9 @@ public class StreamActivity extends Activity {
             virtualControls.setStreamActive(false);
             virtualControls.releaseAll();
         }
+        if (!isSwitchingStream) {
+            notifyPcReleaseDisplayOnce("activity_destroy");
+        }
         new Thread(() -> {
             try { MoonBridge.interruptConnection(); } catch (Throwable ignored) {}
             synchronized (MoonBridge.class) {
@@ -3417,6 +3490,9 @@ public class StreamActivity extends Activity {
                     codec.reset();
                     codec.configure(fallback, surface, null, 0);
                 }
+                try {
+                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                } catch (Throwable ignored) {}
                 return 0;
             } catch (Exception e) {
                 LimeLog.severe("MediaCodec setup failed: " + e.getMessage());
