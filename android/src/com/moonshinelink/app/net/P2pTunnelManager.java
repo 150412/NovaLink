@@ -137,7 +137,7 @@ public class P2pTunnelManager {
         sb.append("default_protocol = \"udp\"\n");
         sb.append("no_tun = true\n");
         sb.append("bind_device = false\n");
-        sb.append("disable_ipv6 = true\n");
+        sb.append("enable_ipv6 = false\n");
         sb.append("enable_encryption = true\n");
         sb.append("latency_first = true\n");
         sb.append("multi_thread = true\n");

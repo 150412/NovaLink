@@ -42,7 +42,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "4.0.0";
+    public const string AppVersionString = "4.0.1";
     public const string DefaultP2pRelays = "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010";
     public int ConfigSchemaVersion { get; set; } = 0;
 

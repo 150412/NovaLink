@@ -178,7 +178,7 @@ public sealed class EasyTierManager : IDisposable
         sb.AppendLine($"default_protocol = \"{defaultProto}\"");
         sb.AppendLine("no_tun = true");
         sb.AppendLine("bind_device = true");
-        sb.AppendLine("disable_ipv6 = true");
+        sb.AppendLine("enable_ipv6 = false");
         sb.AppendLine("enable_encryption = true");
         sb.AppendLine("latency_first = true");
         sb.AppendLine("multi_thread = true");
@@ -312,7 +312,7 @@ public sealed class EasyTierManager : IDisposable
         sb.AppendLine("default_protocol = \"udp\"");
         sb.AppendLine("no_tun = true");
         sb.AppendLine("bind_device = true");
-        sb.AppendLine("disable_ipv6 = true");
+        sb.AppendLine("enable_ipv6 = false");
         sb.AppendLine("enable_encryption = true");
         sb.AppendLine("latency_first = true");
         sb.AppendLine("multi_thread = true");
