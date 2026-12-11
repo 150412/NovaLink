@@ -359,7 +359,7 @@
                                 <Button x:Name="BtnSetTab2" Content="操控" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="2"/>
                                 <Button x:Name="BtnSetTab3" Content="安全" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="3"/>
                                 <Button x:Name="BtnSetTab4" Content="网络" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="4"/>
-                                <Button x:Name="BtnSetTab5" Content="⚡ 异地低延迟" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="5"/>
+                                <Button x:Name="BtnSetTab5" Content="🛡 异地 VPN" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="5"/>
                                 <Button x:Name="BtnSetTab6" Content="端口映射" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="6"/>
                                 <Button x:Name="BtnSetTab7" Content="关于日志" Style="{StaticResource GtSubTabBtn}" Click="SetTab_Click" Tag="7"/>
                             </StackPanel>
@@ -373,7 +373,7 @@
                                 CornerRadius="12" Padding="4,2" Margin="0,0,8,0"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="⚡" ToolTip="异地低延迟 / P2P 打洞中心" Style="{StaticResource ChromeBtn}" Click="QuickGoTunnel_Click"/>
+                                <Button Content="🛡" ToolTip="内置异地虚拟局域网 VPN 中心" Style="{StaticResource ChromeBtn}" Click="QuickGoTunnel_Click"/>
                                 <Button Content="📺" ToolTip="超级虚拟屏中心" Style="{StaticResource ChromeBtn}" Click="QuickGoVdd_Click"/>
                                 <Button Content="⌨" ToolTip="桌面悬浮虚拟按键盘" Style="{StaticResource ChromeBtn}" Click="OpenVirtualKeypad_Click"/>
                                 <Button x:Name="BtnTopTheme" Content="🌙" ToolTip="切换浅色 / 深色主题" Style="{StaticResource ChromeBtn}" Click="ToggleTheme_Click"/>
@@ -457,8 +457,8 @@
                         <Border Grid.Row="2" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="10,8" Cursor="Hand"
                                 MouseLeftButtonUp="SidebarQuickP2p_Click">
                             <StackPanel>
-                                <TextBlock Text="⚡ 免公网 / 免 IPv6" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
-                                <TextBlock x:Name="LblSidebarP2pBadge" Text="智能 P2P 直连引擎运行中" FontSize="10.5"
+                                <TextBlock Text="🛡 内置异地 VPN" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                <TextBlock x:Name="LblSidebarP2pBadge" Text="双端同网段虚拟网卡初始化中" FontSize="10.5"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Border>
@@ -566,7 +566,7 @@
                                                 <Button Content="📋 复制" Style="{StaticResource GtGhostBtn}" Padding="10,5" Margin="0,0,0,2" Click="CopyInvite_Click"/>
                                             </StackPanel>
 
-                                            <TextBlock x:Name="LblHomeP2pSummary" Text="⚡ 异地低延迟 P2P UDP 打洞引擎探测中..."
+                                            <TextBlock x:Name="LblHomeP2pSummary" Text="🛡 正在初始化双端同网段虚拟网卡 VPN (10.144.88.1)..."
                                                        FontSize="12" Foreground="{DynamicResource AccentSoftTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
 
@@ -890,7 +890,7 @@
                             <Grid Margin="0,0,0,14">
                                 <StackPanel>
                                     <TextBlock Text="远程协助与异地接入" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock Text="扫码或输入 9 位识别码即可跨网低延迟直连（内置防代理 UDP 打洞 + Tailscale/FRP 自动路由），彻底摆脱 IPv6 限制"
+                                    <TextBlock Text="扫码或输入 9 位识别码即可接入内置 VPN 虚拟局域网，使电脑与手机处于同一 10.144.88.x 网段直连"
                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -1028,8 +1028,8 @@
                                         <Image x:Name="QrImage" Width="150" Height="150" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="📱 手机扫码免 PIN 一键秒连" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="二维码同时写入本机局域网、9 位 P2P 房间号、Tailscale/FRP 地址。出门切 5G 流量无需公网 IP 也无需 IPv6，自动完成国内 UDP 打洞直连。"
+                                        <TextBlock Text="📱 手机扫码一键加入同一 VPN 局域网" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="扫码后手机端自动拉起系统 VPN 虚拟网卡并与电脑处于同一 10.144.88.x 加密局域网，出门 5G 流量免配置稳定低延迟远控。"
                                                    FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,12"/>
                                         <StackPanel Orientation="Horizontal">
                                             <Button Content="🔄 刷新安全令牌" Style="{StaticResource GtGhostBtn}" Click="RefreshQr_Click"/>
@@ -1548,8 +1548,8 @@
                                     <Border Height="1" Background="{DynamicResource DividerBrush}"/>
                                     <Grid Height="56">
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="启用异地低延迟 UDP P2P 打洞引擎 (免公网 / 免 IPv6 推荐)" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="绑定物理网卡并自动绕过 Clash/FlClash 代理，直连国内 STUN 与信令打洞" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="启用内置异地组网 VPN（双端虚拟网卡同网段直连）" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="自动创建电脑 Wintun 虚拟网卡 (10.144.88.1) 并绕过 Clash/FlClash 代理，与手机端 VPN 处于同一网段" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwNetP2pHost" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwNetP2pHost_Click"/>
                                     </Grid>
@@ -1591,44 +1591,40 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- TAB 5: 异地低延迟 / 穿透中心 (Smart Anti-Proxy P2P + Tailscale/ZeroTier + FRP + DDNS) -->
+                            <!-- TAB 5: 内置双端同网段虚拟网卡 VPN 中心 -->
                             <StackPanel x:Name="SetPanel5" Visibility="Collapsed">
                                 <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,12">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="⚡ 异地低延迟直连与穿透中心" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <TextBlock Text="🛡 内置异地组网 VPN（双端虚拟网卡同网段）" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                     <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="8,2.5" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                        <TextBlock x:Name="LblTunnelHeroState" Text="正在探测直连通道..." FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                                        <TextBlock x:Name="LblTunnelHeroState" Text="正在检测虚拟网卡..." FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="当运营商光猫屏蔽 IPv6 时，自动通过「物理网卡防代理 UDP 打洞」+ Tailscale/ZeroTier 组网 + FRP 多路并发直连"
+                                                <TextBlock Text="电脑端创建 Wintun 虚拟网卡 (10.144.88.1/24)，手机端通过系统 VpnService 接入同一虚拟局域网 (10.144.88.x)，全协议无缝直连"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
-                                            <Button Content="↻ 刷新诊断" Style="{StaticResource GtGhostBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RefreshTunnelDiag_Click"/>
+                                            <Button Content="↻ 刷新状态" Style="{StaticResource GtGhostBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RefreshTunnelDiag_Click"/>
                                         </Grid>
 
                                         <!-- Mode Pills -->
                                         <WrapPanel Margin="0,0,0,12">
-                                            <Button x:Name="BtnTunModeP2p" Content="⚡ 智能 P2P 打洞 (免 IPv6 推荐)" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="p2p_smart"/>
-                                            <Button x:Name="BtnTunModeFrp" Content="🚇 内置 FRP 穿透" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="frp"/>
-                                            <Button x:Name="BtnTunModeCustom" Content="🌐 Tailscale / DDNS 自定义" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="custom"/>
-                                            <Button x:Name="BtnTunModeIpv6" Content="📡 IPv6 / UPnP 直连" Style="{StaticResource GtChoicePill}" Margin="0,0,6,6" Click="TunnelMode_Click" Tag="ipv6_upnp"/>
-                                            <Button x:Name="BtnTunModeOff" Content="🔒 仅局域网" Style="{StaticResource GtChoicePill}" Margin="0,0,0,6" Click="TunnelMode_Click" Tag="disabled"/>
+                                            <Button x:Name="BtnTunModeP2p" Content="🛡 开启内置双端 VPN 组网 (推荐)" Style="{StaticResource GtChoicePill}" Margin="0,0,8,6" Click="TunnelMode_Click" Tag="vpn"/>
+                                            <Button x:Name="BtnTunModeOff" Content="🔒 仅局域网模式" Style="{StaticResource GtChoicePill}" Margin="0,0,0,6" Click="TunnelMode_Click" Tag="disabled"/>
                                         </WrapPanel>
 
-                                        <!-- Live Diagnostic Readout Strip -->
-                                        <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <!-- Live VPN Diagnostic Strip -->
+                                        <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12">
                                             <Grid>
                                                 <StackPanel>
-                                                    <TextBlock x:Name="LblP2pNatInfo" Text="P2P UDP 打洞：正在绑定物理网卡并探测 NAT 类型..." FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource AccentSoftTextBrush}"/>
-                                                    <TextBlock x:Name="LblTunnelOverlayInfo" Text="Tailscale / ZeroTier 自动发现：检测中..." FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,0"/>
-                                                    <TextBlock x:Name="LblTunnelIpv6Info" Text="公网 IPv6：备用" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
-                                                    <TextBlock x:Name="LblTunnelUpnpInfo" Text="路由器 UPnP：备用" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
-                                                    <TextBlock x:Name="LblTunnelFrpInfo" Text="内置 FRP v0.72：未启用" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="LblVpnNicInfo" Text="电脑虚拟网卡：正在创建 MoonShineVPN (10.144.88.1/24)..." FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                                    <TextBlock x:Name="LblP2pNatInfo" Text="组网传输：正在绑定物理网卡并探测 NAT 类型..." FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"/>
+                                                    <TextBlock x:Name="LblVpnClientCountInfo" Text="同网段互连：手机端接入后将自动分配 10.144.88.x 并直连 10.144.88.1" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                    <Button Content="🔄 重启虚拟网卡" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="RestartVpn_Click"/>
                                                     <Button Content="🛡 放行防火墙" Style="{StaticResource GtGhostBtn}" Click="Firewall_Click"/>
                                                 </StackPanel>
                                             </Grid>
@@ -1636,13 +1632,13 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Panel A: Domestic P2P Signaling & Self-Host Relay Benchmark -->
+                                <!-- Panel A: Domestic VPN Signaling & Self-Host Relay Benchmark -->
                                 <Border Style="{StaticResource GtCard}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,10">
                                             <StackPanel>
-                                                <TextBlock Text="⚡ 国内低延迟 P2P 打洞信令节点（默认仅作打洞握手，直连成功后流量零中继）" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="自动通过 AliDNS (223.5.5.5) 解析并绑定物理网卡，完全绕开 FlClash/Clash 虚拟网卡代理干扰"
+                                                <TextBlock Text="⚡ 国内低延迟 VPN 打洞与中继节点（直连成功后自动零中继）" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="自动通过 AliDNS (223.5.5.5) 绑定物理网卡解析，完全绕开 FlClash/Clash 虚拟网卡代理劫持"
                                                            FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -1674,127 +1670,8 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                             <Button Content="📋 复制自建中继 Docker 命令" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopySelfHostDocker_Click"/>
                                             <Button Content="恢复默认" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="ResetRelays_Click"/>
-                                            <Button Content="💾 保存并重载 P2P 节点" Style="{StaticResource GtPrimaryBtn}" Click="SaveRelays_Click"/>
+                                            <Button Content="💾 保存并重载 VPN 节点" Style="{StaticResource GtPrimaryBtn}" Click="SaveRelays_Click"/>
                                         </StackPanel>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Panel B: Built-in FRP v0.72 Client -->
-                                <Border x:Name="TunnelBoxFrp" Style="{StaticResource GtCard}" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <Grid Margin="0,0,0,10">
-                                            <StackPanel>
-                                                <TextBlock Text="🚇 内置官方 FRP v0.72 穿透客户端 (对称型 NAT4 终极保底)" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="如某特定 Wi-Fi 为极端对称型 NAT4 导致无法打洞，可接国内云服务器 (QUIC/KCP) 或免费 OpenFrp/SakuraFrp 稳定满速穿透"
-                                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
-                                            </StackPanel>
-                                            <CheckBox x:Name="SwFrpRawConfig" Content="粘贴第三方完整配置" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="SwFrpRawConfig_Click"/>
-                                        </Grid>
-
-                                        <StackPanel x:Name="FrpFormPanel">
-                                            <Grid Margin="0,0,0,8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="120"/>
-                                                    <ColumnDefinition Width="1.6*"/>
-                                                    <ColumnDefinition Width="10"/>
-                                                    <ColumnDefinition Width="90"/>
-                                                    <ColumnDefinition Width="100"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="FRP 服务器地址" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpServerAddr" Grid.Column="1" Style="{StaticResource GtInput}"/>
-                                                <TextBlock Grid.Column="3" Text="服务端口" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpServerPort" Grid.Column="4" Style="{StaticResource GtInput}" Text="7000"/>
-                                            </Grid>
-
-                                            <Grid Margin="0,0,0,8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="120"/>
-                                                    <ColumnDefinition Width="1.4*"/>
-                                                    <ColumnDefinition Width="10"/>
-                                                    <ColumnDefinition Width="90"/>
-                                                    <ColumnDefinition Width="1*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="认证 Token" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpToken" Grid.Column="1" Style="{StaticResource GtInput}"/>
-                                                <TextBlock Grid.Column="3" Text="传输协议" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <ComboBox x:Name="CmbFrpProto" Grid.Column="4" Height="36" SelectedIndex="0">
-                                                    <ComboBoxItem Content="QUIC（超低延迟推荐）"/>
-                                                    <ComboBoxItem Content="KCP（弱网抗丢包）"/>
-                                                    <ComboBoxItem Content="TCP（最高兼容性）"/>
-                                                </ComboBox>
-                                            </Grid>
-
-                                            <Grid Margin="0,0,0,10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="120"/>
-                                                    <ColumnDefinition Width="1.4*"/>
-                                                    <ColumnDefinition Width="10"/>
-                                                    <ColumnDefinition Width="110"/>
-                                                    <ColumnDefinition Width="90"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="外网连接域名(选)" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpPublicHost" Grid.Column="1" Style="{StaticResource GtInput}"/>
-                                                <TextBlock Grid.Column="3" Text="端口偏移(默认0)" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBox x:Name="TxtFrpPortOffset" Grid.Column="4" Style="{StaticResource GtInput}" Text="0"/>
-                                            </Grid>
-                                        </StackPanel>
-
-                                        <StackPanel x:Name="FrpRawPanel" Visibility="Collapsed" Margin="0,0,0,10">
-                                            <TextBlock Text="直接粘贴 SakuraFrp / OpenFrp / ChmlFrp 提供的 frpc.toml 或 frpc.ini 配置内容："
-                                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-                                            <TextBox x:Name="TxtFrpRawConfig" Height="130" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
-                                                     FontFamily="Consolas" FontSize="11.5" Style="{StaticResource GtInput}"/>
-                                        </StackPanel>
-
-                                        <Grid>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button Content="📋 复制一键自建 frps 服务端命令" Style="{StaticResource GtGhostBtn}" Click="CopyFrpsScript_Click"/>
-                                                <Button Content="⏹ 停止 FRP" Style="{StaticResource GtDangerBtn}" Margin="8,0,0,0" Click="StopFrp_Click"/>
-                                            </StackPanel>
-                                            <Button Content="🚀 保存并启动 FRP 内网穿透" Style="{StaticResource GtPrimaryBtn}" HorizontalAlignment="Right" Click="SaveAndStartFrp_Click"/>
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Panel C: Custom Public Host / Tailscale / ZeroTier / IPv6 -->
-                                <Border x:Name="TunnelBoxCustom" Style="{StaticResource GtCard}" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <TextBlock Text="🌐 自定义公网 / Tailscale / DDNS 与备用 IPv6 设置" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                        <Grid Margin="0,0,0,8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="120"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="公网域名 / IP" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBox x:Name="TxtCustomPubHost" Grid.Column="1" Style="{StaticResource GtInput}" ToolTip="例如 100.x.x.x (Tailscale) 或 DDNS 域名"/>
-                                        </Grid>
-                                        <Grid Margin="0,0,0,10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="120"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="8"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="8"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="8"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="映射端口(H/S/C/R)" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBox x:Name="TxtCustomHp" Grid.Column="1" Style="{StaticResource GtInput}" Text="47989"/>
-                                            <TextBox x:Name="TxtCustomHsp" Grid.Column="3" Style="{StaticResource GtInput}" Text="47984"/>
-                                            <TextBox x:Name="TxtCustomCp" Grid.Column="5" Style="{StaticResource GtInput}" Text="47991"/>
-                                            <TextBox x:Name="TxtCustomRp" Grid.Column="7" Style="{StaticResource GtInput}" Text="48010"/>
-                                        </Grid>
-                                        <Grid>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <CheckBox x:Name="SwTunEnableIpv6" Content="附带 IPv6 地址" Style="{StaticResource GtSwitch}" Margin="0,0,14,0" Click="SaveTunnelSwitches_Click"/>
-                                                <CheckBox x:Name="SwTunAutoUpnp" Content="尝试 UPnP 自动映射" Style="{StaticResource GtSwitch}" Click="SaveTunnelSwitches_Click"/>
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button Content="📋 复制 IPv6" Style="{StaticResource GtGhostBtn}" Margin="0,0,8,0" Click="CopyPublicIpv6_Click"/>
-                                                <Button Content="💾 保存自定义穿透地址" Style="{StaticResource GtPrimaryBtn}" Click="SaveCustomTunnel_Click"/>
-                                            </StackPanel>
-                                        </Grid>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -1848,8 +1725,8 @@
                                             <Image Source="pack://application:,,,/Assets/app_logo.png" Width="48" Height="48"
                                                    RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="月光闪连 MoonShineLink v4.0.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="低延迟无公网 P2P 打洞 + 全自动手机满屏虚拟屏 + UU 风格全功能远控（远程开机 / 终端 / 防窥 / 文件互传）"
+                                                <TextBlock Text="月光闪连 MoonShineLink v5.0.0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="双端同网段内置虚拟网卡 VPN (10.144.88.x) + 全自动手机满屏虚拟屏 + UU 风格全功能远控"
                                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </StackPanel>

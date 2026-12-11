@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Web;
@@ -18,13 +19,12 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private readonly Action<string> _log;
 
     private WebApplication? _app;
-    private string _qrToken = SettingsStore.GenerateSecretToken(16);
     private readonly object _vddLifecycleLock = new();
     private CancellationTokenSource? _vddAutoCloseCts;
     private CancellationTokenSource? _vddOrphanWatchCts;
     private volatile bool _vddOpenedForRemoteSession;
 
-    public string CurrentQrToken => _qrToken;
+    public string CurrentQrToken => EnsurePersistedQrToken();
     public event Action? DevicesUpdated;
     public event Action? PasscodeAutoRotated;
     public event Action? VirtualDisplayStateChanged;
@@ -134,7 +134,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     {
         if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
         var st = VirtualDisplayManager.InspectStatus();
-        if (!st.HasActiveVirtualDisplay && st.DriverNodeDisabled)
+        if (!st.HasActiveMttVdd && st.DriverNodeDisabled)
         {
             _vddOpenedForRemoteSession = false;
             return;
@@ -171,17 +171,28 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     {
         if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
         var st = VirtualDisplayManager.InspectStatus();
-        if (_vddOpenedForRemoteSession || st.HasActiveVirtualDisplay)
+        if (_vddOpenedForRemoteSession || st.HasActiveMttVdd)
         {
             // 4.8s debounce: quality switching (原画<->高清<->清晰<->流畅) calls /prepare-display within ~1.5s and cancels this cleanly
             ScheduleVddAutoClose(TimeSpan.FromSeconds(4.8), "检测到远程客户端断开连接");
         }
     }
 
+    private string EnsurePersistedQrToken()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.Current.QrAuthToken))
+        {
+            _settings.Current.QrAuthToken = SettingsStore.GenerateSecretToken(16);
+            _settings.Save();
+        }
+        return _settings.Current.QrAuthToken;
+    }
+
     public string RefreshQrToken()
     {
-        _qrToken = SettingsStore.GenerateSecretToken(16);
-        return _qrToken;
+        _settings.Current.QrAuthToken = SettingsStore.GenerateSecretToken(16);
+        _settings.Save();
+        return _settings.Current.QrAuthToken;
     }
 
     public string BuildConnectUrl(string? preferredLanIp = null)
@@ -190,9 +201,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             ? preferredLanIp
             : (LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() ?? "127.0.0.1");
         string encName = Uri.EscapeDataString(_settings.Current.EffectiveDeviceName);
-        string th = _tunnel.EffectiveTunnelHost;
-        string overlayIp = _tunnel.DetectedOverlayVpnIp;
-        string ipv6 = _tunnel.EffectiveIpv6;
+        string qrToken = EnsurePersistedQrToken();
         string mac = SystemIntegrationService.GetPrimaryMacAddress();
         if (!mac.Contains(':')) mac = "";
 
@@ -200,38 +209,70 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         sb.Append($"http://{ip}:{_settings.Current.CoordinatorPort}/connect");
         sb.Append($"?id={_settings.Current.DeviceId}");
         sb.Append($"&name={encName}");
-        sb.Append($"&auth={Uri.EscapeDataString(_qrToken)}");
-        if (_tunnel.EffectiveHttpPort != 47989)
-            sb.Append($"&hp={_tunnel.EffectiveHttpPort}");
-        if (_tunnel.EffectiveHttpsPort != 47984)
-            sb.Append($"&hsp={_tunnel.EffectiveHttpsPort}");
-        if (_tunnel.EffectiveCoordPort != 47991)
-            sb.Append($"&cp={_tunnel.EffectiveCoordPort}");
-        if (_tunnel.EffectiveRtspPort != 48010)
-            sb.Append($"&rp={_tunnel.EffectiveRtspPort}");
-        if (_settings.Current.EnableP2pHost)
-            sb.Append("&p2p=1");
+        sb.Append($"&auth={Uri.EscapeDataString(qrToken)}");
+        if (_settings.Current.SunshineHttpPort != 47989)
+            sb.Append($"&hp={_settings.Current.SunshineHttpPort}");
+        if (_settings.Current.SunshineHttpsPort != 47984)
+            sb.Append($"&hsp={_settings.Current.SunshineHttpsPort}");
+        if (_settings.Current.CoordinatorPort != 47991)
+            sb.Append($"&cp={_settings.Current.CoordinatorPort}");
+        sb.Append("&vpn=1&vip=10.144.88.1");
         if (_settings.Current.UseCustomRelay && !string.IsNullOrWhiteSpace(_settings.Current.CustomRelayAddress))
             sb.Append($"&r={Uri.EscapeDataString(_settings.Current.CustomRelayAddress.Trim())}");
-        if (!string.IsNullOrWhiteSpace(overlayIp))
-            sb.Append($"&ts={Uri.EscapeDataString(overlayIp)}");
-        if (!string.IsNullOrWhiteSpace(th) && !string.Equals(th, overlayIp, StringComparison.OrdinalIgnoreCase))
-            sb.Append($"&th={Uri.EscapeDataString(th)}");
-        if (!string.IsNullOrWhiteSpace(ipv6))
-            sb.Append($"&ipv6={ipv6}");
         if (!string.IsNullOrWhiteSpace(mac))
             sb.Append($"&mac={mac}");
         return sb.ToString();
     }
 
-    private bool IsAuthorized(string? rawAuth, IPAddress? remoteIp, out bool usedTempPasscode)
+    private bool IsPairedSunshineClientCert(string? clientCertSha256)
+    {
+        if (string.IsNullOrWhiteSpace(clientCertSha256)) return false;
+        string needle = clientCertSha256.Trim();
+        string statePath = Path.Combine(_settings.SunshineConfigDirectory, "sunshine_state.json");
+        if (!File.Exists(statePath)) return false;
+        try
+        {
+            string raw = File.ReadAllText(statePath, Encoding.UTF8);
+            using var doc = JsonDocument.Parse(raw);
+            if (!doc.RootElement.TryGetProperty("root", out var rootEl)
+                || !rootEl.TryGetProperty("named_devices", out var devsEl)
+                || devsEl.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+            foreach (var item in devsEl.EnumerateArray())
+            {
+                if (!item.TryGetProperty("cert", out var cEl)) continue;
+                string pem = cEl.GetString() ?? "";
+                string b64 = pem.Replace("-----BEGIN CERTIFICATE-----", "", StringComparison.Ordinal)
+                                .Replace("-----END CERTIFICATE-----", "", StringComparison.Ordinal)
+                                .Replace("\r", "").Replace("\n", "").Replace(" ", "").Trim();
+                if (string.IsNullOrEmpty(b64)) continue;
+                try
+                {
+                    byte[] der = Convert.FromBase64String(b64);
+                    string hex = Convert.ToHexString(SHA256.HashData(der));
+                    if (string.Equals(hex, needle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private bool IsAuthorized(string? rawAuth, IPAddress? remoteIp, out bool usedTempPasscode, string? clientCertSha256 = null, bool allowStaleTokenFallback = false)
     {
         usedTempPasscode = false;
         string auth = rawAuth?.Trim() ?? "";
+        string qrToken = EnsurePersistedQrToken();
 
         if (!string.IsNullOrEmpty(auth))
         {
-            if (string.Equals(auth, _qrToken, StringComparison.Ordinal))
+            if (string.Equals(auth, qrToken, StringComparison.Ordinal))
             {
                 return true;
             }
@@ -252,7 +293,15 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 usedTempPasscode = true;
                 return true;
             }
-            return false;
+            if (!allowStaleTokenFallback)
+            {
+                return false;
+            }
+        }
+
+        if (IsPairedSunshineClientCert(clientCertSha256))
+        {
+            return true;
         }
 
         return _settings.Current.AllowLanPasswordless && IsDirectNonLoopbackPrivateLan(remoteIp);
@@ -277,17 +326,19 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             deviceId = _settings.Current.DeviceId,
             hostName = _settings.Current.EffectiveDeviceName,
             sunshineReady = _sunshine.IsReady,
-            p2pRunning = _easyTier.IsHostRunning || _tunnel.IsAnyPenetrationReady,
+            p2pRunning = _easyTier.IsHostRunning,
+            vpnRunning = _easyTier.IsHostRunning,
+            vpnAdapterReady = _easyTier.IsVirtualNicReady,
+            vpnIp = EasyTierManager.HostVirtualIp,
+            vpnNatType = _easyTier.DetectedNatType,
+            vpnLatency = _easyTier.BestRelayLatency,
             p2pRelayConnected = _easyTier.IsRelayConnected,
             p2pNatType = _easyTier.DetectedNatType,
             p2pLatency = _easyTier.BestRelayLatency,
-            overlayVpnIp = _tunnel.DetectedOverlayVpnIp,
             tunnelMode = _settings.Current.TunnelMode,
-            tunnelHost = _tunnel.EffectiveTunnelHost,
-            publicIpv6 = _tunnel.EffectiveIpv6,
             allowIncoming = _settings.Current.AllowIncomingRemote,
             allowFileTransfer = _settings.Current.AllowFileTransfer,
-            virtualDisplayActive = VirtualDisplayManager.InspectStatus().HasActiveVirtualDisplay,
+            virtualDisplayActive = VirtualDisplayManager.InspectStatus().HasActiveMttVdd,
             httpPort = _settings.Current.SunshineHttpPort,
             httpsPort = _settings.Current.SunshineHttpsPort,
             coordPort = _settings.Current.CoordinatorPort
@@ -437,8 +488,9 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return Results.Json(new { ok = false, error = "参数无效" }, statusCode: 400);
             }
-            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _, req.ClientCertSha256, allowStaleTokenFallback: true))
             {
+                _log($"[自动虚拟屏] 拒绝未授权 prepare-display 请求 (来源={ctx.Connection.RemoteIpAddress}, 客户端={req.ClientName})");
                 return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
             }
 
@@ -458,6 +510,8 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             int pw = req.PhoneW >= 640 ? req.PhoneW : w;
             int ph = req.PhoneH >= 480 ? req.PhoneH : h;
 
+            _log($"[自动虚拟屏] 收到客户端 ({req.ClientName ?? "Mobile"} @ {ctx.Connection.RemoteIpAddress}) 满屏准备请求: {w}×{h}@{hz}Hz");
+
             var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
                 _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted);
 
@@ -467,6 +521,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 _vddOpenedForRemoteSession = true;
                 bool needRestart = freshlyActivated
                                    || !_sunshine.IsBoundToVirtualDisplay
+                                   || !string.Equals(_sunshine.BoundVirtualDisplayName, devName, StringComparison.OrdinalIgnoreCase)
                                    || !_settings.Current.UseVirtualDisplay
                                    || string.IsNullOrWhiteSpace(_settings.Current.VirtualDisplayOutputName);
                 if (needRestart)
@@ -481,7 +536,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     await _sunshine.RestartAsync(ctx.RequestAborted);
                     reloadedSunshine = true;
                 }
-                ArmVddOrphanWatch(TimeSpan.FromSeconds(45));
+                ArmVddOrphanWatch(TimeSpan.FromSeconds(50));
                 VirtualDisplayStateChanged?.Invoke();
             }
 
@@ -510,7 +565,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             catch { }
 
             string auth = req?.Auth ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
-            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, req?.ClientCertSha256, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
             }
@@ -518,7 +573,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             bool scheduled = false;
             if (_settings.Current.AutoCloseVirtualDisplayOnDisconnect)
             {
-                ScheduleVddAutoClose(TimeSpan.FromSeconds(1.8), "收到客户端主动断开通知");
+                ScheduleVddAutoClose(TimeSpan.FromSeconds(1.5), "收到客户端主动断开通知");
                 scheduled = true;
             }
             return Results.Json(new { ok = true, scheduledClose = scheduled });
@@ -528,7 +583,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         _app.MapGet("/api/v1/displays", (HttpContext ctx) =>
         {
             string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
-            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权访问显示器列表" }, statusCode: 401);
             }
@@ -546,7 +601,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.Json(new
             {
                 ok = true,
-                hasVirtual = vdd.HasActiveVirtualDisplay,
+                hasVirtual = vdd.HasActiveMttVdd,
                 privacyMode = _settings.Current.PrivacyBlackScreen,
                 displayMode = _settings.Current.DisplayMode,
                 displays = list
@@ -561,7 +616,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return Results.Json(new { ok = false, error = "缺少操作指令" }, statusCode: 400);
             }
-            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
             }
@@ -603,7 +658,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
             }
             string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
-            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权访问文件列表" }, statusCode: 401);
             }
@@ -626,7 +681,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             }
             string auth = ctx.Request.Query["auth"].FirstOrDefault()
                           ?? ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
-            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权上传文件" }, statusCode: 401);
             }
@@ -653,7 +708,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
             }
             string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
-            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _))
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权下载" }, statusCode: 401);
             }
@@ -778,9 +833,10 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             int hsp = int.TryParse(ctx.Request.Query["hsp"].FirstOrDefault(), out var hspv) ? hspv : _settings.Current.SunshineHttpsPort;
             int cp = int.TryParse(ctx.Request.Query["cp"].FirstOrDefault(), out var cpv) ? cpv : _settings.Current.CoordinatorPort;
 
-            string relay = ctx.Request.Query["relay"].FirstOrDefault() ?? "";
-            string relaySuffix = string.IsNullOrWhiteSpace(relay) ? "" : $"&relay={Uri.EscapeDataString(relay)}";
-            string deepLink = $"moonshine://connect?id={Uri.EscapeDataString(id)}&ip={Uri.EscapeDataString(ip)}&name={Uri.EscapeDataString(name)}&auth={Uri.EscapeDataString(auth)}&hp={hp}&hsp={hsp}&cp={cp}{relaySuffix}";
+            string relay = ctx.Request.Query["r"].FirstOrDefault() ?? ctx.Request.Query["relay"].FirstOrDefault() ?? "";
+            string vip = ctx.Request.Query["vip"].FirstOrDefault() ?? EasyTierManager.HostVirtualIp;
+            string relaySuffix = string.IsNullOrWhiteSpace(relay) ? "" : $"&r={Uri.EscapeDataString(relay)}";
+            string deepLink = $"moonshine://connect?id={Uri.EscapeDataString(id)}&ip={Uri.EscapeDataString(ip)}&name={Uri.EscapeDataString(name)}&auth={Uri.EscapeDataString(auth)}&hp={hp}&hsp={hsp}&cp={cp}&vpn=1&vip={Uri.EscapeDataString(vip)}{relaySuffix}";
             string html = BuildMobileLandingHtml(name, id, ip, deepLink, auth);
             return Results.Content(html, "text/html; charset=utf-8");
         });
@@ -815,7 +871,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>月光闪连 MoonShineLink v2.0 · 极速远控</title>
+<title>月光闪连 MoonShineLink v5.0.0 · 极速远控</title>
 <style>
 body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:linear-gradient(150deg,#EFFBF8,#E2F4F0); color:#0F172A; padding:22px; min-height:100vh; box-sizing:border-box; }
 .wrap { max-width:460px; margin:0 auto; }
@@ -833,14 +889,14 @@ code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; fo
 </head>
 <body>
 <div class="wrap">
-  <h1>月光闪连 MoonShineLink <span class="badge">v2.0</span></h1>
+  <h1>月光闪连 MoonShineLink <span class="badge">v5.0.0</span></h1>
   <p class="sub">目标主机：<strong>{{safeHost}}</strong> · 识别码 <code>{{safeId}}</code> · IP <code>{{safeIp}}</code></p>
 
   <div class="card">
-    <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v2.0（推荐）</div>
-    <p class="sub" style="margin:6px 0 10px;">全面重做 GT 风格 · 修复虚拟屏断连 · 2K 120Hz 与手机原生满屏 · 双向文件传输 · 自定义虚拟按键与宏/视角滑动</p>
+    <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v5.0.0（推荐）</div>
+    <p class="sub" style="margin:6px 0 10px;">内置异地 VPN 虚拟网卡 + 自动虚拟屏 · 2K 120Hz 与手机原生满屏 · 双向文件传输 · 自定义虚拟按键与宏/视角滑动</p>
     <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒月光闪连秒连</a>
-    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 PRO v3.0 安卓 APK</a>
+    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v5.0.0 安卓 APK</a>
   </div>
 
   <div class="card">
@@ -880,8 +936,8 @@ async function submitPin() {
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
-    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null);
-    private sealed record ReleaseDisplayRequest(string? Auth, string? Reason);
+    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null, string? ClientCertSha256 = null);
+    private sealed record ReleaseDisplayRequest(string? Auth, string? Reason, string? ClientCertSha256 = null);
     private sealed record WolRequest(string? Mac, string? Auth);
     private sealed record TerminalExecRequest(string? Command, string? Auth);
 

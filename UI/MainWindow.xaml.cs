@@ -263,24 +263,7 @@ public partial class MainWindow : Window
         SwNetPreventSleep.IsChecked = c.PreventSleep;
         SwNetLidClose.IsChecked = c.PreventSleepOnLidClose;
 
-        // Settings -> Tab 5 (内网穿透中心)
-        SwTunEnableIpv6.IsChecked = c.EnableIpv6Direct;
-        SwTunAutoUpnp.IsChecked = c.AutoEnableUpnp;
-        TxtFrpServerAddr.Text = c.FrpServerAddr;
-        TxtFrpServerPort.Text = c.FrpServerPort.ToString();
-        TxtFrpToken.Text = c.FrpAuthToken;
-        CmbFrpProto.SelectedIndex = c.FrpTransportProtocol?.ToLowerInvariant() switch { "kcp" => 1, "tcp" => 2, _ => 0 };
-        TxtFrpPublicHost.Text = c.FrpPublicHost;
-        TxtFrpPortOffset.Text = c.FrpRemotePortOffset.ToString();
-        SwFrpRawConfig.IsChecked = c.FrpUseRawConfig;
-        TxtFrpRawConfig.Text = c.FrpRawConfigText;
-        FrpFormPanel.Visibility = c.FrpUseRawConfig ? Visibility.Collapsed : Visibility.Visible;
-        FrpRawPanel.Visibility = c.FrpUseRawConfig ? Visibility.Visible : Visibility.Collapsed;
-        TxtCustomPubHost.Text = c.CustomPublicHost;
-        TxtCustomHp.Text = c.CustomHttpPort.ToString();
-        TxtCustomHsp.Text = c.CustomHttpsPort.ToString();
-        TxtCustomCp.Text = c.CustomCoordPort.ToString();
-        TxtCustomRp.Text = c.CustomRtspPort.ToString();
+        // Settings -> Tab 5 (内置双端虚拟网卡 VPN 中心)
         RefreshTunnelUi();
 
         SwUseCustomRelay.IsChecked = c.UseCustomRelay;
@@ -381,7 +364,7 @@ public partial class MainWindow : Window
             "虚拟按键盘、鼠标灵敏度与快捷键映射",
             "访问密码、自动锁屏、传输权限与已配对设备安全管控",
             "局域网发现、传输协议、远程开机 WoL 与防休眠",
-            "内置官方 FRP v0.72 内网穿透 · 公网 IPv6 直连 · 路由器 UPnP 映射 · 自定义 DDNS",
+            "内置双端同网段虚拟网卡 VPN（电脑 Wintun + 手机 VpnService 10.144.88.0/24 直连）",
             "自定义 TCP / UDP 端口转发规则",
             "月光闪连内核版本信息与实时运行日志"
         };
@@ -469,15 +452,17 @@ public partial class MainWindow : Window
             LblTopStatus.Text = "串流内核未运行";
         }
 
-        if (_tunnel.IsAnyPenetrationReady)
+        if (_easyTier.IsVirtualNicReady && _easyTier.IsHostRunning)
         {
             TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 185, 129));
-            LblTopP2p.Text = _tunnel.GetTopStatusBadgeText();
+            LblTopP2p.Text = _easyTier.HasDirectP2pClient
+                ? $"VPN 同网段 P2P ({_easyTier.BestRelayLatency})"
+                : $"VPN 就绪 (10.144.88.1)";
         }
-        else if (_tunnel.IsFrpRunning)
+        else if (_easyTier.IsHostRunning)
         {
             TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-            LblTopP2p.Text = _tunnel.GetTopStatusBadgeText();
+            LblTopP2p.Text = "VPN 虚拟网卡初始化中...";
         }
         else
         {
@@ -511,7 +496,7 @@ public partial class MainWindow : Window
             LblActiveClientDuration.Text = $"远程控制 · 连接时长 {ts}";
 
             var vdd = VirtualDisplayManager.InspectStatus();
-            LblControlledSub.Text = vdd.HasActiveVirtualDisplay
+            LblControlledSub.Text = vdd.HasActiveMttVdd
                 ? $"当前设备 {client} 正在远控 · 虚拟屏 {vdd.ActiveVirtualDisplayName} ({vdd.ActiveVirtualMode})"
                 : $"当前有 1 台设备 ({client}) 正在控制此电脑";
         }
@@ -523,23 +508,21 @@ public partial class MainWindow : Window
         string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "物理网卡直连";
         string nat = string.IsNullOrWhiteSpace(_easyTier.DetectedNatType) ? "探测中" : _easyTier.DetectedNatType;
         string lat = string.IsNullOrWhiteSpace(_easyTier.BestRelayLatency) ? "" : $" · 信令 {_easyTier.BestRelayLatency}";
-        string overlay = !string.IsNullOrWhiteSpace(_tunnel.DetectedOverlayVpnIp)
-            ? $" · {_tunnel.DetectedOverlayVpnName} {_tunnel.DetectedOverlayVpnIp}"
-            : "";
+        string nicTag = _easyTier.IsVirtualNicReady ? "MoonShineVPN 10.144.88.1 已就绪" : _easyTier.VirtualNicStatusText;
 
         LblHomeP2pSummary.Text = _easyTier.IsHostRunning
-            ? $"⚡ 异地 P2P UDP 打洞就绪 · NAT={nat}{lat} · {bypass}{overlay}"
+            ? $"🛡 {nicTag} · NAT={nat}{lat} · {bypass}"
             : _tunnel.GetTopStatusBadgeText();
 
-        LblHomeQuickP2p.Text = _easyTier.IsHostRunning
-            ? $"{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "就绪" : _easyTier.BestRelayLatency)} · {nat}"
-            : "点击开启/配置";
+        LblHomeQuickP2p.Text = _easyTier.IsVirtualNicReady
+            ? $"10.144.88.1{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " · " + _easyTier.BestRelayLatency)}"
+            : (_easyTier.IsHostRunning ? "初始化虚拟网卡..." : "点击开启 VPN");
 
         if (LblSidebarP2pBadge != null)
         {
-            LblSidebarP2pBadge.Text = _easyTier.IsHostRunning
-                ? $"{bypass} · {nat}{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " " + _easyTier.BestRelayLatency)}"
-                : _tunnel.GetTopStatusBadgeText();
+            LblSidebarP2pBadge.Text = _easyTier.IsVirtualNicReady
+                ? $"10.144.88.1 · {nat}{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " " + _easyTier.BestRelayLatency)}"
+                : (_easyTier.IsHostRunning ? "虚拟网卡启动中..." : _tunnel.GetTopStatusBadgeText());
         }
     }
 
@@ -1742,22 +1725,29 @@ public partial class MainWindow : Window
         SystemIntegrationService.ConfigureLidCloseNoSleep(on);
     }
 
-    // ==================== INTRANET PENETRATION CENTER (FRP / IPv6 / UPnP / DDNS) ====================
+    // ==================== DUAL-END VIRTUAL NIC VPN CENTER ====================
 
     private async void TunnelMode_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button b && b.Tag is string mode)
         {
             _settings.Current.TunnelMode = mode;
-            if (string.Equals(mode, "p2p_smart", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(mode, "vpn", StringComparison.OrdinalIgnoreCase))
             {
                 _settings.Current.EnableP2pHost = true;
                 SwNetP2pHost.IsChecked = true;
                 if (!_easyTier.IsHostRunning) _easyTier.StartHostNode();
             }
+            else
+            {
+                _settings.Current.EnableP2pHost = false;
+                SwNetP2pHost.IsChecked = false;
+                _easyTier.StopHostNode();
+            }
             _settings.Save();
-            RefreshTunnelUi();
             await _tunnel.StartOrRefreshAsync();
+            await PollEasyTierStatusAsync();
+            RefreshTunnelUi();
             RefreshQrVisual();
             UpdateStatusPills();
         }
@@ -1767,25 +1757,28 @@ public partial class MainWindow : Window
     {
         if (LblTunnelHeroState == null) return;
         var c = _settings.Current;
-        string mode = c.TunnelMode ?? "p2p_smart";
+        string mode = string.Equals(c.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase) || !c.EnableP2pHost
+            ? "disabled"
+            : "vpn";
 
-        LblTunnelHeroState.Text = _tunnel.GetTopStatusBadgeText();
-        string bypass = _easyTier.ProxyBypassActive ? $" · 已自动绕过 {_easyTier.ProxyAdapterName}" : "";
+        LblTunnelHeroState.Text = _easyTier.IsVirtualNicReady ? "虚拟网卡 VPN 运行中" : _tunnel.GetTopStatusBadgeText();
+        if (LblVpnNicInfo != null)
+        {
+            LblVpnNicInfo.Text = $"电脑虚拟网卡：{_easyTier.VirtualNicStatusText}";
+        }
+        string bypass = _easyTier.ProxyBypassActive ? $" · 已绕过 {_easyTier.ProxyAdapterName}" : "";
         string pubIp = string.IsNullOrEmpty(_easyTier.DetectedPublicIpv4) ? "" : $" · 外网IP {_easyTier.DetectedPublicIpv4}";
         string rtt = string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : $" · 国内信令 {_easyTier.BestRelayLatency}";
         LblP2pNatInfo.Text = _easyTier.IsHostRunning
-            ? $"P2P UDP 打洞：物理网卡={_easyTier.BoundPhysicalIp}{bypass} · NAT={_easyTier.DetectedNatType}{pubIp}{rtt}"
-            : "P2P UDP 打洞：未启用（点击上方「智能 P2P 打洞」立即开启）";
+            ? $"组网传输：物理网卡={_easyTier.BoundPhysicalIp}{bypass} · NAT={_easyTier.DetectedNatType}{pubIp}{rtt}"
+            : "组网传输：未启用（点击上方「开启内置双端 VPN 组网」立即启用）";
 
-        LblTunnelOverlayInfo.Text = string.IsNullOrEmpty(_tunnel.DetectedOverlayVpnIp)
-            ? "Tailscale / ZeroTier 自动发现：未检测到本机运行的组网网卡（如已安装将自动识别写入扫码）"
-            : $"Tailscale / ZeroTier 自动发现：✅ 已识别 {_tunnel.DetectedOverlayVpnName} ({_tunnel.DetectedOverlayVpnIp})，手机端将自动并发直连";
-
-        LblTunnelIpv6Info.Text = string.IsNullOrEmpty(_tunnel.PublicIpv6)
-            ? "公网 IPv6（备用）：未检测到"
-            : $"公网 IPv6（备用）：{_tunnel.PublicIpv6}";
-        LblTunnelUpnpInfo.Text = $"路由器 UPnP（备用）：{_tunnel.UpnpStatusText}";
-        LblTunnelFrpInfo.Text = $"内置 FRP v0.72（对称型 NAT4 保底）：{_tunnel.FrpStatusText}";
+        if (LblVpnClientCountInfo != null)
+        {
+            LblVpnClientCountInfo.Text = _easyTier.ConnectedPeerCount > 0
+                ? $"同网段互连：已在线 {_easyTier.ConnectedPeerCount} 个节点 ({(_easyTier.HasDirectP2pClient ? "⚡已建立 P2P 直连" : "☁经国内低延迟中继")})"
+                : "同网段互连：手机端接入后将自动分配 10.144.88.x 并直连本机 10.144.88.1";
+        }
 
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
         var subBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
@@ -1794,10 +1787,7 @@ public partial class MainWindow : Window
 
         (System.Windows.Controls.Button Btn, string Tag)[] modeBtns =
         {
-            (BtnTunModeP2p, "p2p_smart"),
-            (BtnTunModeFrp, "frp"),
-            (BtnTunModeCustom, "custom"),
-            (BtnTunModeIpv6, "ipv6_upnp"),
+            (BtnTunModeP2p, "vpn"),
             (BtnTunModeOff, "disabled")
         };
         foreach (var (btn, tag) in modeBtns)
@@ -1813,98 +1803,24 @@ public partial class MainWindow : Window
     private async void RefreshTunnelDiag_Click(object sender, RoutedEventArgs e)
     {
         await _tunnel.StartOrRefreshAsync();
+        await PollEasyTierStatusAsync();
         RefreshTunnelUi();
         RefreshQrVisual();
         UpdateStatusPills();
     }
 
-    private void CopyPublicIpv6_Click(object sender, RoutedEventArgs e)
+    private async void RestartVpn_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_tunnel.PublicIpv6))
-        {
-            System.Windows.MessageBox.Show("当前未检测到公网 IPv6 地址，请在光猫/路由器开启 IPv6 或使用 FRP 内网穿透。", "公网 IPv6", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        try
-        {
-            System.Windows.Clipboard.SetText(_tunnel.PublicIpv6);
-            System.Windows.MessageBox.Show($"已复制本机公网 IPv6 地址：\n\n{_tunnel.PublicIpv6}\n\n在手机端「内网穿透直连」直接粘贴此地址（或直接扫码）即可满速直连！", "已复制 IPv6", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        catch { }
-    }
-
-    private async void SaveTunnelSwitches_Click(object sender, RoutedEventArgs e)
-    {
-        if (_initializing) return;
-        _settings.Current.EnableIpv6Direct = SwTunEnableIpv6.IsChecked == true;
-        _settings.Current.AutoEnableUpnp = SwTunAutoUpnp.IsChecked == true;
+        _settings.Current.TunnelMode = "vpn";
+        _settings.Current.EnableP2pHost = true;
+        SwNetP2pHost.IsChecked = true;
         _settings.Save();
-        await _tunnel.StartOrRefreshAsync();
-        RefreshTunnelUi();
-        RefreshQrVisual();
-    }
-
-    private void SwFrpRawConfig_Click(object sender, RoutedEventArgs e)
-    {
-        bool raw = SwFrpRawConfig.IsChecked == true;
-        FrpFormPanel.Visibility = raw ? Visibility.Collapsed : Visibility.Visible;
-        FrpRawPanel.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SaveAndStartFrp_Click(object sender, RoutedEventArgs e)
-    {
-        var c = _settings.Current;
-        c.TunnelMode = "frp";
-        c.FrpUseRawConfig = SwFrpRawConfig.IsChecked == true;
-        c.FrpServerAddr = (TxtFrpServerAddr.Text ?? "").Trim();
-        c.FrpServerPort = int.TryParse((TxtFrpServerPort.Text ?? "").Trim(), out int sp) && sp > 0 && sp <= 65535 ? sp : 7000;
-        c.FrpAuthToken = (TxtFrpToken.Text ?? "").Trim();
-        c.FrpTransportProtocol = CmbFrpProto.SelectedIndex switch { 1 => "kcp", 2 => "tcp", _ => "quic" };
-        c.FrpPublicHost = (TxtFrpPublicHost.Text ?? "").Trim();
-        c.FrpRemotePortOffset = int.TryParse((TxtFrpPortOffset.Text ?? "").Trim(), out int off) ? off : 0;
-        c.FrpRawConfigText = TxtFrpRawConfig.Text ?? "";
-        _settings.Save();
-
-        _tunnel.StartFrpClient();
-        RefreshTunnelUi();
-        RefreshQrVisual();
-        UpdateStatusPills();
-    }
-
-    private void StopFrp_Click(object sender, RoutedEventArgs e)
-    {
-        _tunnel.StopFrp();
+        _easyTier.StartHostNode();
+        await Task.Delay(1800);
+        await PollEasyTierStatusAsync();
         RefreshTunnelUi();
         UpdateStatusPills();
-    }
-
-    private void CopyFrpsScript_Click(object sender, RoutedEventArgs e)
-    {
-        string script = _tunnel.BuildOneClickFrpsServerScript();
-        try
-        {
-            System.Windows.Clipboard.SetText(script);
-            System.Windows.MessageBox.Show($"已复制云服务器 10 秒部署 frps 一键脚本：\n\n{script}", "自建 FRP 穿透服指引", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        catch { }
-    }
-
-    private async void SaveCustomTunnel_Click(object sender, RoutedEventArgs e)
-    {
-        var c = _settings.Current;
-        c.TunnelMode = "custom";
-        c.CustomPublicHost = (TxtCustomPubHost.Text ?? "").Trim().Replace("[", "").Replace("]", "");
-        c.CustomHttpPort = int.TryParse((TxtCustomHp.Text ?? "").Trim(), out int hp) && hp > 0 ? hp : 47989;
-        c.CustomHttpsPort = int.TryParse((TxtCustomHsp.Text ?? "").Trim(), out int hsp) && hsp > 0 ? hsp : 47984;
-        c.CustomCoordPort = int.TryParse((TxtCustomCp.Text ?? "").Trim(), out int cp) && cp > 0 ? cp : 47991;
-        c.CustomRtspPort = int.TryParse((TxtCustomRp.Text ?? "").Trim(), out int rp) && rp > 0 ? rp : 48010;
-        _settings.Save();
-
-        await _tunnel.StartOrRefreshAsync();
-        RefreshTunnelUi();
-        RefreshQrVisual();
-        UpdateStatusPills();
-        System.Windows.MessageBox.Show("已保存自定义公网穿透地址并同步刷新二维码！", "内网穿透", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppendLog("[VPN 引擎] 已重建 Wintun 虚拟网卡 MoonShineVPN (10.144.88.1/24)");
     }
 
     // ==================== COMMUNITY RELAYS & PORT FORWARDING ====================
@@ -2393,7 +2309,7 @@ public partial class MainWindow : Window
         string cmd = preset switch
         {
             "net" => "Get-NetConnectionProfile | Select-Object InterfaceAlias,NetworkCategory,IPv4Connectivity,IPv6Connectivity | Format-Table -AutoSize; Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '127*'} | Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize",
-            "p2p" => "& \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\v2\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 node; & \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\v2\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 peer",
+            "p2p" => "& \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 node; & \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 peer",
             "ports" => "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(11015,47984,47989,47990,47991,48010) } | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize; Get-PnpDevice -Class Display | Select-Object Status,FriendlyName,InstanceId | Format-Table -AutoSize",
             "ping" => "Test-NetConnection -ComputerName 101.251.179.30 -Port 11010 | Select-Object ComputerName,RemoteAddress,RemotePort,TcpTestSucceeded,PingSucceeded,PingReplyDetails",
             _ => "Get-Date"
@@ -2453,13 +2369,12 @@ public partial class MainWindow : Window
         RefreshDisplayUi();
         RefreshTunnelUi();
         string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "未检测到 TUN 代理";
-        string overlay = string.IsNullOrEmpty(_tunnel.DetectedOverlayVpnIp) ? "未检测到" : $"{_tunnel.DetectedOverlayVpnName} ({_tunnel.DetectedOverlayVpnIp})";
         string msg =
             $"Sunshine 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
             $"硬件编码器：{_sunshine.DetectedEncoderSummary}\n" +
-            $"异地 P2P 引擎：{(_easyTier.IsHostRunning ? $"✅ 运行中 (物理网卡={_easyTier.BoundPhysicalIp} · NAT={_easyTier.DetectedNatType} · 信令={_easyTier.BestRelayLatency})" : "未运行")}\n" +
+            $"电脑虚拟网卡 VPN：{_easyTier.VirtualNicStatusText}\n" +
+            $"VPN 组网引擎：{(_easyTier.IsHostRunning ? $"✅ 运行中 (物理网卡={_easyTier.BoundPhysicalIp} · NAT={_easyTier.DetectedNatType} · 信令={_easyTier.BestRelayLatency})" : "未运行")}\n" +
             $"代理旁路保护：{bypass}\n" +
-            $"Tailscale/ZeroTier：{overlay}\n" +
             $"虚拟显示器：{vdd.StatusSummary}";
         AppendLog($"[自检 v{AppSettings.AppVersionString}]\n{msg}");
         System.Windows.MessageBox.Show(msg, "网络与引擎自检", MessageBoxButton.OK, MessageBoxImage.Information);

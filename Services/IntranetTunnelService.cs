@@ -144,92 +144,37 @@ public sealed class IntranetTunnelService : IDisposable
     }
 
     public bool IsAnyPenetrationReady =>
-        (string.Equals(_settings.Current.TunnelMode, "p2p_smart", StringComparison.OrdinalIgnoreCase) && (_settings.Current.EnableP2pHost || !string.IsNullOrWhiteSpace(DetectedOverlayVpnIp)))
-        || (string.Equals(_settings.Current.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase) && IsFrpConnected)
-        || (string.Equals(_settings.Current.TunnelMode, "custom", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(_settings.Current.CustomPublicHost))
-        || !string.IsNullOrWhiteSpace(EffectiveIpv6)
-        || (UpnpExternalIsPublic && UpnpMappedPortCount > 0);
+        _settings.Current.EnableP2pHost && !string.Equals(_settings.Current.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase);
 
     public string GetTopStatusBadgeText()
     {
         var s = _settings.Current;
-        if (string.Equals(s.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase))
-            return "仅局域网直连";
-        if (string.Equals(s.TunnelMode, "p2p_smart", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!string.IsNullOrWhiteSpace(DetectedOverlayVpnIp))
-                return $"智能 P2P 打洞 + {DetectedOverlayVpnName} ({DetectedOverlayVpnIp})";
-            return s.EnableP2pHost ? "智能 P2P UDP 打洞就绪 (免 IPv6)" : "待开启 P2P 异地直连";
-        }
-        if (string.Equals(s.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase))
-        {
-            if (IsFrpConnected) return $"FRP 穿透在线 ({EffectiveTunnelHost})";
-            if (IsFrpRunning) return "FRP 正在连接穿透服...";
-            return "FRP 未启动（请在穿透中心配置）";
-        }
-        if (string.Equals(s.TunnelMode, "custom", StringComparison.OrdinalIgnoreCase))
-        {
-            return !string.IsNullOrWhiteSpace(s.CustomPublicHost)
-                ? $"自定义穿透 ({s.CustomPublicHost})"
-                : "自定义穿透未填写地址";
-        }
-        if (!string.IsNullOrWhiteSpace(PublicIpv6) && UpnpExternalIsPublic && UpnpMappedPortCount > 0)
-            return $"双栈穿透就绪 (IPv6 + UPnP)";
-        if (!string.IsNullOrWhiteSpace(PublicIpv6))
-            return $"公网 IPv6 直连穿透就绪";
-        if (UpnpExternalIsPublic && UpnpMappedPortCount > 0)
-            return $"UPnP 公网穿透 ({UpnpExternalIpv4})";
-        return "内网穿透待配置 (可启 FRP)";
+        if (!s.EnableP2pHost || string.Equals(s.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase))
+            return "仅局域网直连 (VPN 已关闭)";
+        return $"虚拟局域网 VPN 就绪 ({EasyTierManager.HostVirtualIp})";
     }
 
-    public async Task StartOrRefreshAsync(CancellationToken ct = default)
+    public Task StartOrRefreshAsync(CancellationToken ct = default)
     {
         SystemIntegrationService.EnsureP2pFirewallRulesSilent();
-
-        var s = _settings.Current;
-        RefreshGlobalIpv6();
-
-        if (string.Equals(s.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase))
-        {
-            StopFrp();
-            UpnpStatusText = "已关闭外网穿透";
-            StateChanged?.Invoke();
-            return;
-        }
-
-        if (string.Equals(s.TunnelMode, "frp", StringComparison.OrdinalIgnoreCase))
-        {
-            StartFrpClient();
-        }
-        else
-        {
-            StopFrp();
-        }
-
-        if (s.AutoEnableUpnp && string.Equals(s.TunnelMode, "ipv6_upnp", StringComparison.OrdinalIgnoreCase))
-        {
-            await RunUpnpAutoMapAsync(ct);
-        }
-
-        await ProbeIpv6LocalReadinessAsync(ct);
+        StopFrp();
+        PublicIpv6 = "";
+        DetectedOverlayVpnIp = "";
+        DetectedOverlayVpnName = "";
+        UpnpExternalIpv4 = "";
+        UpnpExternalIsPublic = false;
+        UpnpMappedPortCount = 0;
+        UpnpStatusText = "已整合升级为双端虚拟网卡 VPN";
+        FrpStatusText = "已整合升级为双端虚拟网卡 VPN";
         StateChanged?.Invoke();
+        return Task.CompletedTask;
     }
 
     public void RefreshGlobalIpv6()
     {
-        var (ovIp, ovName) = SystemIntegrationService.DetectOverlayVpnIPv4();
-        DetectedOverlayVpnIp = ovIp;
-        DetectedOverlayVpnName = ovName;
-        if (!string.IsNullOrEmpty(ovIp))
-        {
-            _log($"[异地直连] 自动识别到本机 {ovName} 组网 IP: {ovIp}（已自动写入扫码配置）");
-        }
-
-        PublicIpv6 = DetectBestGlobalIpv6();
-        if (!string.IsNullOrEmpty(PublicIpv6) && string.Equals(_settings.Current.TunnelMode, "ipv6_upnp", StringComparison.OrdinalIgnoreCase))
-        {
-            _log($"[内网穿透] 检测到本机公网 IPv6 直连地址: {PublicIpv6}");
-        }
+        PublicIpv6 = "";
+        DetectedOverlayVpnIp = "";
+        DetectedOverlayVpnName = "";
     }
 
     public static string DetectBestGlobalIpv6()

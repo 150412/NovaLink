@@ -21,6 +21,8 @@ public sealed class EasyTierManager : IDisposable
 
     public bool IsHostRunning => _hostProcess != null && !_hostProcess.HasExited;
     public bool IsClientTunnelRunning => _clientTunnelProcess != null && !_clientTunnelProcess.HasExited;
+    public bool IsVirtualNicReady { get; private set; }
+    public string VirtualNicStatusText { get; private set; } = "未创建";
     public bool IsRelayConnected { get; private set; }
     public int ConnectedPeerCount { get; private set; }
     public bool HasDirectP2pClient { get; private set; }
@@ -147,7 +149,7 @@ public sealed class EasyTierManager : IDisposable
         SystemIntegrationService.EnsureP2pFirewallRulesSilent();
 
         var sb = new StringBuilder();
-        sb.AppendLine("instance_name = \"moonshine-host\"");
+        sb.AppendLine("instance_name = \"moonshine-vpn\"");
         sb.AppendLine($"ipv4 = \"{HostVirtualIp}\"");
         sb.AppendLine("dhcp = false");
         sb.AppendLine($"listeners = {listeners}");
@@ -175,8 +177,9 @@ public sealed class EasyTierManager : IDisposable
         }
 
         sb.AppendLine("[flags]");
+        sb.AppendLine("dev_name = \"MoonShineVPN\"");
         sb.AppendLine($"default_protocol = \"{defaultProto}\"");
-        sb.AppendLine("no_tun = true");
+        sb.AppendLine("no_tun = false");
         sb.AppendLine("bind_device = true");
         sb.AppendLine("enable_ipv6 = false");
         sb.AppendLine("enable_encryption = true");
@@ -204,6 +207,8 @@ public sealed class EasyTierManager : IDisposable
         _hostProcess = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 easytier-core.exe");
         _job.AddProcess(_hostProcess);
         IsRelayConnected = false;
+        IsVirtualNicReady = false;
+        VirtualNicStatusText = SystemIntegrationService.IsRunningAsAdministrator() ? "正在创建虚拟网卡 MoonShineVPN (10.144.88.1)..." : "⚠ 请以管理员身份运行以创建虚拟网卡";
         ConnectedPeerCount = 0;
         HasDirectP2pClient = false;
         BestRelayLatency = "";
@@ -235,7 +240,7 @@ public sealed class EasyTierManager : IDisposable
         _hostProcess.BeginOutputReadLine();
         _hostProcess.BeginErrorReadLine();
         string bypassMsg = ProxyBypassActive ? $" · 已自动绕过 {ProxyAdapterName}" : "";
-        _log($"[P2P 引擎] 已启动物理网卡防代理打洞节点 ({listenHost}:11015{bypassMsg} · 国内信令={resolvedNote})");
+        _log($"[内置 VPN 引擎] 已启动 Wintun 虚拟网卡 MoonShineVPN ({HostVirtualIp}/24) · 物理网卡监听 {listenHost}:11015{bypassMsg} · 国内信令={resolvedNote}");
         StateChanged?.Invoke();
     }
 
@@ -255,7 +260,6 @@ public sealed class EasyTierManager : IDisposable
         string netName = DeriveNetworkName(cleanId);
         string netSecret = DeriveNetworkSecret(cleanId);
         string clientIp = $"10.144.88.{RandomNumberGenerator.GetInt32(10, 245)}";
-        const string localTunnelIp = "127.0.0.1";
         string tomlPath = Path.Combine(_settings.DataDirectory, "easytier-client.toml");
 
         string physIp = SystemIntegrationService.DetectPhysicalLanIPv4();
@@ -276,7 +280,7 @@ public sealed class EasyTierManager : IDisposable
         string listenHost = !string.IsNullOrWhiteSpace(physIp) ? physIp : "0.0.0.0";
 
         var sb = new StringBuilder();
-        sb.AppendLine("instance_name = \"moonshine-pc-client\"");
+        sb.AppendLine("instance_name = \"moonshine-pc-vpn\"");
         sb.AppendLine($"ipv4 = \"{clientIp}\"");
         sb.AppendLine("dhcp = false");
         sb.AppendLine($"listeners = [\"udp://{listenHost}:0\", \"tcp://{listenHost}:0\"]");
@@ -292,25 +296,10 @@ public sealed class EasyTierManager : IDisposable
             sb.AppendLine();
         }
 
-        foreach (int p in new[] { 47984, 47989, 47991, 48010 })
-        {
-            sb.AppendLine("[[port_forward]]");
-            sb.AppendLine("proto = \"tcp\"");
-            sb.AppendLine($"bind_addr = \"{localTunnelIp}:{p}\"");
-            sb.AppendLine($"dst_addr = \"{HostVirtualIp}:{p}\"");
-            sb.AppendLine();
-        }
-        foreach (int p in new[] { 47998, 47999, 48000, 48002, 48010 })
-        {
-            sb.AppendLine("[[port_forward]]");
-            sb.AppendLine("proto = \"udp\"");
-            sb.AppendLine($"bind_addr = \"{localTunnelIp}:{p}\"");
-            sb.AppendLine($"dst_addr = \"{HostVirtualIp}:{p}\"");
-            sb.AppendLine();
-        }
         sb.AppendLine("[flags]");
+        sb.AppendLine("dev_name = \"MoonShineClientVPN\"");
         sb.AppendLine("default_protocol = \"udp\"");
-        sb.AppendLine("no_tun = true");
+        sb.AppendLine("no_tun = false");
         sb.AppendLine("bind_device = true");
         sb.AppendLine("enable_ipv6 = false");
         sb.AppendLine("enable_encryption = true");
@@ -335,7 +324,7 @@ public sealed class EasyTierManager : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        _clientTunnelProcess = Process.Start(psi) ?? throw new InvalidOperationException("无法启动客户端 EasyTier 隧道");
+        _clientTunnelProcess = Process.Start(psi) ?? throw new InvalidOperationException("无法启动客户端 EasyTier VPN 隧道");
         _job.AddProcess(_clientTunnelProcess);
 
         string lastTunnelErr = "";
@@ -344,12 +333,12 @@ public sealed class EasyTierManager : IDisposable
             if (string.IsNullOrWhiteSpace(e.Data)) return;
             if (e.Data.Contains("new peer added", StringComparison.OrdinalIgnoreCase))
             {
-                _log($"[EasyTier-Client] 已连接节点: {e.Data}");
+                _log($"[VPN-Client] 已连接节点: {e.Data}");
             }
             else if (e.Data.Contains("AddrInUse", StringComparison.OrdinalIgnoreCase) || e.Data.Contains("fail", StringComparison.OrdinalIgnoreCase))
             {
                 lastTunnelErr = e.Data;
-                _log($"[EasyTier-Client] {e.Data}");
+                _log($"[VPN-Client] {e.Data}");
             }
         };
         _clientTunnelProcess.ErrorDataReceived += (_, e) =>
@@ -357,13 +346,13 @@ public sealed class EasyTierManager : IDisposable
             if (!string.IsNullOrWhiteSpace(e.Data))
             {
                 lastTunnelErr = e.Data;
-                _log($"[EasyTier-Client-Err] {e.Data}");
+                _log($"[VPN-Client-Err] {e.Data}");
             }
         };
         _clientTunnelProcess.BeginOutputReadLine();
         _clientTunnelProcess.BeginErrorReadLine();
 
-        _log($"已启动 PC 主控异地 P2P 隧道 -> 目标房间 {netName}");
+        _log($"已启动 PC 主控 VPN 虚拟网卡 ({clientIp}) -> 目标虚拟局域网 {netName}");
 
         using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(1200) };
         DateTime deadline = DateTime.UtcNow.AddSeconds(28);
@@ -372,15 +361,15 @@ public sealed class EasyTierManager : IDisposable
         {
             if (_clientTunnelProcess.HasExited)
             {
-                throw new InvalidOperationException($"客户端 EasyTier 隧道意外退出: {lastTunnelErr}");
+                throw new InvalidOperationException($"客户端 VPN 隧道意外退出: {lastTunnelErr}");
             }
             try
             {
-                using var resp = await http.GetAsync($"http://{localTunnelIp}:47991/api/v1/ping", ct);
+                using var resp = await http.GetAsync($"http://{HostVirtualIp}:{_settings.Current.CoordinatorPort}/api/v1/ping", ct);
                 if (resp.IsSuccessStatusCode)
                 {
-                    _log("异地 P2P 隧道握手连通，准备自动配对...");
-                    return localTunnelIp;
+                    _log($"VPN 虚拟局域网同网段已互通 ({clientIp} <-> {HostVirtualIp})！");
+                    return HostVirtualIp;
                 }
             }
             catch { }
@@ -391,7 +380,7 @@ public sealed class EasyTierManager : IDisposable
                 if (peers.Contains(HostVirtualIp, StringComparison.Ordinal))
                 {
                     loggedHostFound = true;
-                    _log("EasyTier 已发现远端被控主机 10.144.88.1，正在建立端口映射通道...");
+                    _log("VPN 已发现远端被控主机 10.144.88.1，正在同步路由...");
                 }
             }
             await Task.Delay(500, ct);
@@ -409,6 +398,14 @@ public sealed class EasyTierManager : IDisposable
 
     public async Task<string> QueryHostPeersSummaryAsync(CancellationToken ct = default)
     {
+        bool nicUp = SystemIntegrationService.IsMoonShineVpnAdapterUp(out string nicIp);
+        IsVirtualNicReady = nicUp;
+        VirtualNicStatusText = nicUp
+            ? $"虚拟网卡 MoonShineVPN 已就绪 ({nicIp}/24)"
+            : (SystemIntegrationService.IsRunningAsAdministrator()
+                ? "正在初始化 Wintun 虚拟网卡..."
+                : "⚠ 需要管理员权限创建 Wintun 虚拟网卡");
+
         if (!IsHostRunning || !File.Exists(_extractor.EasyTierCliPath))
         {
             IsRelayConnected = false;
@@ -417,6 +414,7 @@ public sealed class EasyTierManager : IDisposable
             BestRelayLatency = "";
             DetectedNatType = _settings.Current.EnableP2pHost ? "未启动" : "已关闭";
             HostPeerSummary = "未运行";
+            StateChanged?.Invoke();
             return HostPeerSummary;
         }
 
@@ -531,6 +529,8 @@ public sealed class EasyTierManager : IDisposable
     {
         KillProcess(ref _hostProcess);
         IsRelayConnected = false;
+        IsVirtualNicReady = false;
+        VirtualNicStatusText = _settings.Current.EnableP2pHost ? "已停止" : "已关闭";
         ConnectedPeerCount = 0;
         HasDirectP2pClient = false;
         BestRelayLatency = "";

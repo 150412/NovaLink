@@ -41,6 +41,7 @@ public sealed class SunshineHostManager : IDisposable
     public bool IsSessionActive { get; private set; }
     public bool IsClientStreaming { get; private set; }
     public bool IsBoundToVirtualDisplay { get; private set; }
+    public string BoundVirtualDisplayName { get; private set; } = "";
     public DateTime? SessionStartedUtc { get; private set; }
     public string ActiveClientLabel { get; set; } = "";
     public string LastError { get; private set; } = "";
@@ -243,7 +244,7 @@ public sealed class SunshineHostManager : IDisposable
             ? "virtual_only"
             : _settings.Current.DisplayMode;
 
-        if (_settings.Current.UseVirtualDisplay && effectiveMode != "physical" && vddStatus.HasActiveVirtualDisplay)
+        if (_settings.Current.UseVirtualDisplay && effectiveMode != "physical" && vddStatus.HasActiveMttVdd)
         {
             targetDisplayName = vddStatus.ActiveVirtualDisplayName;
             // Search current + rotated sunshine logs for the stable Windows display GUID so we avoid double-restarts!
@@ -267,6 +268,7 @@ public sealed class SunshineHostManager : IDisposable
         if (!string.IsNullOrWhiteSpace(targetOutputId))
         {
             IsBoundToVirtualDisplay = true;
+            BoundVirtualDisplayName = targetDisplayName;
             confSb.AppendLine($"output_name = {targetOutputId}");
             string ddMode = effectiveMode switch
             {
@@ -293,6 +295,7 @@ public sealed class SunshineHostManager : IDisposable
         else
         {
             IsBoundToVirtualDisplay = false;
+            BoundVirtualDisplayName = "";
             // When streaming physical display without VDD, disable dd resolution forcing to prevent Error 1610 DisplayModePrepFailed
             confSb.AppendLine("dd_configuration_option = disabled");
             confSb.AppendLine("dd_resolution_option = disabled");

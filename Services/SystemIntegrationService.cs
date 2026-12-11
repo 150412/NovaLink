@@ -59,12 +59,56 @@ public static class SystemIntegrationService
         if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
             return true;
         string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
-        return desc.Contains("clash") || desc.Contains("flclash") || desc.Contains("mihomo") || desc.Contains("wintun")
+        if (desc.Contains("clash") || desc.Contains("flclash") || desc.Contains("mihomo") || desc.Contains("wintun")
                || desc.Contains("sing-box") || desc.Contains("nekoray") || desc.Contains("v2ray")
+               || desc.Contains("moonshine")
                || desc.Contains("tailscale") || desc.Contains("zerotier") || desc.Contains("easytier")
                || desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("vbox")
                || desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("wsl")
-               || desc.Contains("tap-windows") || desc.Contains("wireguard");
+               || desc.Contains("tap-windows") || desc.Contains("wireguard"))
+        {
+            return true;
+        }
+        try
+        {
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily == AddressFamily.InterNetwork
+                    && ua.Address.ToString().StartsWith("10.144.88.", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public static bool IsMoonShineVpnAdapterUp(out string vpnIp)
+    {
+        vpnIp = "";
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                bool nameMatch = ni.Name.Contains("MoonShine", StringComparison.OrdinalIgnoreCase)
+                                 || ni.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase);
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    string ip = ua.Address.ToString();
+                    if (string.Equals(ip, EasyTierManager.HostVirtualIp, StringComparison.Ordinal)
+                        || (nameMatch && ip.StartsWith("10.144.88.", StringComparison.Ordinal)))
+                    {
+                        vpnIp = ip;
+                        return true;
+                    }
+                }
+            }
+        }
+        catch { }
+        return false;
     }
 
     /// <summary>
@@ -515,7 +559,7 @@ public static class SystemIntegrationService
         {
             try
             {
-                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-P2P-UDP\"";
+                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-VPN-UDP\"";
                 using var chk = Process.Start(new ProcessStartInfo
                 {
                     FileName = "netsh",
@@ -530,8 +574,9 @@ public static class SystemIntegrationService
 
                 string[] cmds =
                 {
-                    "advfirewall firewall add rule name=\"MoonShineLink-P2P-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47998,47999,48000,48002,48010 profile=any",
-                    "advfirewall firewall add rule name=\"MoonShineLink-P2P-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,48010 profile=any"
+                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47998-48010 profile=any",
+                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,48010 profile=any",
+                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any"
                 };
                 foreach (string c in cmds)
                 {
@@ -554,8 +599,12 @@ public static class SystemIntegrationService
         string ps =
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-Coordinator\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-UDP\" 2>$null; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-Coordinator\" dir=in action=allow protocol=TCP localport=47984,47989,47990,47991,48010,11015; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-UDP\" dir=in action=allow protocol=UDP localport=47992,47998,47999,48000,48002,48010,11015";
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-UDP\" 2>$null; " +
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-TCP\" 2>$null; " +
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-ICMP\" 2>$null; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,48010 profile=any; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47998-48010 profile=any; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any";
 
         Process.Start(new ProcessStartInfo
         {

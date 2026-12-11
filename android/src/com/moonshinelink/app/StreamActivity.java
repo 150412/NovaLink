@@ -18,6 +18,7 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -62,6 +63,7 @@ import com.limelight.nvstream.protocol.CertKeyStore;
 import com.limelight.nvstream.protocol.GameStreamAutoPairer;
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
+import com.moonshinelink.app.net.MoonShineVpnService;
 import com.moonshinelink.app.net.P2pTunnelManager;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.StreamIcons;
@@ -280,6 +282,10 @@ public class StreamActivity extends Activity {
     private volatile boolean usingEasyTierP2p = false;
     private volatile boolean isDirectP2pRoute = false;
     private volatile Thread releaseDisplayThread = null;
+    private volatile CertKeyStore activeKeyStore = null;
+    private static final int REQ_VPN_PERMISSION = 4099;
+    private volatile CountDownLatch vpnPermLatch = null;
+    private volatile boolean vpnPermGranted = false;
     private volatile String activeRouteTag = "UDP LAN";
     private volatile String activeRouteDetail = "局域网极速直连";
     private volatile int activeHttpPort = 47989;
@@ -579,6 +585,7 @@ public class StreamActivity extends Activity {
         final String host = activeResolvedHost;
         final int cPort = activeCoordPort;
         final String auth = endpoint != null && endpoint.auth != null ? endpoint.auth : "";
+        final String certSha = activeKeyStore != null ? activeKeyStore.getClientCertSha256Hex() : "";
         final GameStreamHttp httpRef = activeHttpClient;
         Thread t = new Thread(() -> {
             if (httpRef != null) {
@@ -589,6 +596,7 @@ public class StreamActivity extends Activity {
                 JSONObject body = new JSONObject();
                 body.put("auth", auth);
                 body.put("reason", reason);
+                if (!certSha.isEmpty()) body.put("clientCertSha256", certSha);
                 GameStreamHttp.postJson(url, body.toString(), 4000);
             } catch (Throwable ignored) {}
         }, "MoonShine-ReleaseVdd");
@@ -617,6 +625,16 @@ public class StreamActivity extends Activity {
     protected void onPause() {
         persistStreamPreferences();
         super.onPause();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN_PERMISSION) {
+            vpnPermGranted = (resultCode == RESULT_OK);
+            CountDownLatch l = vpnPermLatch;
+            if (l != null) l.countDown();
+        }
     }
 
     @Override
@@ -2949,38 +2967,48 @@ public class StreamActivity extends Activity {
         }
     }
 
-    private boolean preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps) {
-        try {
-            setStatus("正在开启电脑虚拟屏并匹配全屏 (" + targetW + "×" + targetH + ")...");
-            String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + activeCoordPort + "/api/v1/prepare-display";
-            JSONObject body = new JSONObject();
-            body.put("width", targetW);
-            body.put("height", targetH);
-            body.put("fps", targetFps);
-            body.put("phoneW", phoneNativeW);
-            body.put("phoneH", phoneNativeH);
-            String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
-            String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
-            String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
-                    ? (mfg + " " + mdl)
-                    : (!mdl.isEmpty() ? mdl : "Android");
-            body.put("clientName", clientName);
-            body.put("auth", endpoint.auth != null ? endpoint.auth : "");
-            String resp = GameStreamHttp.postJson(url, body.toString(), 28000);
-            if (resp != null && !resp.isEmpty()) {
-                JSONObject j = new JSONObject(resp);
-                boolean active = j.optBoolean("virtualDisplayActive", false);
-                boolean reloaded = j.optBoolean("reloadedSunshine", false);
-                if (active) {
-                    setStatus("虚拟屏已开启 (" + targetW + "×" + targetH + ")，正在建立满屏串流...");
+    private boolean preparePcVirtualDisplayForPhone(String host, int targetW, int targetH, int targetFps, String clientCertSha256) {
+        setStatus("正在开启电脑虚拟屏并匹配全屏 (" + targetW + "×" + targetH + ")...");
+        String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + activeCoordPort + "/api/v1/prepare-display";
+        for (int attempt = 0; attempt < 2 && !destroyed.get(); attempt++) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("width", targetW);
+                body.put("height", targetH);
+                body.put("fps", targetFps);
+                body.put("phoneW", phoneNativeW);
+                body.put("phoneH", phoneNativeH);
+                String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+                String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+                String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
+                        ? (mfg + " " + mdl)
+                        : (!mdl.isEmpty() ? mdl : "Android");
+                body.put("clientName", clientName);
+                body.put("auth", endpoint.auth != null ? endpoint.auth : "");
+                if (clientCertSha256 != null && !clientCertSha256.isEmpty()) {
+                    body.put("clientCertSha256", clientCertSha256);
                 }
-                if (reloaded) {
-                    try { Thread.sleep(350); } catch (InterruptedException ignored) {}
+                String resp = GameStreamHttp.postJson(url, body.toString(), 28000);
+                if (resp != null && !resp.isEmpty()) {
+                    JSONObject j = new JSONObject(resp);
+                    boolean active = j.optBoolean("virtualDisplayActive", false);
+                    boolean reloaded = j.optBoolean("reloadedSunshine", false);
+                    if (active) {
+                        setStatus("虚拟屏已开启 (" + targetW + "×" + targetH + ")，正在建立满屏串流...");
+                    } else {
+                        LimeLog.warning("prepare-display returned active=false: " + resp);
+                    }
+                    if (reloaded) {
+                        try { Thread.sleep(550); } catch (InterruptedException ignored) {}
+                    }
+                    return active;
                 }
-                return active;
+            } catch (Throwable t) {
+                LimeLog.warning("prepare-display attempt " + (attempt + 1) + " failed: " + t.getMessage());
+                if (attempt == 0) {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+                }
             }
-        } catch (Throwable ignored) {
-            // Gracefully proceed even if host is an older version without /api/v1/prepare-display
         }
         return false;
     }
@@ -3004,6 +3032,7 @@ public class StreamActivity extends Activity {
                 }
 
                 CertKeyStore keyStore = new CertKeyStore(this);
+                activeKeyStore = keyStore;
                 GameStreamAutoPairer pairer = new GameStreamAutoPairer(this, keyStore);
                 String hostKey = !endpoint.deviceId.isEmpty() ? endpoint.deviceId : activeHost;
 
@@ -3019,7 +3048,7 @@ public class StreamActivity extends Activity {
                 if (destroyed.get()) return;
 
                 // Auto-create PC virtual display & match exact phone fullscreen resolution BEFORE launch!
-                preparePcVirtualDisplayForPhone(activeHost, width, height, fps);
+                preparePcVirtualDisplayForPhone(activeHost, width, height, fps, keyStore.getClientCertSha256Hex());
                 if (destroyed.get()) return;
 
                 setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」满屏 (" + width + "×" + height + " @" + fps + "Hz)...");
@@ -3027,13 +3056,13 @@ public class StreamActivity extends Activity {
                 activeHttpClient = http;
                 GameStreamHttp.ServerInfo info = null;
                 Exception lastInfoErr = null;
-                for (int attempt = 0; attempt < 3 && !destroyed.get(); attempt++) {
+                for (int attempt = 0; attempt < 5 && !destroyed.get(); attempt++) {
                     try {
                         info = http.getServerInfo(true);
                         break;
                     } catch (Exception ex) {
                         lastInfoErr = ex;
-                        try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+                        try { Thread.sleep(500); } catch (InterruptedException ignored) {}
                     }
                 }
                 if (info == null) {
@@ -3143,196 +3172,143 @@ public class StreamActivity extends Activity {
         }
     }
 
+    private boolean ensureVpnPermissionOnUiThread() {
+        final CountDownLatch prepCheckLatch = new CountDownLatch(1);
+        final AtomicReference<Intent> prepIntentRef = new AtomicReference<>(null);
+        mainHandler.post(() -> {
+            try {
+                prepIntentRef.set(VpnService.prepare(StreamActivity.this));
+            } catch (Throwable ignored) {}
+            prepCheckLatch.countDown();
+        });
+        try {
+            prepCheckLatch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            return false;
+        }
+        final Intent prep = prepIntentRef.get();
+        if (prep == null) {
+            return true;
+        }
+
+        vpnPermGranted = false;
+        vpnPermLatch = new CountDownLatch(1);
+        setStatus("请在系统弹窗中点击「确定」，授权建立异地虚拟局域网 VPN...");
+        mainHandler.post(() -> {
+            try {
+                startActivityForResult(prep, REQ_VPN_PERMISSION);
+            } catch (Throwable t) {
+                CountDownLatch l = vpnPermLatch;
+                if (l != null) l.countDown();
+            }
+        });
+        try {
+            vpnPermLatch.await(35, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {}
+        return vpnPermGranted;
+    }
+
     /**
-     * 3-Tier Parallel Multi-Route Racing (v4.0):
-     * Tier 1: Ultra-fast LAN IPv4 probe (260ms head start).
-     * Tier 2: Parallel race of LAN, Tailscale/ZeroTier overlay IPv4, FRP/DDNS tunnelHost, and IPv6.
-     * Tier 3: Zero-config EasyTier v2.6.4 UDP NAT hole-punching + domestic low-latency relay fallback.
+     * 2-Path Direct Connection (v5.0):
+     * Path 1: Fast local LAN IPv4 check when not explicitly forced into remote VPN mode.
+     * Path 2: Built-in Split-Tunnel L3 Virtual NIC VPN (Android VpnService + EasyTierJNI.setTunFd -> 10.144.88.1).
      */
     private String resolveTargetHostParallel() throws Exception {
         usingEasyTierP2p = false;
         isDirectP2pRoute = false;
         final String lanIp = endpoint.lanIp != null ? endpoint.lanIp.trim() : "";
-        final String overlayIp = endpoint.overlayVpnIp != null ? endpoint.overlayVpnIp.trim().replace("[", "").replace("]", "") : "";
-        final String th = endpoint.tunnelHost != null ? endpoint.tunnelHost.trim().replace("[", "").replace("]", "") : "";
-        final String v6 = endpoint.publicIpv6 != null ? endpoint.publicIpv6.trim().replace("[", "").replace("]", "") : "";
         final String devId = endpoint.deviceId != null ? endpoint.deviceId.replaceAll("[^0-9]", "") : "";
+        final String vpnIp = (endpoint.vpnHost != null && !endpoint.vpnHost.trim().isEmpty())
+                ? endpoint.vpnHost.trim()
+                : MoonShineVpnService.HOST_VPN_IP;
 
-        // Tier 1: Ultra-fast LAN check first (260ms head start) unless user forced WAN
+        // Path 1: Local Wi-Fi / LAN instant check unless user initiated remote VPN connect
         if (!endpoint.isP2p && !lanIp.isEmpty()) {
-            setStatus("正在极速探测局域网与异地通道...");
+            setStatus("正在检测局域网极速直连 (" + lanIp + ")...");
             long t0 = System.currentTimeMillis();
-            if (tcpProbeFast(lanIp, endpoint.coordPort, 260)) {
+            if (tcpProbeFast(lanIp, endpoint.coordPort, 280) && pingCoordinator(lanIp, endpoint.coordPort, 900)) {
                 return applyWinner(new RouteResult(lanIp, endpoint.httpPort, endpoint.httpsPort, endpoint.coordPort, endpoint.rtspPort,
                         false, "UDP LAN", "局域网极速直连", Math.max(1, System.currentTimeMillis() - t0)));
             }
-            if (endpoint.coordPort != 47991 && tcpProbeFast(lanIp, 47991, 260)) {
+            if (endpoint.coordPort != 47991 && tcpProbeFast(lanIp, 47991, 280) && pingCoordinator(lanIp, 47991, 900)) {
                 return applyWinner(new RouteResult(lanIp, 47989, 47984, 47991, 48010,
                         false, "UDP LAN", "局域网极速直连", Math.max(1, System.currentTimeMillis() - t0)));
             }
         }
 
-        // Tier 2: Race direct LAN + Overlay VPN (Tailscale/ZeroTier) + FRP/DDNS + IPv6 concurrently!
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        final AtomicReference<RouteResult> winner = new AtomicReference<>();
-        final CountDownLatch latch = new CountDownLatch(1);
-        final AtomicInteger pending = new AtomicInteger(0);
-
-        if (!endpoint.isP2p && !lanIp.isEmpty()) {
-            pending.incrementAndGet();
-            pool.execute(() -> {
-                try {
-                    long t0 = System.currentTimeMillis();
-                    if (pingCoordinator(lanIp, endpoint.coordPort, 900)) {
-                        if (winner.compareAndSet(null, new RouteResult(lanIp, endpoint.httpPort, endpoint.httpsPort,
-                                endpoint.coordPort, endpoint.rtspPort, false, "UDP LAN", "局域网极速直连", Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    } else if (endpoint.coordPort != 47991 && pingCoordinator(lanIp, 47991, 900)) {
-                        if (winner.compareAndSet(null, new RouteResult(lanIp, 47989, 47984,
-                                47991, 48010, false, "UDP LAN", "局域网极速直连", Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    }
-                } finally {
-                    if (pending.decrementAndGet() == 0) latch.countDown();
-                }
-            });
-        }
-
-        if (!overlayIp.isEmpty()) {
-            pending.incrementAndGet();
-            pool.execute(() -> {
-                try {
-                    long t0 = System.currentTimeMillis();
-                    if (pingCoordinator(overlayIp, endpoint.coordPort, 2200) || pingSunshineHttp(overlayIp, endpoint.httpPort, 2000)) {
-                        if (winner.compareAndSet(null, new RouteResult(overlayIp, endpoint.httpPort, endpoint.httpsPort,
-                                endpoint.coordPort, endpoint.rtspPort, true, "UDP VPN", "Tailscale/ZeroTier 组网直连",
-                                Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    } else if (endpoint.coordPort != 47991 && (pingCoordinator(overlayIp, 47991, 2000) || pingSunshineHttp(overlayIp, 47989, 1800))) {
-                        if (winner.compareAndSet(null, new RouteResult(overlayIp, 47989, 47984,
-                                47991, 48010, true, "UDP VPN", "Tailscale/ZeroTier 组网直连",
-                                Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    }
-                } finally {
-                    if (pending.decrementAndGet() == 0) latch.countDown();
-                }
-            });
-        }
-
-        if (!th.isEmpty()) {
-            pending.incrementAndGet();
-            pool.execute(() -> {
-                try {
-                    boolean isV6 = th.contains(":");
-                    long t0 = System.currentTimeMillis();
-                    if (pingCoordinator(th, endpoint.coordPort, 2800) || pingSunshineHttp(th, endpoint.httpPort, 2400)) {
-                        if (winner.compareAndSet(null, new RouteResult(th, endpoint.httpPort, endpoint.httpsPort,
-                                endpoint.coordPort, endpoint.rtspPort, true,
-                                isV6 ? "UDP IPv6" : "FRP 穿透",
-                                isV6 ? "公网 IPv6 直连穿透" : "FRP / 公网穿透直连",
-                                Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    }
-                } finally {
-                    if (pending.decrementAndGet() == 0) latch.countDown();
-                }
-            });
-        }
-
-        if (!v6.isEmpty()) {
-            pending.incrementAndGet();
-            pool.execute(() -> {
-                try {
-                    long t0 = System.currentTimeMillis();
-                    if (pingCoordinator(v6, endpoint.coordPort, 2800) || pingSunshineHttp(v6, endpoint.httpPort, 2400)) {
-                        if (winner.compareAndSet(null, new RouteResult(v6, endpoint.httpPort, endpoint.httpsPort,
-                                endpoint.coordPort, endpoint.rtspPort, true, "UDP IPv6", "公网 IPv6 零中继直连",
-                                Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    } else if (endpoint.coordPort != 47991 && (pingCoordinator(v6, 47991, 2400) || pingSunshineHttp(v6, 47989, 2200))) {
-                        if (winner.compareAndSet(null, new RouteResult(v6, 47989, 47984,
-                                47991, 48010, true, "UDP IPv6", "公网 IPv6 零中继直连",
-                                Math.max(1, System.currentTimeMillis() - t0)))) {
-                            latch.countDown();
-                        }
-                    }
-                } finally {
-                    if (pending.decrementAndGet() == 0) latch.countDown();
-                }
-            });
-        }
-
-        if (pending.get() > 0) {
-            setStatus("正在并行探测局域网、虚拟组网与穿透通道...");
-            latch.await(3600, TimeUnit.MILLISECONDS);
-        }
-        pool.shutdownNow();
-
-        RouteResult res = winner.get();
-        if (res != null) {
-            return applyWinner(res);
-        }
-
-        // Tier 3: Zero-config built-in EasyTier v2.6.4 UDP NAT hole-punching + domestic low-latency relay
-        if (endpoint.p2pEnabled && devId.length() == 9) {
-            if (!EasyTierJNI.isAvailable()) {
-                throw new IllegalStateException("当前手机架构不支持内置 EasyTier P2P 内核 (" + EasyTierJNI.getLoadError() + ")，请使用 Tailscale 或 FRP 直连");
+        // Path 2: Integrated Dual-End Real TUN VPN (mobile 10.144.88.x <-> PC 10.144.88.1)
+        if (devId.length() != 9) {
+            if (!lanIp.isEmpty()) {
+                throw new IllegalStateException("局域网主机 " + lanIp + " 不可达，且缺少 9 位电脑识别码无法发起异地 VPN 组网");
             }
-            setStatus("正在通过 EasyTier 智能打洞直连电脑 (无需 IPv6)...");
-            P2pTunnelManager.startTunnel(devId, endpoint.customRelays);
-            long startMs = System.currentTimeMillis();
-            long deadline = startMs + 16000L;
-            while (!destroyed.get() && System.currentTimeMillis() < deadline) {
-                P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
-                setStatus(pi.summary);
-                long elapsedMs = System.currentTimeMillis() - startMs;
-                if ((pi.hostFound || elapsedMs >= 1800) && pingCoordinator("127.0.0.1", 47991, 900)) {
-                    if (!pi.isDirectP2p) {
-                        for (int u = 0; u < 6 && !destroyed.get(); u++) {
-                            try { Thread.sleep(300); } catch (InterruptedException ignored) { break; }
-                            P2pTunnelManager.ProgressInfo up = P2pTunnelManager.inspectProgress();
-                            setStatus(up.summary);
-                            if (up.isDirectP2p) {
-                                pi = up;
-                                break;
-                            }
-                        }
-                    }
-                    usingEasyTierP2p = true;
-                    isDirectP2pRoute = pi.isDirectP2p;
-                    return applyWinner(new RouteResult("127.0.0.1", 47989, 47984, 47991, 48010, true,
-                            pi.hudBadge(),
-                            pi.isDirectP2p ? "EasyTier UDP 直连打洞" : "EasyTier 国内低延迟中继",
-                            pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : 35));
-                }
-                try { Thread.sleep(350); } catch (InterruptedException ignored) { break; }
-            }
-            P2pTunnelManager.stopTunnel();
-            if (destroyed.get()) return "";
-            throw new IllegalStateException("EasyTier P2P 连接超时：请确认电脑端月光闪连 v4.0 已运行且异地 P2P 引擎在线");
+            throw new IllegalStateException("请先扫码或输入电脑 9 位识别码以加入异地 VPN 虚拟局域网");
         }
 
-        if (!overlayIp.isEmpty()) {
-            throw new IllegalStateException("无法连接组网地址 " + overlayIp + "（请确认手机与电脑已登录同一 Tailscale/ZeroTier 账号）");
+        if (!EasyTierJNI.isAvailable()) {
+            throw new IllegalStateException("当前手机架构不支持内置 VPN 内核 (" + EasyTierJNI.getLoadError() + ")");
         }
-        if (!th.isEmpty()) {
-            throw new IllegalStateException("无法连接穿透地址 " + th + "（请确认电脑端 FRP 在线且端口已放行）");
+
+        if (!ensureVpnPermissionOnUiThread()) {
+            throw new IllegalStateException("未授予系统 VPN 虚拟网卡权限，请在弹窗中点击「确定」后重试");
         }
-        if (!v6.isEmpty()) {
-            throw new IllegalStateException("无法连接公网 IPv6（请改用设备码 EasyTier 免配置 P2P 或 Tailscale）");
+
+        setStatus("正在开启系统 VPN 虚拟网卡并与电脑同网段组网...");
+        MoonShineVpnService.startVpn(this, devId, endpoint.customRelays);
+
+        long startMs = System.currentTimeMillis();
+        long deadline = startMs + 18000L;
+        P2pTunnelManager.ProgressInfo lastInfo = new P2pTunnelManager.ProgressInfo();
+        while (!destroyed.get() && System.currentTimeMillis() < deadline) {
+            String vpnErr = MoonShineVpnService.getLastError();
+            if (vpnErr != null && !vpnErr.isEmpty() && !MoonShineVpnService.isStarting()) {
+                throw new IllegalStateException(vpnErr);
+            }
+
+            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+            lastInfo = pi;
+            String myVpnIp = MoonShineVpnService.getClientVirtualIp();
+            String ipBadge = (myVpnIp != null && !myVpnIp.isEmpty()) ? (" [" + myVpnIp + "]") : "";
+            setStatus(pi.summary + ipBadge);
+
+            long elapsedMs = System.currentTimeMillis() - startMs;
+            if (MoonShineVpnService.isRunningFor(devId)
+                    && (pi.hostFound || elapsedMs >= 1600)
+                    && pingCoordinator(vpnIp, endpoint.coordPort, 900)) {
+                if (!pi.isDirectP2p) {
+                    for (int u = 0; u < 6 && !destroyed.get(); u++) {
+                        try { Thread.sleep(300); } catch (InterruptedException ignored) { break; }
+                        P2pTunnelManager.ProgressInfo up = P2pTunnelManager.inspectProgress();
+                        setStatus(up.summary + ipBadge);
+                        if (up.isDirectP2p) {
+                            pi = up;
+                            break;
+                        }
+                    }
+                }
+                usingEasyTierP2p = true;
+                isDirectP2pRoute = pi.isDirectP2p;
+                return applyWinner(new RouteResult(vpnIp, endpoint.httpPort, endpoint.httpsPort,
+                        endpoint.coordPort, endpoint.rtspPort, true,
+                        pi.hudBadge(),
+                        pi.isDirectP2p ? "VPN 同网段 P2P 直连 (" + vpnIp + ")" : "VPN 虚拟局域网中继 (" + vpnIp + ")",
+                        pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : 35));
+            }
+            try { Thread.sleep(350); } catch (InterruptedException ignored) { break; }
         }
-        if (!lanIp.isEmpty()) {
-            return applyWinner(new RouteResult(lanIp, endpoint.httpPort, endpoint.httpsPort, endpoint.coordPort, endpoint.rtspPort,
-                    false, "UDP LAN", "局域网直连", 0));
+
+        if (destroyed.get()) return "";
+        String vpnErr = MoonShineVpnService.getLastError();
+        if (vpnErr != null && !vpnErr.isEmpty()) {
+            throw new IllegalStateException(vpnErr);
         }
-        throw new IllegalStateException("缺少有效的 9 位设备码、Tailscale IP 或穿透地址");
+        if (lastInfo.hostFound) {
+            throw new IllegalStateException("VPN 虚拟网卡已发现电脑 " + vpnIp + "，但无法握手控制端口 " + endpoint.coordPort
+                    + "（请在电脑端月光闪连点击「放行防火墙」并确认电脑 VPN 虚拟网卡在线）");
+        }
+        if (lastInfo.relayConnected) {
+            throw new IllegalStateException("VPN 已接入中继服务器，但未发现目标电脑 " + vpnIp + "（请确认电脑端已开启月光闪连 v5.0 且识别码 " + devId + " 正确）");
+        }
+        throw new IllegalStateException("VPN 连接中继超时：请检查手机网络后重试");
     }
 
     private String applyWinner(RouteResult r) {
@@ -3470,7 +3446,7 @@ public class StreamActivity extends Activity {
                             if (pi.hostFound) {
                                 isDirectP2pRoute = pi.isDirectP2p;
                                 activeRouteTag = pi.hudBadge();
-                                activeRouteDetail = pi.isDirectP2p ? "EasyTier UDP 直连打洞" : "EasyTier 国内低延迟中继";
+                                activeRouteDetail = pi.isDirectP2p ? "VPN 同网段 P2P 直连" : "VPN 虚拟局域网中继";
                             }
                         }
                     }
@@ -3540,7 +3516,6 @@ public class StreamActivity extends Activity {
         if (!isSwitchingStream) {
             notifyPcReleaseDisplayOnce("activity_destroy");
         }
-        final boolean stopP2pAfterTeardown = !isSwitchingStream && usingEasyTierP2p;
         final Thread relThread = releaseDisplayThread;
         new Thread(() -> {
             try { MoonBridge.interruptConnection(); } catch (Throwable ignored) {}
@@ -3548,11 +3523,8 @@ public class StreamActivity extends Activity {
                 try { MoonBridge.stopConnection(); } catch (Throwable ignored) {}
                 try { MoonBridge.cleanupBridge(); } catch (Throwable ignored) {}
             }
-            if (stopP2pAfterTeardown) {
-                if (relThread != null) {
-                    try { relThread.join(2500); } catch (InterruptedException ignored) {}
-                }
-                P2pTunnelManager.stopTunnel();
+            if (relThread != null) {
+                try { relThread.join(2200); } catch (InterruptedException ignored) {}
             }
         }, "MoonShine-Teardown").start();
         super.onDestroy();

@@ -167,6 +167,7 @@ public sealed class LanDiscoveryService : IDisposable
                 string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
                 if (desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("vbox") ||
                     desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("wsl") ||
+                    desc.Contains("moonshine") ||
                     desc.Contains("tailscale") || desc.Contains("zerotier") || desc.Contains("easytier") ||
                     desc.Contains("clash") || desc.Contains("mihomo") || desc.Contains("wintun"))
                 {
@@ -182,7 +183,7 @@ public sealed class LanDiscoveryService : IDisposable
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                     string ip = ua.Address.ToString();
-                    if (ip.StartsWith("169.254.") || ip.StartsWith("127.")) continue;
+                    if (ip.StartsWith("169.254.") || ip.StartsWith("127.") || ip.StartsWith("10.144.88.")) continue;
                     list.Add((prio, ip));
                 }
             }

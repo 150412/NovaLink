@@ -14,9 +14,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v4_0_1";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v4_0_1";
-    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v4_0_1";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v5_0_0";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v5_0_0";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v5_0_0";
 
     [STAThread]
     public static int Main(string[] args)
@@ -73,7 +73,6 @@ public static class Program
         using var sunshine = new SunshineHostManager(settings, extractor, job, _ => { });
         using var easyTier = new EasyTierManager(settings, extractor, job, _ => { });
         using var tunnel = new IntranetTunnelService(settings, extractor, job, _ => { });
-        tunnel.RefreshGlobalIpv6();
         var transfers = new FileTransferService(settings, _ => { });
         using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, _ => { });
 

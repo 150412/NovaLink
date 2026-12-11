@@ -2,6 +2,8 @@ package com.moonshinelink.app.model;
 
 import android.net.Uri;
 
+import com.moonshinelink.app.net.MoonShineVpnService;
+
 import org.json.JSONObject;
 
 import java.io.Serializable;
@@ -12,7 +14,8 @@ public class HostEndpoint implements Serializable {
     public String lanIp = "";
     public String tunnelHost = "";   // FRP domain/IP, UPnP public IPv4, or Custom DDNS
     public String publicIpv6 = "";   // Native public IPv6 direct penetration address
-    public String overlayVpnIp = ""; // Tailscale (100.x) / ZeroTier overlay IPv4
+    public String overlayVpnIp = ""; // Legacy Tailscale/ZeroTier field (retained for JSON compatibility)
+    public String vpnHost = MoonShineVpnService.HOST_VPN_IP; // Built-in MoonShine VPN target IP (10.144.88.1)
     public String macAddress = "";
     public int httpPort = 47989;
     public int httpsPort = 47984;
@@ -36,17 +39,20 @@ public class HostEndpoint implements Serializable {
     }
 
     public String preferredFileTransferHost() {
+        if (MoonShineVpnService.isRunningFor(deviceId)) {
+            return (vpnHost != null && !vpnHost.isEmpty()) ? vpnHost : MoonShineVpnService.HOST_VPN_IP;
+        }
         if (isP2p) {
-            if (overlayVpnIp != null && !overlayVpnIp.isEmpty()) return overlayVpnIp;
-            if (tunnelHost != null && !tunnelHost.isEmpty()) return tunnelHost;
-            if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
+            if (p2pEnabled && deviceId != null && deviceId.length() == 9) {
+                return (vpnHost != null && !vpnHost.isEmpty()) ? vpnHost : MoonShineVpnService.HOST_VPN_IP;
+            }
             if (lanIp != null && !lanIp.isEmpty()) return lanIp;
             return "";
         }
         if (lanIp != null && !lanIp.isEmpty()) return lanIp;
-        if (overlayVpnIp != null && !overlayVpnIp.isEmpty()) return overlayVpnIp;
-        if (tunnelHost != null && !tunnelHost.isEmpty()) return tunnelHost;
-        if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
+        if (p2pEnabled && deviceId != null && deviceId.length() == 9 && MoonShineVpnService.isRunning()) {
+            return MoonShineVpnService.HOST_VPN_IP;
+        }
         return "";
     }
 
@@ -63,6 +69,7 @@ public class HostEndpoint implements Serializable {
         o.put("tunnelHost", tunnelHost != null ? tunnelHost : "");
         o.put("publicIpv6", publicIpv6 != null ? publicIpv6 : "");
         o.put("overlayVpnIp", overlayVpnIp != null ? overlayVpnIp : "");
+        o.put("vpnHost", vpnHost != null ? vpnHost : MoonShineVpnService.HOST_VPN_IP);
         o.put("macAddress", macAddress != null ? macAddress : "");
         o.put("httpPort", httpPort);
         o.put("httpsPort", httpsPort);
@@ -85,6 +92,7 @@ public class HostEndpoint implements Serializable {
         ep.tunnelHost = o.optString("tunnelHost", "");
         ep.publicIpv6 = o.optString("publicIpv6", "");
         ep.overlayVpnIp = o.optString("overlayVpnIp", "");
+        ep.vpnHost = o.optString("vpnHost", MoonShineVpnService.HOST_VPN_IP);
         ep.macAddress = o.optString("macAddress", "");
         ep.httpPort = o.optInt("httpPort", 47989);
         ep.httpsPort = o.optInt("httpsPort", 47984);
@@ -124,8 +132,15 @@ public class HostEndpoint implements Serializable {
                 if (ts != null && !ts.isEmpty()) ep.overlayVpnIp = ts.trim();
                 String r = uri.getQueryParameter("r");
                 if (r != null && !r.isEmpty()) ep.customRelays = r.trim();
+                String vip = uri.getQueryParameter("vip");
+                if (vip != null && !vip.isEmpty()) ep.vpnHost = vip.trim();
+                String vpnParam = uri.getQueryParameter("vpn");
                 String p2p = uri.getQueryParameter("p2p");
-                ep.p2pEnabled = !("0".equals(p2p) || "false".equalsIgnoreCase(p2p));
+                if (vpnParam != null) {
+                    ep.p2pEnabled = !("0".equals(vpnParam) || "false".equalsIgnoreCase(vpnParam));
+                } else {
+                    ep.p2pEnabled = !("0".equals(p2p) || "false".equalsIgnoreCase(p2p));
+                }
                 String name = uri.getQueryParameter("name");
                 if (name != null && !name.isEmpty()) ep.hostName = name;
                 String auth = uri.getQueryParameter("auth");

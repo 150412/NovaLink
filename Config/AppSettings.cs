@@ -42,14 +42,15 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "4.0.1";
-    public const string DefaultP2pRelays = "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010";
+    public const string AppVersionString = "5.0.0";
+    public const string DefaultP2pRelays = "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010,tcp://225284.xyz:11010";
     public int ConfigSchemaVersion { get; set; } = 0;
 
     // Core identity & ports
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string ConnectPasscode { get; set; } = "";
+    public string QrAuthToken { get; set; } = "";
     public string PasscodePolicy { get; set; } = "1day"; // once | 1hour | 1day | forever
     public DateTime PasscodeCreatedUtc { get; set; } = DateTime.UtcNow;
     public string FixedPassword { get; set; } = "";
@@ -112,10 +113,10 @@ public sealed class AppSettings
     public bool PreventSleep { get; set; } = true;
     public bool PreventSleepOnLidClose { get; set; } = false;
 
-    // Intranet Penetration & Low-Latency Cross-Network Engine (p2p_smart | ipv6_upnp | frp | custom | disabled)
-    public string TunnelMode { get; set; } = "p2p_smart";
-    public bool EnableIpv6Direct { get; set; } = true;
-    public bool AutoEnableUpnp { get; set; } = true;
+    // Dual-End Virtual NIC VPN Engine (vpn | disabled)
+    public string TunnelMode { get; set; } = "vpn";
+    public bool EnableIpv6Direct { get; set; } = false;
+    public bool AutoEnableUpnp { get; set; } = false;
 
     // Built-in FRP v0.72 client settings (支持自建 VPS frps / SakuraFrp / OpenFrp / ChmlFrp)
     public string FrpServerAddr { get; set; } = "";
@@ -316,23 +317,28 @@ public sealed class SettingsStore
                 loaded.SunshineAdminPass = GenerateSecretToken(20);
                 dirty = true;
             }
+            if (string.IsNullOrWhiteSpace(loaded.QrAuthToken))
+            {
+                loaded.QrAuthToken = GenerateSecretToken(16);
+                dirty = true;
+            }
             if (string.IsNullOrWhiteSpace(loaded.P2pRelayServers)
                 || loaded.P2pRelayServers.Contains("public.easytier.top", StringComparison.OrdinalIgnoreCase)
                 || loaded.P2pRelayServers.Contains("public.easytier.cn", StringComparison.OrdinalIgnoreCase)
-                || loaded.P2pRelayServers.Contains("225284.xyz", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(loaded.P2pRelayServers.Trim(), "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010", StringComparison.OrdinalIgnoreCase))
             {
                 loaded.P2pRelayServers = AppSettings.DefaultP2pRelays;
                 dirty = true;
             }
-            if (loaded.ConfigSchemaVersion < 4)
+            if (loaded.ConfigSchemaVersion < 5)
             {
-                // Upgrade v3.x users smoothly to v4.0 anti-proxy P2P UDP hole-punching + keep FRP/Custom intact if explicitly configured
-                if (string.IsNullOrWhiteSpace(loaded.TunnelMode) || string.Equals(loaded.TunnelMode, "ipv6_upnp", StringComparison.OrdinalIgnoreCase))
-                {
-                    loaded.TunnelMode = "p2p_smart";
-                }
+                // Upgrade v4.x/v3.x users smoothly to v5.0 dual-end Virtual NIC VPN + automatic virtual display lifecycle
+                loaded.TunnelMode = "vpn";
                 loaded.EnableP2pHost = true;
-                loaded.ConfigSchemaVersion = 4;
+                loaded.UseVirtualDisplay = true;
+                loaded.AutoMatchClientResolution = true;
+                loaded.AutoCloseVirtualDisplayOnDisconnect = true;
+                loaded.ConfigSchemaVersion = 5;
                 dirty = true;
             }
             // Migrate legacy virtual_only / virtual_active to virtual_primary (origin 0,0 avoids multi-monitor mixed-DPI fullscreen game touch offset!)

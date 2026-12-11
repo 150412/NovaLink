@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Signature;
@@ -43,6 +44,21 @@ public class CertKeyStore {
 
     public byte[] getPemEncodedClientCertificate() {
         return pemCertBytes;
+    }
+
+    public synchronized String getClientCertSha256Hex() {
+        if (clientCert == null) return "";
+        try {
+            byte[] der = clientCert.getEncoded();
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(der);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b & 0xFF));
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private synchronized void loadOrCreate(File dir) {

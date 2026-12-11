@@ -30,6 +30,7 @@ public sealed class VirtualDisplayStatus
     public bool DriverNodeDisabled { get; set; }
     public uint DriverProblemCode { get; set; }
     public string DriverInstanceId { get; set; } = "";
+    public bool HasActiveMttVdd { get; set; }
     public bool HasActiveVirtualDisplay { get; set; }
     public string ActiveVirtualDisplayName { get; set; } = "";
     public string ActiveVirtualMode { get; set; } = "";
@@ -143,11 +144,18 @@ public static class VirtualDisplayManager
             AllOutputs = EnumerateDisplayOutputs()
         };
 
-        // Prefer our own active MttVDD monitor first, then any attached virtual monitor
-        var vOut = status.AllOutputs.FirstOrDefault(o => o.IsMttVdd && o.IsAttached)
-                   ?? status.AllOutputs.FirstOrDefault(o => o.IsVirtual && o.IsAttached)
-                   ?? status.AllOutputs.FirstOrDefault(o => o.IsMttVdd)
-                   ?? status.AllOutputs.FirstOrDefault(o => o.IsVirtual);
+        InspectPnpDisplayNodes(status);
+
+        // Strictly match our own MttVDD output first; ignore third-party adapters (GameViewer/SudoMaker) when MttVDD is installed!
+        var mttOut = status.AllOutputs.FirstOrDefault(o => o.IsMttVdd && o.IsAttached)
+                     ?? status.AllOutputs.FirstOrDefault(o => o.IsMttVdd);
+        status.HasActiveMttVdd = mttOut != null && mttOut.IsAttached;
+
+        var vOut = mttOut
+                   ?? (status.DriverNodeInstalled
+                       ? null
+                       : (status.AllOutputs.FirstOrDefault(o => o.IsVirtual && o.IsAttached)
+                          ?? status.AllOutputs.FirstOrDefault(o => o.IsVirtual)));
 
         if (vOut != null)
         {
@@ -161,7 +169,6 @@ public static class VirtualDisplayManager
             }
         }
 
-        InspectPnpDisplayNodes(status);
         return status;
     }
 
@@ -506,7 +513,7 @@ public static class VirtualDisplayManager
             };
 
             var status = InspectStatus();
-            if (status.HasActiveVirtualDisplay && !string.IsNullOrEmpty(status.ActiveVirtualDisplayName))
+            if (status.HasActiveMttVdd && !string.IsNullOrEmpty(status.ActiveVirtualDisplayName))
             {
                 string dev = status.ActiveVirtualDisplayName;
                 if (CheckSupportsMode(dev, targetW, targetH, Math.Min(60, targetHz)))
@@ -523,22 +530,23 @@ public static class VirtualDisplayManager
                     log($"[自动虚拟屏] 正在为新手机屏幕 ({baseW}×{baseH}) 注入满屏分辨率并刷新虚拟屏...");
                     string gpu = DetectPrimaryHardwareGpuName();
                     WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes);
-                    await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes), ct).ConfigureAwait(false);
+                    await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: false), ct).ConfigureAwait(false);
                     var after = InspectStatus();
-                    return (after.HasActiveVirtualDisplay, true, after.ActiveVirtualDisplayName);
+                    return (after.HasActiveMttVdd, true, after.ActiveVirtualDisplayName);
                 }
                 return (true, false, dev);
             }
 
-            // Virtual display is NOT active yet — auto-create & match phone fullscreen right now!
+            // MttVDD virtual display is NOT active yet — auto-create/enable & match phone fullscreen right now!
             if (SystemIntegrationService.IsRunningAsAdministrator() && Directory.Exists(vddDriverDir))
             {
-                log($"[自动虚拟屏] 检测到手机接入 ({baseW}×{baseH})，正在自动开启虚拟屏并匹配 {targetW}×{targetH}@{targetHz}Hz...");
+                bool fastEnable = status.DriverNodeInstalled && status.DriverNodeDisabled;
+                log($"[自动虚拟屏] 检测到手机接入 ({baseW}×{baseH})，正在自动{(fastEnable ? "快速唤醒" : "初始化并开启")}虚拟屏 {targetW}×{targetH}@{targetHz}Hz...");
                 string gpu = DetectPrimaryHardwareGpuName();
                 WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes);
-                await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes), ct).ConfigureAwait(false);
+                await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: fastEnable), ct).ConfigureAwait(false);
                 var after = InspectStatus();
-                if (after.HasActiveVirtualDisplay)
+                if (after.HasActiveMttVdd)
                 {
                     log($"[自动虚拟屏] 虚拟屏开启成功并已满屏匹配手机: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode})");
                     return (true, true, after.ActiveVirtualDisplayName);
@@ -562,7 +570,7 @@ public static class VirtualDisplayManager
         try
         {
             var before = InspectStatus();
-            if (!before.HasActiveVirtualDisplay && before.DriverNodeDisabled && before.DriverProblemCode == CM_PROB_DISABLED)
+            if (!before.HasActiveMttVdd && before.DriverNodeDisabled && before.DriverProblemCode == CM_PROB_DISABLED)
             {
                 return true; // Already cleanly disabled!
             }
@@ -573,10 +581,10 @@ public static class VirtualDisplayManager
             }
 
             int rc = await Task.Run(() => RunElevatedDisable(log, restoreInternal), ct).ConfigureAwait(false);
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 10; i++)
             {
                 var st = InspectStatus();
-                if (!st.HasActiveVirtualDisplay)
+                if (!st.HasActiveMttVdd)
                 {
                     log("[自动虚拟屏] 已自动关闭虚拟屏幕，本机已恢复原生实体显示器");
                     return true;
@@ -595,7 +603,8 @@ public static class VirtualDisplayManager
         string vddDriverDir,
         Action<string> log,
         (int W, int H, int Hz)? customMode = null,
-        IEnumerable<(int W, int H, int Hz)>? additionalModes = null)
+        IEnumerable<(int W, int H, int Hz)>? additionalModes = null,
+        bool fastEnableOnly = false)
     {
         var fileLog = new StringBuilder();
         void LogBoth(string m)
@@ -612,20 +621,24 @@ public static class VirtualDisplayManager
             LogBoth("正在写入 26.12.3 格式 2K 120Hz + 16对齐手机满屏配置 C:\\VirtualDisplayDriver\\vdd_settings.xml ...");
             WriteVddConfigFile(gpu, customMode, additionalModes);
 
-            string infPath = Path.Combine(vddDriverDir, "MttVDD.inf");
-            if (File.Exists(infPath))
-            {
-                LogBoth("正在注册 MttVDD 驱动到 Windows 驱动存储...");
-                RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", LogBoth);
-            }
-
             var cur = InspectStatus();
-            if (!cur.DriverNodeInstalled && File.Exists(infPath))
+            string infPath = Path.Combine(vddDriverDir, "MttVDD.inf");
+            if (!fastEnableOnly || !cur.DriverNodeInstalled)
             {
-                LogBoth("未检测到现有 Root\\MttVDD 节点，正在创建虚拟显示器硬件节点...");
-                CreateRootVddDeviceNode(infPath, LogBoth);
-                Thread.Sleep(1000);
+                if (File.Exists(infPath))
+                {
+                    LogBoth("正在注册 MttVDD 驱动到 Windows 驱动存储...");
+                    RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", LogBoth);
+                }
+
                 cur = InspectStatus();
+                if (!cur.DriverNodeInstalled && File.Exists(infPath))
+                {
+                    LogBoth("未检测到现有 Root\\MttVDD 节点，正在创建虚拟显示器硬件节点...");
+                    CreateRootVddDeviceNode(infPath, LogBoth);
+                    Thread.Sleep(1000);
+                    cur = InspectStatus();
+                }
             }
 
             var instIds = FindMttVddInstanceIds();
@@ -637,9 +650,16 @@ public static class VirtualDisplayManager
 
             foreach (string instId in instIds)
             {
-                LogBoth($"正在通过 pnputil 重载并启用设备 {instId} ...");
-                RunProcess("pnputil.exe", $"/disable-device \"{instId}\"", LogBoth);
-                Thread.Sleep(700);
+                if (!fastEnableOnly)
+                {
+                    LogBoth($"正在通过 pnputil 重载并启用设备 {instId} ...");
+                    RunProcess("pnputil.exe", $"/disable-device \"{instId}\"", LogBoth);
+                    Thread.Sleep(700);
+                }
+                else
+                {
+                    LogBoth($"正在快速唤醒虚拟显示器设备 {instId} ...");
+                }
                 int enCode = RunProcess("pnputil.exe", $"/enable-device \"{instId}\"", LogBoth);
                 if (enCode != 0)
                 {
@@ -649,25 +669,19 @@ public static class VirtualDisplayManager
             }
 
             VirtualDisplayStatus after = InspectStatus();
-            for (int i = 0; i < 7 && !after.HasActiveVirtualDisplay; i++)
+            for (int i = 0; i < 12 && !after.HasActiveMttVdd; i++)
             {
-                Thread.Sleep(500);
+                Thread.Sleep(350);
                 after = InspectStatus();
-            }
-
-            if (!after.HasActiveVirtualDisplay && after.DriverNodeInstalled && !after.DriverNodeDisabled && after.DriverProblemCode == 0)
-            {
-                LogBoth("虚拟显示器驱动已启动但尚未附加到桌面，正在调用 SetDisplayConfig + DisplaySwitch /extend ...");
-                try { SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SDC_APPLY | SDC_TOPOLOGY_EXTEND); } catch { }
-                RunProcess("DisplaySwitch.exe", "/extend", LogBoth);
-                for (int i = 0; i < 8 && !after.HasActiveVirtualDisplay; i++)
+                if (i == 3 && !after.HasActiveMttVdd && after.DriverNodeInstalled && !after.DriverNodeDisabled && after.DriverProblemCode == 0)
                 {
-                    Thread.Sleep(450);
-                    after = InspectStatus();
+                    LogBoth("虚拟显示器驱动已启动但尚未扩展到桌面，正在自动触发扩展输出...");
+                    try { SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SDC_APPLY | SDC_TOPOLOGY_EXTEND); } catch { }
+                    RunProcess("DisplaySwitch.exe", "/extend", LogBoth);
                 }
             }
 
-            if (after.HasActiveVirtualDisplay && !string.IsNullOrEmpty(after.ActiveVirtualDisplayName))
+            if (after.HasActiveMttVdd && !string.IsNullOrEmpty(after.ActiveVirtualDisplayName))
             {
                 LogBoth($"成功激活虚拟显示器: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode})");
                 int targetW = customMode?.W ?? 2560;

@@ -23,9 +23,12 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.InputType;
@@ -48,6 +51,8 @@ import android.widget.Toast;
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
 import com.moonshinelink.app.net.LanScanner;
+import com.moonshinelink.app.net.MoonShineVpnService;
+import com.moonshinelink.app.net.P2pTunnelManager;
 import com.moonshinelink.app.net.SavedHostsStore;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
@@ -78,6 +83,7 @@ public class MainActivity extends Activity {
     private static final int REQ_QR = 2001;
     private static final int REQ_PICK_FILE = 2002;
     private static final int REQ_STREAM = 2003;
+    private static final int REQ_VPN_PREPARE = 3003;
     private static final String PREFS = DisplayScaleHelper.PREFS;
 
     // Flagship Theme Palette (Pearl-Mint Glass Light <-> Obsidian-Aurora Dark)
@@ -119,7 +125,19 @@ public class MainActivity extends Activity {
     private LinearLayout lanListContainer;
     private TextView lanStatusLabel;
     private LinearLayout savedHostsContainer;
-    private EditText inputTunnelHost, inputTunnelHttpPort, inputTunnelCoordPort, inputAuthCode;
+    private EditText inputTunnelHost, inputAuthCode;
+    private TextView lblVpnCardStatus;
+    private Button btnVpnToggle, btnVpnConnectNow;
+    private String pendingVpnDevId = "", pendingVpnAuth = "";
+    private boolean pendingVpnConnectStream = false;
+    private final Handler vpnUiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable vpnUiTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            refreshVpnCardUi();
+            vpnUiHandler.postDelayed(this, 1500);
+        }
+    };
 
     private TextView lblTransferTarget;
     private TextView lblTransferStatus;
@@ -152,6 +170,15 @@ public class MainActivity extends Activity {
             refreshSettingsWidgets();
         }
         renderSavedHosts();
+        refreshVpnCardUi();
+        vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        vpnUiHandler.post(vpnUiTickRunnable);
+    }
+
+    @Override
+    protected void onPause() {
+        vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        super.onPause();
     }
 
     private boolean hasDensityDrifted() {
@@ -473,47 +500,67 @@ public class MainActivity extends Activity {
         savedCard.addView(savedHostsContainer, topLp(6));
         root.addView(savedCard, cardLp());
 
-        // Direct WAN Penetration Card (Device ID EasyTier P2P / Tailscale / FRP / DDNS)
+        // Built-in Virtual NIC VPN Card (PC & Mobile in same 10.144.88.0/24 subnet!)
         LinearLayout tunnelCard = makeCard();
-        tunnelCard.addView(makeSectionTitle("异地直连（设备码 / 组网 / 穿透）"));
-        tunnelCard.addView(makeHint("输入电脑 9 位设备码（推荐，无需 IPv6），或 Tailscale / FRP 地址"));
+        tunnelCard.addView(makeSectionTitle("🛡 异地虚拟局域网 VPN"));
+        tunnelCard.addView(makeHint("手机与电脑自动加入同一虚拟网段 (10.144.88.x ↔ 10.144.88.1)"));
+
+        lblVpnCardStatus = new TextView(this);
+        lblVpnCardStatus.setText("未连接 · 点击开启即可将手机接入电脑虚拟局域网");
+        lblVpnCardStatus.setTextColor(cAccentDark);
+        lblVpnCardStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        lblVpnCardStatus.setBackground(roundedBg(cAccentSoft, 10));
+        lblVpnCardStatus.setPadding(dp(11), dp(8), dp(11), dp(8));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(8);
+        tunnelCard.addView(lblVpnCardStatus, stLp);
 
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        inputTunnelHost = makeEditText("9 位设备码（如 882 310 492）或穿透地址", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        inputTunnelHost = makeEditText("输入电脑 9 位设备码（如 759 575 629）", InputType.TYPE_CLASS_TEXT);
         inputTunnelHost.setText(sp.getString("last_tunnel_host", ""));
-
-        LinearLayout portRow = new LinearLayout(this);
-        portRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputTunnelHttpPort = makeEditText("串流端口 47989", InputType.TYPE_CLASS_NUMBER);
-        inputTunnelHttpPort.setText(sp.getString("last_tunnel_hp", "47989"));
-        inputTunnelCoordPort = makeEditText("配对端口 47991", InputType.TYPE_CLASS_NUMBER);
-        inputTunnelCoordPort.setText(sp.getString("last_tunnel_cp", "47991"));
-        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p2.leftMargin = dp(8);
-        portRow.addView(inputTunnelHttpPort, p1);
-        portRow.addView(inputTunnelCoordPort, p2);
 
         inputAuthCode = makeEditText("访问密码", InputType.TYPE_CLASS_TEXT);
         inputAuthCode.setText(sp.getString("last_auth_code", ""));
 
         tunnelCard.addView(inputTunnelHost, fieldLp());
-        tunnelCard.addView(portRow, fieldLp());
         tunnelCard.addView(inputAuthCode, fieldLp());
 
-        Button btnTunnelConnect = new Button(this);
-        btnTunnelConnect.setText("立即连接");
-        btnTunnelConnect.setAllCaps(false);
-        btnTunnelConnect.setTextColor(Color.WHITE);
-        btnTunnelConnect.setTypeface(null, Typeface.BOLD);
-        btnTunnelConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        btnTunnelConnect.setBackground(makePrimaryGradient(12));
-        btnTunnelConnect.setPadding(dp(16), dp(11), dp(16), dp(11));
-        btnTunnelConnect.setOnClickListener(v -> connectByPenetrationHost());
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.topMargin = dp(12);
-        tunnelCard.addView(btnTunnelConnect, btnLp);
+        LinearLayout vpnBtnRow = new LinearLayout(this);
+        vpnBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        btnVpnToggle = new Button(this);
+        btnVpnToggle.setText("开启 VPN 组网");
+        btnVpnToggle.setAllCaps(false);
+        btnVpnToggle.setTextColor(cAccent);
+        btnVpnToggle.setTypeface(null, Typeface.BOLD);
+        btnVpnToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        GradientDrawable toggleBg = roundedBg(cAccentSoft, 12);
+        toggleBg.setStroke(dp(1), cAccent);
+        btnVpnToggle.setBackground(toggleBg);
+        btnVpnToggle.setPadding(dp(12), dp(11), dp(12), dp(11));
+        btnVpnToggle.setOnClickListener(v -> toggleVpnFromCard());
+
+        btnVpnConnectNow = new Button(this);
+        btnVpnConnectNow.setText("立即异地连接");
+        btnVpnConnectNow.setAllCaps(false);
+        btnVpnConnectNow.setTextColor(Color.WHITE);
+        btnVpnConnectNow.setTypeface(null, Typeface.BOLD);
+        btnVpnConnectNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        btnVpnConnectNow.setBackground(makePrimaryGradient(12));
+        btnVpnConnectNow.setPadding(dp(12), dp(11), dp(12), dp(11));
+        btnVpnConnectNow.setOnClickListener(v -> connectByPenetrationHost());
+
+        LinearLayout.LayoutParams vb1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams vb2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f);
+        vb2.leftMargin = dp(10);
+        vpnBtnRow.addView(btnVpnToggle, vb1);
+        vpnBtnRow.addView(btnVpnConnectNow, vb2);
+
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(12);
+        tunnelCard.addView(vpnBtnRow, rowLp);
         root.addView(tunnelCard, cardLp());
+        refreshVpnCardUi();
 
         scroll.addView(root);
         return scroll;
@@ -641,25 +688,13 @@ public class MainActivity extends Activity {
                 if (meta.length() > 0) meta.append(" · ");
                 meta.append("LAN ").append(ep.lanIp);
             }
-            if (ep.overlayVpnIp != null && !ep.overlayVpnIp.isEmpty()) {
-                if (meta.length() > 0) meta.append(" · ");
-                meta.append("Tailscale");
-            }
-            if (ep.tunnelHost != null && !ep.tunnelHost.isEmpty()) {
-                if (meta.length() > 0) meta.append(" · ");
-                meta.append("穿透 ").append(ep.tunnelHost);
-            }
-            if (ep.publicIpv6 != null && !ep.publicIpv6.isEmpty()) {
-                if (meta.length() > 0) meta.append(" · ");
-                meta.append("IPv6");
-            }
             if (ep.p2pEnabled && ep.deviceId != null && ep.deviceId.length() == 9) {
                 if (meta.length() > 0) meta.append(" · ");
-                meta.append("P2P");
+                meta.append("VPN 10.144.88.1");
             }
             if (ep.macAddress != null && !ep.macAddress.isEmpty()) meta.append(" · WoL");
             TextView metaTv = new TextView(this);
-            metaTv.setText(meta.length() > 0 ? meta.toString() : "公网穿透主机");
+            metaTv.setText(meta.length() > 0 ? meta.toString() : "异地 VPN 主机");
             metaTv.setTextColor(cSubText);
             metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             infoCol.addView(nameTv);
@@ -1467,7 +1502,7 @@ public class MainActivity extends Activity {
 
         lanListContainer.removeAllViews();
         if (hosts.isEmpty()) {
-            lanStatusLabel.setText("暂未发现局域网在线电脑，请确认电脑已启动月光闪连 v4.0 并处于同一 Wi-Fi");
+            lanStatusLabel.setText("暂未发现局域网在线电脑，请确认电脑已启动月光闪连 v5.0 并处于同一 Wi-Fi");
             return;
         }
         lanStatusLabel.setText("发现 " + hosts.size() + " 台局域网在线电脑：");
@@ -1566,70 +1601,120 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void connectByPenetrationHost() {
-        String rawHost = inputTunnelHost.getText().toString().trim()
-                .replaceFirst("^https?://", "")
-                .replace("[", "").replace("]", "");
-        int hp = parsePortOr(inputTunnelHttpPort.getText().toString().trim(), 47989);
-        int cp = parsePortOr(inputTunnelCoordPort.getText().toString().trim(), 47991);
-        String auth = inputAuthCode.getText().toString().trim();
-        if (rawHost.length() < 3) {
-            Toast.makeText(this, "请输入 9 位设备码（EasyTier 免配置 P2P）或 Tailscale / FRP 地址", Toast.LENGTH_SHORT).show();
+    private void refreshVpnCardUi() {
+        if (lblVpnCardStatus == null || btnVpnToggle == null) return;
+        String err = MoonShineVpnService.getLastError();
+        if (MoonShineVpnService.isRunning()) {
+            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+            String myIp = MoonShineVpnService.getClientVirtualIp();
+            String stateStr = pi.hostFound
+                    ? (pi.isDirectP2p ? "⚡P2P 直连" : "☁国内中继")
+                    : (pi.relayConnected ? "正在寻址 10.144.88.1..." : "连接信令中...");
+            lblVpnCardStatus.setText("✅ 已组网 · 本机 " + myIp + " ↔ 电脑 10.144.88.1 (" + stateStr + ")");
+            btnVpnToggle.setText("断开 VPN");
+        } else if (MoonShineVpnService.isStarting()) {
+            lblVpnCardStatus.setText("⏳ 正在创建手机系统 VPN 虚拟网卡...");
+            btnVpnToggle.setText("连接中...");
+        } else if (err != null && !err.isEmpty()) {
+            lblVpnCardStatus.setText("⚠ " + err);
+            btnVpnToggle.setText("开启 VPN 组网");
+        } else {
+            lblVpnCardStatus.setText("未连接 · 开启后手机与电脑处于同一 10.144.88.x 网段");
+            btnVpnToggle.setText("开启 VPN 组网");
+        }
+    }
+
+    private void toggleVpnFromCard() {
+        if (MoonShineVpnService.isRunning() || MoonShineVpnService.isStarting()) {
+            MoonShineVpnService.stopVpn(this);
+            refreshVpnCardUi();
+            Toast.makeText(this, "已断开异地 VPN 虚拟网卡", Toast.LENGTH_SHORT).show();
             return;
         }
+        String raw = inputTunnelHost.getText().toString().trim();
+        String digits = raw.replaceAll("[^0-9]", "");
+        String auth = inputAuthCode.getText().toString().trim();
+        if (digits.length() != 9) {
+            Toast.makeText(this, "请先输入电脑 9 位设备码", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestVpnAndRun(digits, auth, false);
+    }
+
+    private void connectByPenetrationHost() {
+        String raw = inputTunnelHost.getText().toString().trim();
+        String digits = raw.replaceAll("[^0-9]", "");
+        String auth = inputAuthCode.getText().toString().trim();
+        if (digits.length() != 9) {
+            Toast.makeText(this, "请输入 9 位电脑识别码（内置 VPN 同网段直连）", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestVpnAndRun(digits, auth, true);
+    }
+
+    private void requestVpnAndRun(String digits, String auth, boolean connectStream) {
+        HostEndpoint ep = new HostEndpoint();
+        ep.deviceId = digits;
+        ep.hostName = "远程电脑 " + ep.displayCode();
+        ep.vpnHost = MoonShineVpnService.HOST_VPN_IP;
+        ep.p2pEnabled = true;
+        ep.httpPort = 47989;
+        ep.httpsPort = 47984;
+        ep.coordPort = 47991;
+        ep.rtspPort = 48010;
+        ep.auth = auth;
+        ep.isP2p = true;
 
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("last_tunnel_host", rawHost)
-                .putString("last_tunnel_hp", String.valueOf(hp))
-                .putString("last_tunnel_cp", String.valueOf(cp))
+                .putString("last_tunnel_host", ep.displayCode())
                 .putString("last_auth_code", auth)
                 .apply();
 
-        HostEndpoint ep = new HostEndpoint();
-        String digits = rawHost.replaceAll("[\\s-]+", "");
-        if (digits.matches("\\d{9}")) {
-            ep.deviceId = digits;
-            ep.hostName = "远程电脑 " + ep.displayCode();
-            ep.p2pEnabled = true;
-            ep.httpPort = 47989;
-            ep.httpsPort = 47984;
-            ep.coordPort = 47991;
-            ep.rtspPort = 48010;
-        } else if (rawHost.startsWith("100.")) {
-            ep.overlayVpnIp = rawHost;
-            ep.hostName = "Tailscale 主机 " + rawHost;
-            ep.httpPort = hp;
-            ep.httpsPort = Math.max(1, hp - 5);
-            ep.coordPort = cp;
-            ep.rtspPort = (hp == 47989) ? 48010 : Math.min(65535, hp + 21);
-        } else {
-            boolean isIpv6 = rawHost.contains(":");
-            ep.hostName = (isIpv6 ? "IPv6 穿透电脑" : "穿透主机 ") + (rawHost.length() > 18 ? rawHost.substring(0, 18) : rawHost);
-            if (isIpv6) ep.publicIpv6 = rawHost;
-            else ep.tunnelHost = rawHost;
-            ep.httpPort = hp;
-            ep.httpsPort = Math.max(1, hp - 5);
-            ep.coordPort = cp;
-            ep.rtspPort = (hp == 47989) ? 48010 : Math.min(65535, hp + 21);
+        pendingVpnDevId = digits;
+        pendingVpnAuth = auth;
+        pendingVpnConnectStream = connectStream;
+
+        Intent prep = VpnService.prepare(this);
+        if (prep != null) {
+            startActivityForResult(prep, REQ_VPN_PREPARE);
+            return;
         }
-        ep.auth = auth;
-        ep.isP2p = true;
-        activeTransferHost = ep;
-        launchStream(ep);
+        proceedWithPreparedVpn(ep, connectStream);
     }
 
-    private static int parsePortOr(String s, int def) {
-        try {
-            int v = Integer.parseInt(s);
-            return (v >= 1 && v <= 65535) ? v : def;
-        } catch (Exception e) {
-            return def;
+    private void proceedWithPreparedVpn(HostEndpoint ep, boolean connectStream) {
+        MoonShineVpnService.startVpn(this, ep.deviceId, ep.customRelays);
+        refreshVpnCardUi();
+        if (connectStream) {
+            activeTransferHost = ep;
+            launchStream(ep);
+        } else {
+            Toast.makeText(this, "正在建立虚拟局域网 (10.144.88.x ↔ 10.144.88.1)...", Toast.LENGTH_SHORT).show();
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN_PREPARE) {
+            if (resultCode == RESULT_OK && pendingVpnDevId.length() == 9) {
+                HostEndpoint ep = new HostEndpoint();
+                ep.deviceId = pendingVpnDevId;
+                ep.hostName = "远程电脑 " + ep.displayCode();
+                ep.vpnHost = MoonShineVpnService.HOST_VPN_IP;
+                ep.p2pEnabled = true;
+                ep.httpPort = 47989;
+                ep.httpsPort = 47984;
+                ep.coordPort = 47991;
+                ep.rtspPort = 48010;
+                ep.auth = pendingVpnAuth;
+                ep.isP2p = true;
+                proceedWithPreparedVpn(ep, pendingVpnConnectStream);
+            } else {
+                Toast.makeText(this, "需要授予 VPN 权限才能让手机与电脑处于同一虚拟网段", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (requestCode == REQ_QR && resultCode == RESULT_OK && data != null) {
             String raw = data.getStringExtra("qr_text");
             HostEndpoint ep = HostEndpoint.parseQrOrUrl(raw);
@@ -1638,10 +1723,7 @@ public class MainActivity extends Activity {
                 return;
             }
             SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-            if (!ep.tunnelHost.isEmpty()) ed.putString("last_tunnel_host", ep.tunnelHost);
-            else if (!ep.publicIpv6.isEmpty()) ed.putString("last_tunnel_host", ep.publicIpv6);
-            else if (!ep.overlayVpnIp.isEmpty()) ed.putString("last_tunnel_host", ep.overlayVpnIp);
-            else if (!ep.deviceId.isEmpty()) ed.putString("last_tunnel_host", ep.displayCode());
+            if (!ep.deviceId.isEmpty()) ed.putString("last_tunnel_host", ep.displayCode());
             if (!ep.deviceId.isEmpty() && !ep.auth.isEmpty()) {
                 ed.putString("auth_" + ep.deviceId, ep.auth);
             }
