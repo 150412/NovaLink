@@ -82,7 +82,8 @@ public final class StreamInputRouter {
     public static int sendTouchEvent(byte type, int pointerId, float x, float y, float pressure, float major, float minor, short rotation) {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
-            return MoonBridge.LI_ERR_UNSUPPORTED;
+            nc.sendTouchEvent(type, pointerId, x, y, pressure);
+            return 0;
         }
         try {
             return MoonBridge.sendTouchEvent(type, pointerId, x, y, pressure, major, minor, rotation);

@@ -36,8 +36,33 @@ public sealed class NativeInputInjector
     private const int SM_CXVIRTUALSCREEN = 78;
     private const int SM_CYVIRTUALSCREEN = 79;
 
+    // Windows 10/11 Native Multi-Touch Injection constants (user32.dll)
+    private const uint MAX_TOUCH_CONTACTS = 10;
+    private const uint TOUCH_FEEDBACK_DEFAULT = 0x1;
+    private const uint PT_TOUCH = 0x00000002;
+    private const uint TOUCH_MASK_CONTACTAREA = 0x00000001;
+    private const uint TOUCH_MASK_ORIENTATION = 0x00000002;
+    private const uint TOUCH_MASK_PRESSURE = 0x00000004;
+    private const uint POINTER_FLAG_INRANGE = 0x00000002;
+    private const uint POINTER_FLAG_INCONTACT = 0x00000004;
+    private const uint POINTER_FLAG_CANCELED = 0x00008000;
+    private const uint POINTER_FLAG_DOWN = 0x00010000;
+    private const uint POINTER_FLAG_UPDATE = 0x00020000;
+    private const uint POINTER_FLAG_UP = 0x00040000;
+
     private readonly ConcurrentDictionary<ushort, byte> _heldVks = new();
     private readonly ConcurrentDictionary<byte, byte> _heldMouseButtons = new();
+    private readonly object _touchLock = new();
+    private bool _touchInitialized;
+    private readonly Dictionary<int, TouchContact> _activeTouches = new();
+
+    private sealed class TouchContact
+    {
+        public uint WinPointerId;
+        public int PixelX;
+        public int PixelY;
+        public uint Pressure;
+    }
 
     public void SendAbsoluteMouse(int x, int y, int refW, int refH, int monLeft, int monTop, int monWidth, int monHeight)
     {
@@ -225,8 +250,151 @@ public sealed class NativeInputInjector
         }
     }
 
+    /// <summary>
+    /// Genuine Windows 10/11 Native Multi-Touch Injection (up to 10 simultaneous fingers).
+    /// Maps normalized (0..1) coordinates onto the exact captured monitor (primary or MttVDD virtual display).
+    /// eventType: 1=DOWN, 2=UP, 3=MOVE, 4=CANCEL, 7=CANCEL_ALL
+    /// </summary>
+    public void SendNativeTouch(byte eventType, int androidPointerId, float nx, float ny, float pressure, int monLeft, int monTop, int monWidth, int monHeight)
+    {
+        if (monWidth <= 0 || monHeight <= 0) return;
+        lock (_touchLock)
+        {
+            if (!_touchInitialized)
+            {
+                _touchInitialized = InitializeTouchInjection(MAX_TOUCH_CONTACTS, TOUCH_FEEDBACK_DEFAULT);
+                if (!_touchInitialized) return;
+            }
+
+            if (eventType == 7) // CANCEL_ALL
+            {
+                CancelAllTouchesLocked();
+                return;
+            }
+
+            int px = monLeft + (int)Math.Round(Math.Clamp(nx, 0f, 1f) * (monWidth - 1));
+            int py = monTop + (int)Math.Round(Math.Clamp(ny, 0f, 1f) * (monHeight - 1));
+            uint pres = (uint)Math.Clamp((int)Math.Round(pressure * 1024f), 1, 1024);
+
+            bool isDown = eventType == 1;
+            bool isUp = eventType == 2;
+            bool isMove = eventType == 3;
+            bool isCancel = eventType == 4;
+
+            if (isUp || isCancel)
+            {
+                if (!_activeTouches.TryGetValue(androidPointerId, out var ending))
+                {
+                    return;
+                }
+                ending.PixelX = px;
+                ending.PixelY = py;
+                ending.Pressure = pres;
+
+                var batch = new List<POINTER_TOUCH_INFO>(_activeTouches.Count);
+                foreach (var kv in _activeTouches)
+                {
+                    uint flags = kv.Key == androidPointerId
+                        ? (isCancel ? (POINTER_FLAG_UP | POINTER_FLAG_CANCELED) : POINTER_FLAG_UP)
+                        : (POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT);
+                    batch.Add(BuildTouchInfo(kv.Value, flags));
+                }
+                InjectTouchInput((uint)batch.Count, batch.ToArray());
+                _activeTouches.Remove(androidPointerId);
+                return;
+            }
+
+            bool newlyAdded = false;
+            if (!_activeTouches.TryGetValue(androidPointerId, out var contact))
+            {
+                if (_activeTouches.Count >= MAX_TOUCH_CONTACTS) return;
+                uint freeId = FindFreeWinPointerIdLocked();
+                contact = new TouchContact { WinPointerId = freeId, PixelX = px, PixelY = py, Pressure = pres };
+                _activeTouches[androidPointerId] = contact;
+                newlyAdded = true;
+            }
+            else
+            {
+                contact.PixelX = px;
+                contact.PixelY = py;
+                contact.Pressure = pres;
+            }
+
+            if (isDown || isMove)
+            {
+                var batch = new List<POINTER_TOUCH_INFO>(_activeTouches.Count);
+                foreach (var kv in _activeTouches)
+                {
+                    uint flags = (kv.Key == androidPointerId && newlyAdded)
+                        ? (POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT)
+                        : (POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT);
+                    batch.Add(BuildTouchInfo(kv.Value, flags));
+                }
+                if (!InjectTouchInput((uint)batch.Count, batch.ToArray()))
+                {
+                    // Re-sync if Windows invalidated a stale contact state (e.g. UAC transition)
+                    CancelAllTouchesLocked();
+                }
+            }
+        }
+    }
+
+    private uint FindFreeWinPointerIdLocked()
+    {
+        for (uint id = 0; id < MAX_TOUCH_CONTACTS; id++)
+        {
+            bool used = false;
+            foreach (var c in _activeTouches.Values)
+            {
+                if (c.WinPointerId == id) { used = true; break; }
+            }
+            if (!used) return id;
+        }
+        return 0;
+    }
+
+    private static POINTER_TOUCH_INFO BuildTouchInfo(TouchContact c, uint flags)
+    {
+        var info = new POINTER_TOUCH_INFO();
+        info.pointerInfo.pointerType = PT_TOUCH;
+        info.pointerInfo.pointerId = c.WinPointerId;
+        info.pointerInfo.pointerFlags = flags;
+        info.pointerInfo.ptPixelLocation = new POINT { x = c.PixelX, y = c.PixelY };
+        info.touchMask = TOUCH_MASK_CONTACTAREA | TOUCH_MASK_ORIENTATION | TOUCH_MASK_PRESSURE;
+        info.orientation = 90;
+        info.pressure = c.Pressure;
+        info.rcContact = new RECT
+        {
+            left = c.PixelX - 4,
+            top = c.PixelY - 4,
+            right = c.PixelX + 4,
+            bottom = c.PixelY + 4
+        };
+        return info;
+    }
+
+    private void CancelAllTouchesLocked()
+    {
+        if (_activeTouches.Count == 0) return;
+        try
+        {
+            var batch = new List<POINTER_TOUCH_INFO>(_activeTouches.Count);
+            foreach (var c in _activeTouches.Values)
+            {
+                batch.Add(BuildTouchInfo(c, POINTER_FLAG_UP | POINTER_FLAG_CANCELED));
+            }
+            InjectTouchInput((uint)batch.Count, batch.ToArray());
+        }
+        catch { }
+        _activeTouches.Clear();
+    }
+
     public void ReleaseAll()
     {
+        lock (_touchLock)
+        {
+            CancelAllTouchesLocked();
+        }
         foreach (var vk in _heldVks.Keys.ToArray())
         {
             SendKey(vk, false);
@@ -244,6 +412,12 @@ public sealed class NativeInputInjector
         0x5B or 0x5C or 0x5D or         // LWin, RWin, Apps
         0x6F or                         // Numpad Divide
         0xA3 or 0xA5;                   // RControl, RMenu (RAlt)
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool InitializeTouchInjection(uint maxCount, uint dwMode);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] contacts);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -288,6 +462,55 @@ public sealed class NativeInputInjector
         public uint dwFlags;
         public uint time;
         public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int x;
+        public int y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int left;
+        public int top;
+        public int right;
+        public int bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTER_INFO
+    {
+        public uint pointerType;
+        public uint pointerId;
+        public uint frameId;
+        public uint pointerFlags;
+        public IntPtr sourceDevice;
+        public IntPtr hwndTarget;
+        public POINT ptPixelLocation;
+        public POINT ptHimetricLocation;
+        public POINT ptPixelLocationRaw;
+        public POINT ptHimetricLocationRaw;
+        public uint dwTime;
+        public uint historyCount;
+        public int InputData;
+        public uint dwKeyStates;
+        public ulong PerformanceCount;
+        public int ButtonChangeType;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTER_TOUCH_INFO
+    {
+        public POINTER_INFO pointerInfo;
+        public uint touchFlags;
+        public uint touchMask;
+        public RECT rcContact;
+        public RECT rcContactRaw;
+        public uint orientation;
+        public uint pressure;
     }
 
     [StructLayout(LayoutKind.Sequential)]

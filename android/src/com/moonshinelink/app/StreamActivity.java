@@ -3096,10 +3096,6 @@ public class StreamActivity extends Activity {
                                 }
                                 fetchPcDisplaysAsync();
                                 mainHandler.post(() -> {
-                                    if (inputMode == INPUT_NATIVE_TOUCH) {
-                                        inputMode = INPUT_MOUSE_DIRECT;
-                                        refreshAllPanelWidgets();
-                                    }
                                     requestDisplayRefreshRate(fps);
                                     statusBox.setVisibility(View.GONE);
                                     errorActionsRow.setVisibility(View.GONE);

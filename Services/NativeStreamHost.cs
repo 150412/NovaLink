@@ -53,6 +53,7 @@ public sealed class NativeStreamHost : IDisposable
     private const byte IN_KEY = 5;
     private const byte IN_UNICODE = 6;
     private const byte IN_RELEASE_ALL = 7;
+    private const byte IN_TOUCH = 8;
 
     private static readonly Guid IID_ICodecAPI = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
     private static readonly Guid CODECAPI_AVLowLatencyMode = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
@@ -881,6 +882,16 @@ public sealed class NativeStreamHost : IDisposable
                     case IN_RELEASE_ALL:
                         _host._input.ReleaseAll();
                         break;
+                    case IN_TOUCH when data.Length >= 12:
+                    {
+                        byte evType = data[1];
+                        int pointerId = BinaryPrimitives.ReadInt32BigEndian(data.Slice(2, 4));
+                        float nx = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(6, 2)) / 65535f;
+                        float ny = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(8, 2)) / 65535f;
+                        float pressure = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(10, 2)) / 1024f;
+                        _host._input.SendNativeTouch(evType, pointerId, nx, ny, pressure, _monLeft, _monTop, _monWidth, _monHeight);
+                        break;
+                    }
                 }
             }
             catch { }

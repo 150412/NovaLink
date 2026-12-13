@@ -56,6 +56,7 @@ public final class NativeStreamClient {
     private static final byte IN_KEY = 5;
     private static final byte IN_UNICODE = 6;
     private static final byte IN_RELEASE_ALL = 7;
+    private static final byte IN_TOUCH = 8;
 
     public interface Listener {
         void onStatus(String msg);
@@ -536,6 +537,26 @@ public final class NativeStreamClient {
         final byte[] p = new byte[1 + utf8.length];
         p[0] = IN_UNICODE;
         System.arraycopy(utf8, 0, p, 1, utf8.length);
+        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+    }
+
+    public void sendTouchEvent(byte eventType, int pointerId, float nx, float ny, float pressure) {
+        int ux = Math.max(0, Math.min(65535, Math.round(nx * 65535f)));
+        int uy = Math.max(0, Math.min(65535, Math.round(ny * 65535f)));
+        int up = Math.max(1, Math.min(1024, Math.round((pressure > 0.01f ? pressure : 0.7f) * 1024f)));
+        final byte[] p = new byte[12];
+        p[0] = IN_TOUCH;
+        p[1] = eventType;
+        p[2] = (byte) ((pointerId >>> 24) & 0xFF);
+        p[3] = (byte) ((pointerId >>> 16) & 0xFF);
+        p[4] = (byte) ((pointerId >>> 8) & 0xFF);
+        p[5] = (byte) (pointerId & 0xFF);
+        p[6] = (byte) ((ux >>> 8) & 0xFF);
+        p[7] = (byte) (ux & 0xFF);
+        p[8] = (byte) ((uy >>> 8) & 0xFF);
+        p[9] = (byte) (uy & 0xFF);
+        p[10] = (byte) ((up >>> 8) & 0xFF);
+        p[11] = (byte) (up & 0xFF);
         if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
     }
 
