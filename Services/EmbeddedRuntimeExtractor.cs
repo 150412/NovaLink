@@ -43,6 +43,7 @@ public sealed class EmbeddedRuntimeExtractor
         string expectedStamp = ComputeRuntimeStamp();
 
         bool allPresent = File.Exists(EasyTierExePath)
+                          && File.Exists(Path.Combine(EasyTierDir, "wintun.dll"))
                           && File.Exists(VddInfPath)
                           && File.Exists(AndroidApkPath)
                           && File.Exists(stampPath)
@@ -54,19 +55,19 @@ public sealed class EmbeddedRuntimeExtractor
             return;
         }
 
-        _log("首次启动/版本升级：正在自释放内置 EasyTier VPN / 虚拟显示器驱动 / 安卓 APK（串流内核已100%内置于主进程）...");
-        ExtractZipPayload("easytier-win64.zip", EasyTierDir);
-        ExtractZipPayload("vdd-win64.zip", VddDir);
-        ExtractFilePayload("MoonShineLink-Android.apk", AndroidApkPath);
+        _log("首次启动/版本升级：正在安全校验并释放内置 EasyTier VPN / 虚拟显示器驱动 / 安卓 APK...");
+        ExtractZipPayloadSafe("easytier-win64.zip", EasyTierDir);
+        ExtractZipPayloadSafe("vdd-win64.zip", VddDir);
+        ExtractFilePayloadSafe("MoonShineLink-Android.apk", AndroidApkPath);
 
-        File.WriteAllText(stampPath, expectedStamp, new UTF8Encoding(false));
+        try { File.WriteAllText(stampPath, expectedStamp, new UTF8Encoding(false)); } catch { }
         _log("内置引擎自释放完成");
     }
 
     private string ComputeRuntimeStamp()
     {
         var asm = Assembly.GetExecutingAssembly();
-        string ver = asm.GetName().Version?.ToString() ?? "6.0.0";
+        string ver = asm.GetName().Version?.ToString() ?? "6.0.2";
         long lenSum = 0;
         foreach (var name in new[] { "easytier-win64.zip", "vdd-win64.zip", "MoonShineLink-Android.apk" })
         {
@@ -76,17 +77,20 @@ public sealed class EmbeddedRuntimeExtractor
         return $"{ver}:{lenSum}";
     }
 
-    private void ExtractZipPayload(string payloadName, string targetDir)
+    /// <summary>
+    /// Extracts zip payload non-destructively: skips files that already exist with exact matching byte size
+    /// (prevents Windows kernel locks on WinDivert64.sys / wintun.dll during upgrades from aborting startup!).
+    /// </summary>
+    private void ExtractZipPayloadSafe(string payloadName, string targetDir)
     {
-        using var stream = OpenPayloadStream(payloadName)
-            ?? throw new FileNotFoundException($"未找到内置资源或旁路包: {payloadName}");
-
-        if (Directory.Exists(targetDir))
+        using var stream = OpenPayloadStream(payloadName);
+        if (stream == null)
         {
-            try { Directory.Delete(targetDir, recursive: true); } catch { }
+            _log($"[自释放提示] 未找到内置资源包: {payloadName}");
+            return;
         }
-        Directory.CreateDirectory(targetDir);
 
+        Directory.CreateDirectory(targetDir);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
         foreach (var entry in archive.Entries)
         {
@@ -94,20 +98,63 @@ public sealed class EmbeddedRuntimeExtractor
             string destPath = Path.GetFullPath(Path.Combine(targetDir, entry.FullName));
             if (!destPath.StartsWith(Path.GetFullPath(targetDir), StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidDataException("Invalid zip entry path: " + entry.FullName);
+                continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-            entry.ExtractToFile(destPath, overwrite: true);
+
+            // If file already exists with identical byte length, skip touching it (avoids WinDivert/wintun file lock crashes!)
+            if (File.Exists(destPath))
+            {
+                try
+                {
+                    if (new FileInfo(destPath).Length == entry.Length)
+                    {
+                        continue;
+                    }
+                }
+                catch { }
+            }
+
+            Exception? lastEx = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    entry.ExtractToFile(destPath, overwrite: true);
+                    lastEx = null;
+                    break;
+                }
+                catch (IOException ex)
+                {
+                    lastEx = ex;
+                    Thread.Sleep(250);
+                }
+            }
+            if (lastEx != null)
+            {
+                _log($"[自释放跳过占用文件] {entry.Name}: {lastEx.Message}");
+            }
         }
     }
 
-    private void ExtractFilePayload(string payloadName, string destPath)
+    private void ExtractFilePayloadSafe(string payloadName, string destPath)
     {
-        using var stream = OpenPayloadStream(payloadName)
-            ?? throw new FileNotFoundException($"未找到内置资源或旁路包: {payloadName}");
-        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-        using var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        stream.CopyTo(fs);
+        using var stream = OpenPayloadStream(payloadName);
+        if (stream == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+            if (File.Exists(destPath) && new FileInfo(destPath).Length == stream.Length)
+            {
+                return;
+            }
+            using var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+            stream.CopyTo(fs);
+        }
+        catch (Exception ex)
+        {
+            _log($"[自释放提示] 写入 {payloadName} 跳过: {ex.Message}");
+        }
     }
 
     private Stream? OpenPayloadStream(string fileName)

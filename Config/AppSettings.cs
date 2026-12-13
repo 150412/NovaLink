@@ -42,7 +42,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "6.0.1";
+    public const string AppVersionString = "6.0.2";
     // Verified ultra-low-latency domestic relays: Shanghai (6ms) -> Nanjing (12ms) -> Beijing (37ms) -> Weiai backup (25ms)
     public const string RelayShanghai = "udp://1.117.47.174:11010,tcp://1.117.47.174:11010";
     public const string RelayNanjing  = "udp://1.13.173.155:11010,tcp://1.13.173.155:11010,tcp://1.13.18.126:11010";
