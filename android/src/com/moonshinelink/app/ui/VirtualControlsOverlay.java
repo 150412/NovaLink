@@ -30,6 +30,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.limelight.nvstream.jni.MoonBridge;
+import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.ui.VirtualButtonConfig.ControlItem;
 
 import java.util.ArrayList;
@@ -272,7 +273,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                 sendKeyRaw(vk, false, (byte) 0);
             }
             for (Byte mb : new HashSet<>(heldMouseButtons)) {
-                MoonBridge.sendMouseButton((byte) 0x08, mb);
+                StreamInputRouter.sendMouseButton((byte) 0x08, mb);
             }
             if (gamepadRegistered && (gpButtons != 0 || gpLeftTrigger != 0 || gpRightTrigger != 0
                     || gpLeftX != 0 || gpLeftY != 0 || gpRightX != 0 || gpRightY != 0)) {
@@ -431,7 +432,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                             if (ix != 0 || iy != 0) {
                                 aimState[2] -= ix;
                                 aimState[3] -= iy;
-                                MoonBridge.sendMouseMove(
+                                StreamInputRouter.sendMouseMove(
                                         (short) Math.max(-32000, Math.min(32000, ix)),
                                         (short) Math.max(-32000, Math.min(32000, iy)));
                             }
@@ -493,22 +494,22 @@ public class VirtualControlsOverlay extends FrameLayout {
             String a = item.action != null ? item.action.toUpperCase(Locale.US) : "MOUSE_L";
             applyButtonVisual(tv, item, true, false);
             if ("WHEEL_UP".equals(a)) {
-                if (streamActive) MoonBridge.sendMouseHighResScroll((short) 120);
+                if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
             } else if ("WHEEL_DOWN".equals(a)) {
-                if (streamActive) MoonBridge.sendMouseHighResScroll((short) -120);
+                if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
             } else {
                 byte mb = "MOUSE_R".equals(a) ? (byte) 0x03 : ("MOUSE_M".equals(a) ? (byte) 0x02 : (byte) 0x01);
                 if (item.toggleMode) {
                     boolean nowOn = !Boolean.TRUE.equals(toggledItems.get(item.id));
                     toggledItems.put(item.id, nowOn);
                     if (streamActive) {
-                        if (nowOn) { heldMouseButtons.add(mb); MoonBridge.sendMouseButton((byte) 0x07, mb); }
-                        else { heldMouseButtons.remove(mb); MoonBridge.sendMouseButton((byte) 0x08, mb); }
+                        if (nowOn) { heldMouseButtons.add(mb); StreamInputRouter.sendMouseButton((byte) 0x07, mb); }
+                        else { heldMouseButtons.remove(mb); StreamInputRouter.sendMouseButton((byte) 0x08, mb); }
                     }
                     applyButtonVisual(tv, item, nowOn, false);
                 } else if (streamActive) {
                     heldMouseButtons.add(mb);
-                    MoonBridge.sendMouseButton((byte) 0x07, mb);
+                    StreamInputRouter.sendMouseButton((byte) 0x07, mb);
                 }
             }
             return;
@@ -541,7 +542,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             byte mb = "MOUSE_R".equals(a) ? (byte) 0x03 : ("MOUSE_M".equals(a) ? (byte) 0x02 : (byte) 0x01);
             if (streamActive) {
                 heldMouseButtons.remove(mb);
-                MoonBridge.sendMouseButton((byte) 0x08, mb);
+                StreamInputRouter.sendMouseButton((byte) 0x08, mb);
             }
             return;
         }
@@ -567,7 +568,7 @@ public class VirtualControlsOverlay extends FrameLayout {
     private void sendKeyRaw(short vk, boolean down, byte modifier) {
         if (!streamActive || vk == 0) return;
         short keyMap = (short) (0x8000 | (vk & 0xFF));
-        MoonBridge.sendKeyboardInput(keyMap, down ? (byte) 0x03 : (byte) 0x04, modifier, (byte) 0);
+        StreamInputRouter.sendKeyboardInput(keyMap, down ? (byte) 0x03 : (byte) 0x04, modifier, (byte) 0);
     }
 
     private void executeMacroAsync(String expr, Runnable onDone) {
@@ -588,19 +589,19 @@ public class VirtualControlsOverlay extends FrameLayout {
                         }
                         if ("MOUSE_L".equals(step) || "MOUSE_R".equals(step) || "MOUSE_M".equals(step)) {
                             byte mb = "MOUSE_R".equals(step) ? (byte) 0x03 : ("MOUSE_M".equals(step) ? (byte) 0x02 : (byte) 0x01);
-                            MoonBridge.sendMouseButton((byte) 0x07, mb);
+                            StreamInputRouter.sendMouseButton((byte) 0x07, mb);
                             Thread.sleep(60);
-                            MoonBridge.sendMouseButton((byte) 0x08, mb);
+                            StreamInputRouter.sendMouseButton((byte) 0x08, mb);
                             Thread.sleep(20);
                             continue;
                         }
                         if ("WHEEL_UP".equals(step)) {
-                            MoonBridge.sendMouseHighResScroll((short) 120);
+                            StreamInputRouter.sendMouseHighResScroll((short) 120);
                             Thread.sleep(20);
                             continue;
                         }
                         if ("WHEEL_DOWN".equals(step)) {
-                            MoonBridge.sendMouseHighResScroll((short) -120);
+                            StreamInputRouter.sendMouseHighResScroll((short) -120);
                             Thread.sleep(20);
                             continue;
                         }
@@ -1526,7 +1527,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                         if (ix != 0 || iy != 0) {
                             remX -= ix;
                             remY -= iy;
-                            MoonBridge.sendMouseMove(
+                            StreamInputRouter.sendMouseMove(
                                     (short) Math.max(-32000, Math.min(32000, ix)),
                                     (short) Math.max(-32000, Math.min(32000, iy)));
                         }
@@ -1559,9 +1560,9 @@ public class VirtualControlsOverlay extends FrameLayout {
             long dt = System.currentTimeMillis() - downTimeMs;
             float dist = (float) Math.hypot(ex - downX, ey - downY);
             if (dt < 180 && dist < dp(10)) {
-                MoonBridge.sendMouseButton((byte) 0x07, (byte) 0x01);
+                StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                 mainHandler.postDelayed(() -> {
-                    if (streamActive) MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                    if (streamActive) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                 }, 60);
             }
         }

@@ -14,9 +14,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v5_0_0";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v5_0_0";
-    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v5_0_0";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v6_0_0";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v6_0_0";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v6_0_0";
 
     [STAThread]
     public static int Main(string[] args)

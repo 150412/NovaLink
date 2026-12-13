@@ -1,5 +1,7 @@
 package com.moonshinelink.app.net;
 
+import android.os.Build;
+
 import com.easytier.jni.EasyTierJNI;
 
 import org.json.JSONArray;
@@ -12,16 +14,43 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * EasyTier v2.6.4 TOML builder & live mesh status inspector for MoonShineVpnService (Real L3 TUN VPN).
+ * EasyTier v2.6.4 TOML builder, verified Beijing/Shanghai/Nanjing ultra-low-latency relay manager,
+ * and live Account Mesh PC peer discovery for MoonShineVpnService.
  */
 public final class P2pTunnelManager {
     public static final String INSTANCE_NAME = "moonshine-vpn";
     public static final String HOST_VIRTUAL_IP = "10.144.88.1";
 
+    public static final String RELAY_SHANGHAI = "udp://1.117.47.174:11010,tcp://1.117.47.174:11010";
+    public static final String RELAY_NANJING  = "udp://1.13.173.155:11010,tcp://1.13.173.155:11010,tcp://1.13.18.126:11010";
+    public static final String RELAY_BEIJING  = "udp://1.14.63.143:11010,tcp://1.14.63.143:11010";
+
     public static final String DEFAULT_RELAYS =
-            "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010,tcp://225284.xyz:11010";
+            "udp://1.117.47.174:11010,tcp://1.117.47.174:11010," +
+            "udp://1.13.173.155:11010,tcp://1.13.173.155:11010," +
+            "udp://1.14.63.143:11010,tcp://1.14.63.143:11010," +
+            "tcp://easytier.weiai.org.cn:11010";
 
     private P2pTunnelManager() {}
+
+    public static String getRelaysForRegion(String region) {
+        if (region == null) return DEFAULT_RELAYS;
+        switch (region.toLowerCase(Locale.US)) {
+            case "shanghai": return RELAY_SHANGHAI + "," + RELAY_NANJING;
+            case "nanjing":  return RELAY_NANJING + "," + RELAY_SHANGHAI;
+            case "beijing":  return RELAY_BEIJING + "," + RELAY_SHANGHAI;
+            default:         return DEFAULT_RELAYS;
+        }
+    }
+
+    public static class AccountPcPeer {
+        public String deviceId = "";
+        public String vpnIp = "";
+        public int coordPort = 47991;
+        public boolean isDirectP2p = false;
+        public int latencyMs = -1;
+        public String tunnelProto = "";
+    }
 
     public static class ProgressInfo {
         public boolean relayConnected = false;
@@ -31,14 +60,14 @@ public final class P2pTunnelManager {
         public int tunnelLatencyMs = -1;
         public String tunnelProto = "";
         public int peerCount = 0;
-        public String summary = "正在接入 VPN 信令并打洞直连...";
+        public String summary = "正在接入沪/宁/京低延迟节点并打洞直连...";
 
         public String hudBadge() {
             String proto = !tunnelProto.isEmpty() ? (" " + tunnelProto) : "";
             if (isDirectP2p) {
                 return "⚡VPN P2P" + proto;
             }
-            return "☁VPN 中继" + proto;
+            return "☁国内低延迟中继" + proto;
         }
     }
 
@@ -53,7 +82,7 @@ public final class P2pTunnelManager {
             byte[] digest = md.digest(("moonshine-secret-v1-" + clean).getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 12; i++) {
-                sb.append(String.format("%02x", digest[i] & 0xFF));
+                sb.append(String.format(Locale.US, "%02x", digest[i] & 0xFF));
             }
             return sb.toString();
         } catch (Exception e) {
@@ -70,7 +99,7 @@ public final class P2pTunnelManager {
             if (u.length() < 8) continue;
             if (!u.contains("://")) u = "tcp://" + u;
             String low = u.toLowerCase(Locale.US);
-            if (low.contains("public.easytier.top") || low.contains("public.easytier.cn")) {
+            if (low.contains("public.easytier.top") || low.contains("public.easytier.cn") || low.contains("225284.xyz")) {
                 continue;
             }
             if (!list.contains(u)) {
@@ -86,13 +115,28 @@ public final class P2pTunnelManager {
     }
 
     public static String buildVpnToml(String deviceId, String clientVirtualIp, String customRelays) {
-        String netName = deriveNetworkName(deviceId);
-        String netSecret = deriveNetworkSecret(deviceId);
+        return buildMeshToml(
+                deriveNetworkName(deviceId),
+                deriveNetworkSecret(deviceId),
+                clientVirtualIp,
+                24,
+                customRelays);
+    }
+
+    public static String buildAccountVpnToml(String netName, String netSecret, String clientVirtualIp, String customRelays) {
+        return buildMeshToml(netName, netSecret, clientVirtualIp, 16, customRelays);
+    }
+
+    private static String buildMeshToml(String netName, String netSecret, String clientVirtualIp, int prefixLen, String customRelays) {
         List<String> relays = parseRelayList(customRelays);
+        String safeModel = (Build.MODEL != null ? Build.MODEL : "Android").replaceAll("[^A-Za-z0-9_-]", "");
+        if (safeModel.length() > 16) safeModel = safeModel.substring(0, 16);
+        String ipv4Field = clientVirtualIp.contains("/") ? clientVirtualIp : (clientVirtualIp + "/" + prefixLen);
 
         StringBuilder sb = new StringBuilder();
         sb.append("instance_name = \"").append(INSTANCE_NAME).append("\"\n");
-        sb.append("ipv4 = \"").append(clientVirtualIp).append("\"\n");
+        sb.append("hostname = \"MSMB-").append(safeModel).append("\"\n");
+        sb.append("ipv4 = \"").append(ipv4Field).append("\"\n");
         sb.append("dhcp = false\n");
         sb.append("listeners = [\"udp://0.0.0.0:0\", \"tcp://0.0.0.0:0\"]\n");
         sb.append("stun_servers = [\"stun.miwifi.com:3478\", \"stun.chat.bilibili.com:3478\", \"stun.hitv.com:3478\"]\n\n");
@@ -120,7 +164,105 @@ public final class P2pTunnelManager {
         return sb.toString();
     }
 
+    /**
+     * Discovers all online Windows PCs logged into the same Account Mesh (hostname: MSPC-{9digit}-{coordPort}).
+     */
+    public static List<AccountPcPeer> discoverAccountPcPeers() {
+        List<AccountPcPeer> result = new ArrayList<>();
+        if (!EasyTierJNI.isAvailable()) return result;
+        try {
+            String json = EasyTierJNI.collectNetworkInfos();
+            if (json == null || json.isEmpty()) return result;
+            JSONObject root = new JSONObject(json);
+            JSONObject map = root.optJSONObject("map");
+            JSONObject inst = (map != null && map.has(INSTANCE_NAME)) ? map.optJSONObject(INSTANCE_NAME) : null;
+            if (inst == null) return result;
+
+            JSONArray routes = inst.optJSONArray("routes");
+            JSONArray peers = inst.optJSONArray("peers");
+            if (routes == null) return result;
+
+            for (int i = 0; i < routes.length(); i++) {
+                JSONObject r = routes.optJSONObject(i);
+                if (r == null) continue;
+                String hn = r.optString("hostname", "");
+                if (!hn.startsWith("MSPC-")) continue;
+
+                String ip = extractIpv4FromRoute(r);
+                if (ip == null || ip.isEmpty()) continue;
+
+                String[] parts = hn.split("-");
+                String devId = parts.length >= 2 ? parts[1].replaceAll("[^0-9]", "") : "";
+                int cp = 47991;
+                if (parts.length >= 3) {
+                    try { cp = Integer.parseInt(parts[2]); } catch (Throwable ignored) {}
+                }
+
+                AccountPcPeer p = new AccountPcPeer();
+                p.deviceId = devId;
+                p.vpnIp = ip;
+                p.coordPort = cp;
+                int cost = r.optInt("cost", 2);
+                p.isDirectP2p = (cost <= 1);
+                long peerId = r.optLong("peer_id", -1L);
+                if (peers != null && peerId > 0) {
+                    fillPeerLatency(peers, peerId, p);
+                }
+                result.add(p);
+            }
+        } catch (Throwable ignored) {}
+        return result;
+    }
+
+    private static String extractIpv4FromRoute(JSONObject r) {
+        try {
+            Object addrObj = r.opt("ipv4_addr");
+            if (addrObj instanceof String) {
+                String s = ((String) addrObj).trim();
+                int slash = s.indexOf('/');
+                return slash > 0 ? s.substring(0, slash) : s;
+            }
+            if (addrObj instanceof JSONObject) {
+                JSONObject jo = (JSONObject) addrObj;
+                JSONObject inner = jo.optJSONObject("address");
+                long addr = inner != null ? inner.optLong("addr", 0L) : jo.optLong("addr", 0L);
+                if (addr != 0L) {
+                    return ((addr >>> 24) & 0xFF) + "." + ((addr >>> 16) & 0xFF) + "." + ((addr >>> 8) & 0xFF) + "." + (addr & 0xFF);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static void fillPeerLatency(JSONArray peers, long peerId, AccountPcPeer out) {
+        for (int i = 0; i < peers.length(); i++) {
+            JSONObject po = peers.optJSONObject(i);
+            if (po == null || po.optLong("peer_id", -2L) != peerId) continue;
+            JSONArray conns = po.optJSONArray("conns");
+            if (conns != null && conns.length() > 0) {
+                JSONObject c0 = conns.optJSONObject(0);
+                if (c0 != null) {
+                    String raw = c0.toString().toLowerCase(Locale.US);
+                    out.tunnelProto = raw.contains("\"udp\"") || raw.contains("udp://") ? "UDP"
+                            : (raw.contains("\"quic\"") ? "QUIC" : "TCP");
+                    JSONObject stats = c0.optJSONObject("stats");
+                    if (stats != null) {
+                        long us = stats.optLong("latency_us", 0L);
+                        if (us > 0) out.latencyMs = (int) Math.max(1L, Math.round(us / 1000.0));
+                    }
+                    out.isDirectP2p = true;
+                }
+            }
+            break;
+        }
+    }
+
     public static ProgressInfo inspectProgress() {
+        return inspectProgressForIp(HOST_VIRTUAL_IP);
+    }
+
+    public static ProgressInfo inspectProgressForIp(String targetVpnIp) {
+        String needleIp = (targetVpnIp != null && !targetVpnIp.trim().isEmpty()) ? targetVpnIp.trim() : HOST_VIRTUAL_IP;
         ProgressInfo info = new ProgressInfo();
         if (!EasyTierJNI.isAvailable()) return info;
         try {
@@ -130,14 +272,7 @@ public final class P2pTunnelManager {
             JSONObject root = new JSONObject(json);
             JSONObject map = root.optJSONObject("map");
             JSONObject inst = (map != null && map.has(INSTANCE_NAME)) ? map.optJSONObject(INSTANCE_NAME) : null;
-            if (inst == null) {
-                if (json.contains(HOST_VIRTUAL_IP)) {
-                    info.hostFound = true;
-                    info.relayConnected = true;
-                    info.summary = "已发现电脑 (10.144.88.1)，正在打洞直连...";
-                }
-                return info;
-            }
+            if (inst == null) return info;
 
             JSONArray peers = inst.optJSONArray("peers");
             if (peers != null && peers.length() > 0) {
@@ -151,7 +286,8 @@ public final class P2pTunnelManager {
                 for (int i = 0; i < routes.length(); i++) {
                     JSONObject r = routes.optJSONObject(i);
                     if (r == null) continue;
-                    if (r.toString().contains(HOST_VIRTUAL_IP)) {
+                    String rip = extractIpv4FromRoute(r);
+                    if (needleIp.equals(rip) || r.toString().contains(needleIp)) {
                         info.hostFound = true;
                         info.relayConnected = true;
                         int cost = r.optInt("cost", 2);
@@ -163,15 +299,12 @@ public final class P2pTunnelManager {
                 }
             }
 
-            // Inspect peers array for direct tunnel protocol & real latency (exclude PublicServer relays)
             if (peers != null) {
                 for (int i = 0; i < peers.length(); i++) {
                     JSONObject p = peers.optJSONObject(i);
                     if (p == null) continue;
                     String peerHostName = p.optString("hostname", "");
-                    if (peerHostName.startsWith("PublicServer") || p.toString().contains("PublicServer")) {
-                        continue;
-                    }
+                    if (peerHostName.startsWith("PublicServer") || p.toString().contains("PublicServer")) continue;
                     long pid = p.optLong("peer_id", -2);
                     boolean isHostPeer = (hostPeerId > 0 && pid == hostPeerId);
                     JSONArray conns = p.optJSONArray("conns");
@@ -185,7 +318,6 @@ public final class P2pTunnelManager {
                             JSONObject stats = bestConn.optJSONObject("stats");
                             long latUs = stats != null ? stats.optLong("latency_us", 0) : 0;
                             int latMs = latUs > 0 ? (int) Math.max(1, Math.round(latUs / 1000.0)) : -1;
-
                             if (isHostPeer) {
                                 info.isDirectP2p = true;
                                 info.hostCost = 1;
@@ -203,12 +335,12 @@ public final class P2pTunnelManager {
             if (info.hostFound) {
                 String latTag = info.tunnelLatencyMs > 0 ? (" · " + info.tunnelLatencyMs + "ms") : "";
                 if (info.isDirectP2p) {
-                    info.summary = "⚡ VPN 同网段 P2P 直连成功 (" + (info.tunnelProto.isEmpty() ? "UDP" : info.tunnelProto) + latTag + ")";
+                    info.summary = "⚡ VPN 同网段 P2P 直连 (" + (info.tunnelProto.isEmpty() ? "UDP" : info.tunnelProto) + latTag + ")";
                 } else {
-                    info.summary = "已加入同网段 VPN，正在尝试 P2P 直连 (当前国内中继" + latTag + ")...";
+                    info.summary = "已加入同网段 VPN，正在尝试 P2P 直连 (沪宁京低延迟中继" + latTag + ")...";
                 }
             } else if (info.relayConnected) {
-                info.summary = "已接入 VPN 信令节点 (" + info.peerCount + " 节点)，正在寻址目标电脑 (10.144.88.1)...";
+                info.summary = "已接入国内节点 (" + info.peerCount + " 节点)，正在寻址电脑 (" + needleIp + ")...";
             }
         } catch (Throwable ignored) {}
         return info;

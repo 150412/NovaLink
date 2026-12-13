@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -50,6 +52,7 @@ import android.widget.Toast;
 
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
+import com.moonshinelink.app.net.AccountManager;
 import com.moonshinelink.app.net.LanScanner;
 import com.moonshinelink.app.net.MoonShineVpnService;
 import com.moonshinelink.app.net.P2pTunnelManager;
@@ -76,14 +79,17 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final int REQ_QR = 2001;
     private static final int REQ_PICK_FILE = 2002;
     private static final int REQ_STREAM = 2003;
     private static final int REQ_VPN_PREPARE = 3003;
+    private static final int REQ_VPN_PREPARE_ACCT = 3004;
     private static final String PREFS = DisplayScaleHelper.PREFS;
 
     // Flagship Theme Palette (Pearl-Mint Glass Light <-> Obsidian-Aurora Dark)
@@ -109,6 +115,12 @@ public class MainActivity extends Activity {
     private float builtWithDensity = 0f;
 
     private final List<HostEndpoint> discoveredHosts = new ArrayList<>();
+    private final List<HostEndpoint> accountMeshHosts = new ArrayList<>();
+    private final Map<String, ImageView> screenWallImageViews = new HashMap<>();
+    private final Map<String, TextView> screenWallBadgeViews = new HashMap<>();
+    private final Map<String, String> accountPeerHostNameCache = new HashMap<>();
+    private boolean screenWallEnabled = true;
+    private volatile boolean screenWallPolling = false;
     private final List<String> recentTransferLogs = new ArrayList<>();
     private HostEndpoint activeTransferHost = null;
 
@@ -122,6 +134,11 @@ public class MainActivity extends Activity {
     private TextView lblRowQualityVal, lblRowTouchVal, lblRowScaleVal;
     private TogglePillView swP2pSmart, swHevc, swHaptic, swAudio, swHud, swReconnect, swDark;
 
+    private TextView btnAccountPill;
+    private LinearLayout screenWallContainer;
+    private TextView lblScreenWallStatus;
+    private Button btnToggleScreenWall;
+    private final Button[] relayRegionBtns = new Button[4];
     private LinearLayout lanListContainer;
     private TextView lanStatusLabel;
     private LinearLayout savedHostsContainer;
@@ -135,7 +152,9 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             refreshVpnCardUi();
-            vpnUiHandler.postDelayed(this, 1500);
+            pollAccountMeshPeersAsync();
+            refreshMobileScreenWallAsync();
+            vpnUiHandler.postDelayed(this, 1800);
         }
     };
 
@@ -170,7 +189,13 @@ public class MainActivity extends Activity {
             refreshSettingsWidgets();
         }
         renderSavedHosts();
+        refreshAccountPillUi();
         refreshVpnCardUi();
+        if (AccountManager.isLoggedIn(this) && !MoonShineVpnService.isAccountMode() && !MoonShineVpnService.isStarting()) {
+            if (VpnService.prepare(this) == null) {
+                MoonShineVpnService.startAccountVpn(this, AccountManager.getNetworkName(this), AccountManager.getNetworkSecret(this), "");
+            }
+        }
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
         vpnUiHandler.post(vpnUiTickRunnable);
     }
@@ -342,7 +367,20 @@ public class MainActivity extends Activity {
         titleCol.addView(sub);
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Clean top-right minimalist vector Scan button (matches Reference Image 2!)
+        // Top-right Account Login Pill + minimalist vector Scan button
+        btnAccountPill = new TextView(this);
+        btnAccountPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btnAccountPill.setTypeface(null, Typeface.BOLD);
+        btnAccountPill.setPadding(dp(10), dp(6), dp(10), dp(6));
+        btnAccountPill.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            showAccountDialog();
+        });
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        acLp.rightMargin = dp(6);
+        topBar.addView(btnAccountPill, acLp);
+        refreshAccountPillUi();
+
         ImageView btnTopScan = new ImageView(this);
         btnTopScan.setImageDrawable(StreamIcons.create(StreamIcons.SCAN, cText, dp(22)));
         btnTopScan.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -465,6 +503,37 @@ public class MainActivity extends Activity {
         quickRow.addView(tileLink, q2);
         root.addView(quickRow);
 
+        // Live Screen Wall Card (📺 实时屏幕墙 — 直接在首页实时预览在线电脑桌面，点击即进 120Hz 全屏远控)
+        LinearLayout wallCard = makeCard();
+        LinearLayout wallTop = new LinearLayout(this);
+        wallTop.setOrientation(LinearLayout.HORIZONTAL);
+        wallTop.setGravity(Gravity.CENTER_VERTICAL);
+        wallTop.addView(makeSectionTitle("📺 实时屏幕墙"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnToggleScreenWall = new Button(this);
+        btnToggleScreenWall.setText(screenWallEnabled ? "暂停预览" : "开启预览");
+        btnToggleScreenWall.setAllCaps(false);
+        btnToggleScreenWall.setTextColor(cAccent);
+        btnToggleScreenWall.setTypeface(null, Typeface.BOLD);
+        btnToggleScreenWall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btnToggleScreenWall.setBackground(roundedBg(cAccentSoft, 10));
+        btnToggleScreenWall.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnToggleScreenWall.setMinHeight(0); btnToggleScreenWall.setMinimumHeight(0);
+        btnToggleScreenWall.setOnClickListener(v -> {
+            screenWallEnabled = !screenWallEnabled;
+            btnToggleScreenWall.setText(screenWallEnabled ? "暂停预览" : "开启预览");
+            if (screenWallEnabled) refreshMobileScreenWallAsync();
+        });
+        wallTop.addView(btnToggleScreenWall);
+        wallCard.addView(wallTop);
+
+        lblScreenWallStatus = makeHint("登录后同账号电脑或同 Wi-Fi 电脑将在此实时显示桌面画面，点击即 120Hz 远控");
+        wallCard.addView(lblScreenWallStatus);
+        screenWallContainer = new LinearLayout(this);
+        screenWallContainer.setOrientation(LinearLayout.VERTICAL);
+        wallCard.addView(screenWallContainer, topLp(6));
+        root.addView(wallCard, cardLp());
+
         // LAN Online PCs Card
         LinearLayout lanCard = makeCard();
         LinearLayout lanTop = new LinearLayout(this);
@@ -500,10 +569,42 @@ public class MainActivity extends Activity {
         savedCard.addView(savedHostsContainer, topLp(6));
         root.addView(savedCard, cardLp());
 
-        // Built-in Virtual NIC VPN Card (PC & Mobile in same 10.144.88.0/24 subnet!)
+        // Built-in Virtual NIC VPN Card (Account Mesh /16 OR Guest 9-digit /24 + Shanghai/Nanjing/Beijing Relays!)
         LinearLayout tunnelCard = makeCard();
-        tunnelCard.addView(makeSectionTitle("🛡 异地虚拟局域网 VPN"));
-        tunnelCard.addView(makeHint("手机与电脑自动加入同一虚拟网段 (10.144.88.x ↔ 10.144.88.1)"));
+        tunnelCard.addView(makeSectionTitle("🛡 异地虚拟局域网 VPN · 沪宁京低延迟"));
+        tunnelCard.addView(makeHint("支持同账号自动发现免密直连（全 120Hz），或输入 9 位识别码接入"));
+
+        // Domestic Relay Region Selector (上海 6ms / 南京 12ms / 北京 37ms)
+        LinearLayout regRow = new LinearLayout(this);
+        regRow.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] regTags = { "auto", "shanghai", "nanjing", "beijing" };
+        final String[] regTitles = { "自动优选", "上海 6ms", "南京 12ms", "北京 37ms" };
+        for (int ri = 0; ri < 4; ri++) {
+            final String rTag = regTags[ri];
+            Button rb = new Button(this);
+            rb.setText(regTitles[ri]);
+            rb.setAllCaps(false);
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            rb.setPadding(dp(4), dp(6), dp(4), dp(6));
+            rb.setMinHeight(0); rb.setMinimumHeight(0);
+            rb.setMinWidth(0); rb.setMinimumWidth(0);
+            rb.setOnClickListener(v -> {
+                AccountManager.setRelayRegion(this, rTag);
+                refreshRelayRegionButtons();
+                Toast.makeText(this, "已切换中继优选策略：" + rb.getText(), Toast.LENGTH_SHORT).show();
+                if (MoonShineVpnService.isAccountMode() && AccountManager.isLoggedIn(this)) {
+                    MoonShineVpnService.startAccountVpn(this, AccountManager.getNetworkName(this), AccountManager.getNetworkSecret(this), "");
+                } else if (MoonShineVpnService.isRunning() && MoonShineVpnService.getActiveDeviceId().length() == 9) {
+                    MoonShineVpnService.startVpn(this, MoonShineVpnService.getActiveDeviceId(), "");
+                }
+            });
+            relayRegionBtns[ri] = rb;
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (ri > 0) rlp.leftMargin = dp(5);
+            regRow.addView(rb, rlp);
+        }
+        tunnelCard.addView(regRow, topLp(8));
+        refreshRelayRegionButtons();
 
         lblVpnCardStatus = new TextView(this);
         lblVpnCardStatus.setText("未连接 · 点击开启即可将手机接入电脑虚拟局域网");
@@ -1581,6 +1682,8 @@ public class MainActivity extends Activity {
             row.addView(btnGo);
             lanListContainer.addView(row, rLp);
         }
+        renderScreenWallCards();
+        refreshMobileScreenWallAsync();
     }
 
     private void promptLanAuthAndConnect(HostEndpoint ep) {
@@ -1605,12 +1708,17 @@ public class MainActivity extends Activity {
         if (lblVpnCardStatus == null || btnVpnToggle == null) return;
         String err = MoonShineVpnService.getLastError();
         if (MoonShineVpnService.isRunning()) {
-            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
             String myIp = MoonShineVpnService.getClientVirtualIp();
-            String stateStr = pi.hostFound
-                    ? (pi.isDirectP2p ? "⚡P2P 直连" : "☁国内中继")
-                    : (pi.relayConnected ? "正在寻址 10.144.88.1..." : "连接信令中...");
-            lblVpnCardStatus.setText("✅ 已组网 · 本机 " + myIp + " ↔ 电脑 10.144.88.1 (" + stateStr + ")");
+            if (MoonShineVpnService.isAccountMode()) {
+                int cnt = accountMeshHosts.size();
+                lblVpnCardStatus.setText("✅ 同账号专网在线 (" + AccountManager.getAccountName(this) + ") · " + myIp + " · 已发现 " + cnt + " 台在线电脑");
+            } else {
+                P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+                String stateStr = pi.hostFound
+                        ? (pi.isDirectP2p ? "⚡P2P 直连" : "☁沪宁京中继")
+                        : (pi.relayConnected ? "正在寻址 10.144.88.1..." : "连接信令中...");
+                lblVpnCardStatus.setText("✅ 已组网 · 本机 " + myIp + " ↔ 电脑 10.144.88.1 (" + stateStr + ")");
+            }
             btnVpnToggle.setText("断开 VPN");
         } else if (MoonShineVpnService.isStarting()) {
             lblVpnCardStatus.setText("⏳ 正在创建手机系统 VPN 虚拟网卡...");
@@ -1618,8 +1726,11 @@ public class MainActivity extends Activity {
         } else if (err != null && !err.isEmpty()) {
             lblVpnCardStatus.setText("⚠ " + err);
             btnVpnToggle.setText("开启 VPN 组网");
+        } else if (AccountManager.isLoggedIn(this)) {
+            lblVpnCardStatus.setText("账号「" + AccountManager.getAccountName(this) + "」已登录 · 点击开启 VPN 自动发现同账号电脑");
+            btnVpnToggle.setText("开启账号专网");
         } else {
-            lblVpnCardStatus.setText("未连接 · 开启后手机与电脑处于同一 10.144.88.x 网段");
+            lblVpnCardStatus.setText("未连接 · 登录同账号或输入 9 位识别码即可异地 120Hz 直连");
             btnVpnToggle.setText("开启 VPN 组网");
         }
     }
@@ -1627,15 +1738,21 @@ public class MainActivity extends Activity {
     private void toggleVpnFromCard() {
         if (MoonShineVpnService.isRunning() || MoonShineVpnService.isStarting()) {
             MoonShineVpnService.stopVpn(this);
+            accountMeshHosts.clear();
             refreshVpnCardUi();
+            renderScreenWallCards();
             Toast.makeText(this, "已断开异地 VPN 虚拟网卡", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (AccountManager.isLoggedIn(this)) {
+            startAccountVpnWithPermCheck();
             return;
         }
         String raw = inputTunnelHost.getText().toString().trim();
         String digits = raw.replaceAll("[^0-9]", "");
         String auth = inputAuthCode.getText().toString().trim();
         if (digits.length() != 9) {
-            Toast.makeText(this, "请先输入电脑 9 位设备码", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请先登录账号，或输入电脑 9 位设备码", Toast.LENGTH_SHORT).show();
             return;
         }
         requestVpnAndRun(digits, auth, false);
@@ -1696,6 +1813,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN_PREPARE_ACCT) {
+            if (resultCode == RESULT_OK && AccountManager.isLoggedIn(this)) {
+                MoonShineVpnService.startAccountVpn(this, AccountManager.getNetworkName(this), AccountManager.getNetworkSecret(this), "");
+                refreshVpnCardUi();
+                Toast.makeText(this, "正在加入同账号加密专网并搜索在线电脑...", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "需要授予 VPN 权限以启用同账号异地自动发现", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (requestCode == REQ_VPN_PREPARE) {
             if (resultCode == RESULT_OK && pendingVpnDevId.length() == 9) {
                 HostEndpoint ep = new HostEndpoint();
@@ -1757,6 +1884,365 @@ public class MainActivity extends Activity {
         intent.putExtra(StreamActivity.EXTRA_P2P_SMART_OPT, p2pSmartOpt);
         intent.putExtra(StreamActivity.EXTRA_P2P_BITRATE_MBPS, p2pBitrateMbps);
         startActivityForResult(intent, REQ_STREAM);
+    }
+
+    // ==================== ACCOUNT LOGIN, RELAY REGION & LIVE SCREEN WALL (v6.0) ====================
+
+    private void refreshAccountPillUi() {
+        if (btnAccountPill == null) return;
+        if (AccountManager.isLoggedIn(this)) {
+            btnAccountPill.setText("👤 " + AccountManager.getAccountName(this));
+            btnAccountPill.setTextColor(cAccent);
+            GradientDrawable bg = roundedBg(cAccentSoft, 14);
+            bg.setStroke(dp(1), cAccent);
+            btnAccountPill.setBackground(bg);
+        } else {
+            btnAccountPill.setText("👤 登录账号");
+            btnAccountPill.setTextColor(cText);
+            GradientDrawable bg = roundedBg(cCard, 14);
+            bg.setStroke(dp(1), cBorder);
+            btnAccountPill.setBackground(bg);
+        }
+    }
+
+    private void refreshRelayRegionButtons() {
+        String cur = AccountManager.getRelayRegion(this);
+        String[] tags = { "auto", "shanghai", "nanjing", "beijing" };
+        for (int i = 0; i < 4; i++) {
+            Button b = relayRegionBtns[i];
+            if (b == null) continue;
+            boolean active = tags[i].equalsIgnoreCase(cur);
+            b.setTextColor(active ? Color.WHITE : cSubText);
+            b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            b.setBackground(active ? makePrimaryGradient(9) : roundedBg(cSubCard, 9));
+        }
+    }
+
+    private void startAccountVpnWithPermCheck() {
+        if (!AccountManager.isLoggedIn(this)) return;
+        Intent prep = VpnService.prepare(this);
+        if (prep != null) {
+            startActivityForResult(prep, REQ_VPN_PREPARE_ACCT);
+            return;
+        }
+        MoonShineVpnService.startAccountVpn(this, AccountManager.getNetworkName(this), AccountManager.getNetworkSecret(this), "");
+        refreshVpnCardUi();
+    }
+
+    private void showAccountDialog() {
+        if (AccountManager.isLoggedIn(this)) {
+            String acct = AccountManager.getAccountName(this);
+            String vpnState = MoonShineVpnService.isAccountMode()
+                    ? ("在线 · " + MoonShineVpnService.getClientVirtualIp() + " (发现 " + accountMeshHosts.size() + " 台电脑)")
+                    : "点击「开启账号专网」立即异地发现电脑";
+            new AlertDialog.Builder(this)
+                    .setTitle("账号中心 · " + acct)
+                    .setMessage("同账号加密专网状态：\n" + vpnState + "\n\n在电脑端登录相同账号与密码后，手机会自动发现电脑并实时显示在「屏幕墙」，无需扫码或密码一键 120Hz 直连。")
+                    .setPositiveButton("开启/刷新专网", (d, w) -> startAccountVpnWithPermCheck())
+                    .setNeutralButton("退出登录", (d, w) -> {
+                        AccountManager.logout(this);
+                        if (MoonShineVpnService.isAccountMode()) MoonShineVpnService.stopVpn(this);
+                        accountMeshHosts.clear();
+                        refreshAccountPillUi();
+                        refreshVpnCardUi();
+                        renderScreenWallCards();
+                        Toast.makeText(this, "已退出账号", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show();
+            return;
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(6));
+
+        TextView tip = new TextView(this);
+        tip.setText("在电脑和手机输入相同的账号和密码，即可自动组成专属加密网络，异地免密一键直连并在首页查看实时屏幕墙。");
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tip.setTextColor(cSubText);
+        tip.setPadding(0, 0, 0, dp(10));
+        box.addView(tip);
+
+        EditText etAcct = makeEditText("账号（手机号 / 用户名）", InputType.TYPE_CLASS_TEXT);
+        EditText etPass = makeEditText("密码（至少 4 位，与电脑端一致）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(etAcct);
+        box.addView(etPass, fieldLp());
+
+        new AlertDialog.Builder(this)
+                .setTitle("登录 / 注册月光闪连账号")
+                .setView(box)
+                .setPositiveButton("登录并自动组网", (d, w) -> {
+                    String acct = etAcct.getText().toString().trim();
+                    String pass = etPass.getText().toString();
+                    if (acct.length() < 2 || pass.length() < 4) {
+                        Toast.makeText(this, "请输入至少 2 位账号和至少 4 位密码", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AccountManager.login(this, acct, pass);
+                    refreshAccountPillUi();
+                    refreshVpnCardUi();
+                    startAccountVpnWithPermCheck();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pollAccountMeshPeersAsync() {
+        if (!AccountManager.isLoggedIn(this) || !MoonShineVpnService.isAccountMode()) {
+            if (!accountMeshHosts.isEmpty()) {
+                accountMeshHosts.clear();
+                renderScreenWallCards();
+            }
+            return;
+        }
+        new Thread(() -> {
+            List<P2pTunnelManager.AccountPcPeer> peers = P2pTunnelManager.discoverAccountPcPeers();
+            List<HostEndpoint> nextList = new ArrayList<>();
+            String acctAuth = AccountManager.getAuthToken(this);
+            for (P2pTunnelManager.AccountPcPeer p : peers) {
+                HostEndpoint ep = new HostEndpoint();
+                ep.deviceId = p.deviceId;
+                ep.vpnHost = p.vpnIp;
+                ep.coordPort = p.coordPort;
+                ep.fromAccountMesh = true;
+                ep.isP2p = true;
+                ep.p2pEnabled = true;
+                ep.acctAuth = acctAuth;
+                ep.sunshineReady = true;
+                ep.liveLatencyMs = p.latencyMs;
+                ep.liveRouteTag = p.isDirectP2p ? "⚡同账号 P2P" : "☁同账号中继";
+
+                String cachedName = accountPeerHostNameCache.get(p.vpnIp);
+                if (cachedName == null) {
+                    try {
+                        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + p.vpnIp + ":" + p.coordPort + "/api/v1/ping").openConnection();
+                        conn.setConnectTimeout(900);
+                        conn.setReadTimeout(900);
+                        if (conn.getResponseCode() == 200) {
+                            JSONObject j = new JSONObject(readAllString(conn.getInputStream()));
+                            String hn = j.optString("hostName", "");
+                            if (!hn.isEmpty()) {
+                                cachedName = hn;
+                                accountPeerHostNameCache.put(p.vpnIp, hn);
+                            }
+                            ep.nativePort = j.optInt("nativePort", 47995);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                ep.hostName = cachedName != null ? cachedName : ("同账号电脑 " + ep.displayCode());
+                nextList.add(ep);
+            }
+            runOnUiThread(() -> {
+                accountMeshHosts.clear();
+                accountMeshHosts.addAll(nextList);
+                renderScreenWallCards();
+            });
+        }, "MoonShine-AcctPeers").start();
+    }
+
+    private List<HostEndpoint> collectScreenWallEndpoints() {
+        List<HostEndpoint> all = new ArrayList<>();
+        for (HostEndpoint a : accountMeshHosts) {
+            all.add(a);
+        }
+        for (HostEndpoint lan : discoveredHosts) {
+            boolean dup = false;
+            for (HostEndpoint ex : all) {
+                if (!lan.deviceId.isEmpty() && lan.deviceId.equals(ex.deviceId)) {
+                    // Prefer LAN IP when on same Wi-Fi!
+                    ex.lanIp = lan.lanIp;
+                    ex.isP2p = false;
+                    ex.liveRouteTag = "● 局域网极速";
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                HostEndpoint copy = new HostEndpoint();
+                copy.hostName = lan.hostName;
+                copy.deviceId = lan.deviceId;
+                copy.lanIp = lan.lanIp;
+                copy.coordPort = lan.coordPort;
+                copy.nativePort = lan.nativePort;
+                copy.auth = lan.auth;
+                copy.sunshineReady = lan.sunshineReady;
+                copy.liveRouteTag = "● 局域网实时";
+                all.add(copy);
+            }
+        }
+        return all;
+    }
+
+    private void renderScreenWallCards() {
+        if (screenWallContainer == null) return;
+        List<HostEndpoint> targets = collectScreenWallEndpoints();
+        if (targets.isEmpty()) {
+            screenWallContainer.removeAllViews();
+            screenWallImageViews.clear();
+            screenWallBadgeViews.clear();
+            if (lblScreenWallStatus != null) {
+                lblScreenWallStatus.setText(AccountManager.isLoggedIn(this)
+                        ? "已登录「" + AccountManager.getAccountName(this) + "」· 正在搜索同账号在线电脑或局域网电脑..."
+                        : "登录同一账号或连接同一 Wi-Fi 后，电脑桌面画面将实时显示在此");
+            }
+            return;
+        }
+
+        if (lblScreenWallStatus != null) {
+            lblScreenWallStatus.setText("实时监控 " + targets.size() + " 台在线电脑 · 点击任意屏幕直接进入 120Hz 全屏远控");
+        }
+
+        boolean needRebuild = (screenWallImageViews.size() != targets.size());
+        if (!needRebuild) {
+            for (HostEndpoint ep : targets) {
+                if (!screenWallImageViews.containsKey(ep.stableKey())) { needRebuild = true; break; }
+            }
+        }
+
+        if (!needRebuild) {
+            for (HostEndpoint ep : targets) {
+                TextView badge = screenWallBadgeViews.get(ep.stableKey());
+                if (badge != null) {
+                    String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
+                    badge.setText((ep.liveRouteTag.isEmpty() ? "● 实时画面" : ep.liveRouteTag) + lat);
+                }
+            }
+            return;
+        }
+
+        screenWallContainer.removeAllViews();
+        screenWallImageViews.clear();
+        screenWallBadgeViews.clear();
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        for (final HostEndpoint ep : targets) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = roundedBg(cSubCard, 14);
+            bg.setStroke(dp(1), cBorder);
+            card.setBackground(bg);
+            card.setPadding(dp(8), dp(8), dp(8), dp(9));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.topMargin = dp(8);
+
+            FrameLayout screenFrame = new FrameLayout(this);
+            screenFrame.setBackground(roundedBg(0xFF0F172A, 10));
+            screenFrame.setClipToOutline(true);
+
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            screenFrame.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168)));
+
+            TextView badge = new TextView(this);
+            String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
+            badge.setText((ep.liveRouteTag.isEmpty() ? "● 实时画面" : ep.liveRouteTag) + lat);
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setBackground(roundedBg(0xAA0F172A, 8));
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+            bLp.leftMargin = dp(8); bLp.topMargin = dp(8);
+            screenFrame.addView(badge, bLp);
+
+            View.OnClickListener openStream = v -> {
+                String savedAuth = sp.getString("auth_" + ep.deviceId, "");
+                if (ep.auth.isEmpty() && !savedAuth.isEmpty()) ep.auth = savedAuth;
+                activeTransferHost = ep;
+                launchStream(ep);
+            };
+            screenFrame.setOnClickListener(openStream);
+            card.addView(screenFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168)));
+
+            LinearLayout foot = new LinearLayout(this);
+            foot.setOrientation(LinearLayout.HORIZONTAL);
+            foot.setGravity(Gravity.CENTER_VERTICAL);
+            foot.setPadding(dp(4), dp(8), dp(2), 0);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            TextView tvTitle = new TextView(this);
+            tvTitle.setText(ep.hostName);
+            tvTitle.setTextColor(cText);
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+
+            TextView tvSub = new TextView(this);
+            String addr = !ep.lanIp.isEmpty() ? ep.lanIp : ep.vpnHost;
+            tvSub.setText(addr + (ep.deviceId.isEmpty() ? "" : " · " + ep.displayCode()));
+            tvSub.setTextColor(cSubText);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            info.addView(tvTitle);
+            info.addView(tvSub);
+
+            Button btnCtrl = new Button(this);
+            btnCtrl.setText("120Hz 远控");
+            btnCtrl.setAllCaps(false);
+            btnCtrl.setTextColor(Color.WHITE);
+            btnCtrl.setTypeface(null, Typeface.BOLD);
+            btnCtrl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            btnCtrl.setBackground(makePrimaryGradient(10));
+            btnCtrl.setPadding(dp(12), dp(6), dp(12), dp(6));
+            btnCtrl.setMinHeight(0); btnCtrl.setMinimumHeight(0);
+            btnCtrl.setOnClickListener(openStream);
+
+            foot.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            foot.addView(btnCtrl);
+            card.addView(foot);
+
+            screenWallContainer.addView(card, cLp);
+            screenWallImageViews.put(ep.stableKey(), iv);
+            screenWallBadgeViews.put(ep.stableKey(), badge);
+        }
+    }
+
+    private void refreshMobileScreenWallAsync() {
+        if (!screenWallEnabled || screenWallPolling || currentTab != 0) return;
+        final List<HostEndpoint> targets = collectScreenWallEndpoints();
+        renderScreenWallCards();
+        if (targets.isEmpty()) return;
+
+        screenWallPolling = true;
+        final String acctAuth = AccountManager.getAuthToken(this);
+        final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        new Thread(() -> {
+            try {
+                for (HostEndpoint ep : targets) {
+                    String host = !ep.lanIp.isEmpty() ? ep.lanIp : ep.vpnHost;
+                    if (host == null || host.isEmpty()) continue;
+                    String auth = (ep.auth != null && !ep.auth.isEmpty()) ? ep.auth : sp.getString("auth_" + ep.deviceId, "");
+                    try {
+                        String urlStr = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + ep.coordPort
+                                + "/api/v1/screen/preview?w=480&q=54&auth=" + URLEncoder.encode(auth, "UTF-8")
+                                + "&acctAuth=" + URLEncoder.encode(acctAuth, "UTF-8");
+                        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                        conn.setConnectTimeout(1300);
+                        conn.setReadTimeout(1600);
+                        if (conn.getResponseCode() == 200) {
+                            byte[] jpg;
+                            try (InputStream is = conn.getInputStream()) {
+                                ByteArrayOutputStream bos = new ByteArrayOutputStream(24576);
+                                byte[] buf = new byte[4096];
+                                int n;
+                                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                                jpg = bos.toByteArray();
+                            }
+                            final Bitmap bmp = BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
+                            final String key = ep.stableKey();
+                            if (bmp != null) {
+                                runOnUiThread(() -> {
+                                    ImageView iv = screenWallImageViews.get(key);
+                                    if (iv != null) iv.setImageBitmap(bmp);
+                                });
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            } finally {
+                screenWallPolling = false;
+            }
+        }, "MoonShine-ScreenWall").start();
     }
 
     // ==================== FLAGSHIP DRAWABLES & HELPERS ====================

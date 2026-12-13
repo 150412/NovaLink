@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using MoonShineLink.Config;
 
@@ -43,10 +42,7 @@ public sealed class EmbeddedRuntimeExtractor
         string stampPath = Path.Combine(_settings.RuntimeDirectory, "runtime.stamp");
         string expectedStamp = ComputeRuntimeStamp();
 
-        bool allPresent = File.Exists(SunshineExePath)
-                          && File.Exists(FrpcExePath)
-                          && File.Exists(EasyTierExePath)
-                          && File.Exists(MoonlightExePath)
+        bool allPresent = File.Exists(EasyTierExePath)
                           && File.Exists(VddInfPath)
                           && File.Exists(AndroidApkPath)
                           && File.Exists(stampPath)
@@ -54,15 +50,12 @@ public sealed class EmbeddedRuntimeExtractor
 
         if (allPresent)
         {
-            _log("运行时内核缓存命中，跳过重复解压");
+            _log("运行时内核缓存命中，跳过重复解压（单进程内置串流模式，无需外部 Sunshine）");
             return;
         }
 
-        _log("首次启动/版本升级：正在自释放内置 Sunshine / FRP v0.72 内网穿透 / Moonlight / 虚拟显示器驱动 / APK...");
-        ExtractZipPayload("sunshine-win64.zip", SunshineDir);
-        ExtractZipPayload("frp-win64.zip", FrpDir);
+        _log("首次启动/版本升级：正在自释放内置 EasyTier VPN / 虚拟显示器驱动 / 安卓 APK（串流内核已100%内置于主进程）...");
         ExtractZipPayload("easytier-win64.zip", EasyTierDir);
-        ExtractZipPayload("moonlight-win64.zip", MoonlightDir);
         ExtractZipPayload("vdd-win64.zip", VddDir);
         ExtractFilePayload("MoonShineLink-Android.apk", AndroidApkPath);
 
@@ -73,9 +66,9 @@ public sealed class EmbeddedRuntimeExtractor
     private string ComputeRuntimeStamp()
     {
         var asm = Assembly.GetExecutingAssembly();
-        string ver = asm.GetName().Version?.ToString() ?? "1.0.1";
+        string ver = asm.GetName().Version?.ToString() ?? "6.0.0";
         long lenSum = 0;
-        foreach (var name in new[] { "sunshine-win64.zip", "frp-win64.zip", "easytier-win64.zip", "moonlight-win64.zip", "vdd-win64.zip", "MoonShineLink-Android.apk" })
+        foreach (var name in new[] { "easytier-win64.zip", "vdd-win64.zip", "MoonShineLink-Android.apk" })
         {
             using var s = OpenPayloadStream(name);
             if (s != null) lenSum += s.Length;
@@ -90,7 +83,7 @@ public sealed class EmbeddedRuntimeExtractor
 
         if (Directory.Exists(targetDir))
         {
-            Directory.Delete(targetDir, recursive: true);
+            try { Directory.Delete(targetDir, recursive: true); } catch { }
         }
         Directory.CreateDirectory(targetDir);
 

@@ -6,6 +6,17 @@ using MoonShineLink.Config;
 
 namespace MoonShineLink.Services;
 
+public sealed class AccountPeerHost
+{
+    public string DeviceId { get; set; } = "";
+    public string HostName { get; set; } = "";
+    public string VpnIp { get; set; } = "";
+    public int CoordPort { get; set; } = 47991;
+    public int LatencyMs { get; set; } = -1;
+    public bool IsDirectP2p { get; set; }
+    public string TunnelProto { get; set; } = "";
+}
+
 public sealed class EasyTierManager : IDisposable
 {
     public const string HostVirtualIp = "10.144.88.1";
@@ -34,8 +45,10 @@ public sealed class EasyTierManager : IDisposable
     public string ProxyAdapterName { get; private set; } = "";
     public string ActiveRelayEndpoint { get; private set; } = "";
     public string HostPeerSummary { get; private set; } = "未运行";
+    public List<AccountPeerHost> AccountPeers { get; private set; } = new();
 
     public event Action? StateChanged;
+    public event Action? AccountPeersUpdated;
 
     public EasyTierManager(
         SettingsStore settings,
@@ -124,8 +137,12 @@ public sealed class EasyTierManager : IDisposable
         }
         StopHostNode();
 
-        string netName = DeriveNetworkName(_settings.Current.DeviceId);
-        string netSecret = DeriveNetworkSecret(_settings.Current.DeviceId);
+        bool acctMode = _settings.Current.AccountLoggedIn && !string.IsNullOrEmpty(_settings.Current.AccountNetworkName);
+        string netName = acctMode ? _settings.Current.AccountNetworkName : DeriveNetworkName(_settings.Current.DeviceId);
+        string netSecret = acctMode ? _settings.Current.AccountNetworkSecret : DeriveNetworkSecret(_settings.Current.DeviceId);
+        string myVpnIp = _settings.Current.EffectiveVpnIp;
+        string myVpnCidr = acctMode ? $"{myVpnIp}/16" : $"{HostVirtualIp}/24";
+        string advertisedHost = $"MSPC-{_settings.Current.DeviceId}-{_settings.Current.CoordinatorPort}";
         string tomlPath = Path.Combine(_settings.DataDirectory, "easytier-host.toml");
         string physIp = SystemIntegrationService.DetectPhysicalLanIPv4();
         BoundPhysicalIp = physIp;
@@ -150,7 +167,8 @@ public sealed class EasyTierManager : IDisposable
 
         var sb = new StringBuilder();
         sb.AppendLine("instance_name = \"moonshine-vpn\"");
-        sb.AppendLine($"ipv4 = \"{HostVirtualIp}\"");
+        sb.AppendLine($"hostname = \"{advertisedHost}\"");
+        sb.AppendLine($"ipv4 = \"{myVpnCidr}\"");
         sb.AppendLine("dhcp = false");
         sb.AppendLine($"listeners = {listeners}");
         sb.AppendLine();
@@ -240,7 +258,8 @@ public sealed class EasyTierManager : IDisposable
         _hostProcess.BeginOutputReadLine();
         _hostProcess.BeginErrorReadLine();
         string bypassMsg = ProxyBypassActive ? $" · 已自动绕过 {ProxyAdapterName}" : "";
-        _log($"[内置 VPN 引擎] 已启动 Wintun 虚拟网卡 MoonShineVPN ({HostVirtualIp}/24) · 物理网卡监听 {listenHost}:11015{bypassMsg} · 国内信令={resolvedNote}");
+        string modeTag = acctMode ? $"账号专属网 [{_settings.Current.AccountName}]" : "设备识别码专网";
+        _log($"[内置 VPN 引擎] 已启动 Wintun 虚拟网卡 MoonShineVPN ({myVpnCidr} · {modeTag}) · 监听 {listenHost}:11015{bypassMsg} · 中继={resolvedNote}");
         StateChanged?.Invoke();
     }
 
@@ -255,6 +274,14 @@ public sealed class EasyTierManager : IDisposable
         if (cleanId.Length != 9)
         {
             throw new ArgumentException("远端设备码必须为 9 位数字");
+        }
+
+        // Fast-path: if target PC is already online inside our same Account Mesh VPN, return its virtual IP directly!
+        var sameAcct = AccountPeers.FirstOrDefault(p => string.Equals(p.DeviceId, cleanId, StringComparison.Ordinal));
+        if (sameAcct != null && !string.IsNullOrWhiteSpace(sameAcct.VpnIp))
+        {
+            _log($"[账号同网直连] 命中同账号在线电脑 {cleanId} -> {sameAcct.VpnIp}，无需额外隧道");
+            return sameAcct.VpnIp;
         }
 
         string netName = DeriveNetworkName(cleanId);
@@ -400,8 +427,9 @@ public sealed class EasyTierManager : IDisposable
     {
         bool nicUp = SystemIntegrationService.IsMoonShineVpnAdapterUp(out string nicIp);
         IsVirtualNicReady = nicUp;
+        string mask = _settings.Current.AccountLoggedIn ? "/16" : "/24";
         VirtualNicStatusText = nicUp
-            ? $"虚拟网卡 MoonShineVPN 已就绪 ({nicIp}/24)"
+            ? $"虚拟网卡 MoonShineVPN 已就绪 ({nicIp}{mask})"
             : (SystemIntegrationService.IsRunningAsAdministrator()
                 ? "正在初始化 Wintun 虚拟网卡..."
                 : "⚠ 需要管理员权限创建 Wintun 虚拟网卡");
@@ -456,6 +484,7 @@ public sealed class EasyTierManager : IDisposable
         int remotePeers = 0;
         bool hasDirect = false;
         double bestLat = double.MaxValue;
+        var discoveredAccountPcs = new List<AccountPeerHost>();
         foreach (string line in outStr.Split('\n'))
         {
             if (!line.StartsWith('|')) continue;
@@ -464,13 +493,39 @@ public sealed class EasyTierManager : IDisposable
             if (cols.Length >= 6)
             {
                 remotePeers++;
-                if (cols.Length >= 8 && string.Equals(cols[3], "p2p", StringComparison.OrdinalIgnoreCase) && !cols[2].Contains("PublicServer", StringComparison.OrdinalIgnoreCase))
+                string colIp = cols[1].Split('/')[0].Trim();
+                string colHost = cols[2].Trim();
+                string colCost = cols[3].Trim();
+                bool isDirect = string.Equals(colCost, "p2p", StringComparison.OrdinalIgnoreCase) && !colHost.Contains("PublicServer", StringComparison.OrdinalIgnoreCase);
+                if (isDirect) hasDirect = true;
+
+                int latMs = -1;
+                if (double.TryParse(cols[4], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double ms) && ms > 0)
                 {
-                    hasDirect = true;
+                    latMs = (int)Math.Round(ms);
+                    if (ms < bestLat) bestLat = ms;
                 }
-                if (double.TryParse(cols[4], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double ms) && ms > 0 && ms < bestLat)
+
+                // Discover peer PCs logged into the same Account Mesh (hostname: MSPC-{9digit}-{coordPort})
+                if (colHost.StartsWith("MSPC-", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(colIp))
                 {
-                    bestLat = ms;
+                    var hp = colHost.Split('-');
+                    string peerDevId = hp.Length >= 2 ? hp[1] : "";
+                    int peerCoord = (hp.Length >= 3 && int.TryParse(hp[2], out int cp)) ? cp : 47991;
+                    if (!string.Equals(peerDevId, _settings.Current.DeviceId, StringComparison.Ordinal))
+                    {
+                        string proto = cols.Length >= 9 ? cols[8].Trim() : "";
+                        discoveredAccountPcs.Add(new AccountPeerHost
+                        {
+                            DeviceId = peerDevId,
+                            HostName = $"电脑 {peerDevId}",
+                            VpnIp = colIp,
+                            CoordPort = peerCoord,
+                            LatencyMs = latMs,
+                            IsDirectP2p = isDirect,
+                            TunnelProto = proto
+                        });
+                    }
                 }
             }
         }
@@ -479,7 +534,9 @@ public sealed class EasyTierManager : IDisposable
         HasDirectP2pClient = hasDirect;
         IsRelayConnected = remotePeers > 0;
         BestRelayLatency = bestLat < double.MaxValue ? $"{Math.Round(bestLat)}ms" : "";
+        AccountPeers = discoveredAccountPcs;
         HostPeerSummary = outStr.Trim();
+        AccountPeersUpdated?.Invoke();
         StateChanged?.Invoke();
         return HostPeerSummary;
     }

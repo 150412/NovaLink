@@ -21,10 +21,15 @@ public class HostEndpoint implements Serializable {
     public int httpsPort = 47984;
     public int coordPort = 47991;
     public int rtspPort = 48010;
+    public int nativePort = 47995;
     public String auth = "";
+    public String acctAuth = "";
     public String customRelays = "";
     public boolean isP2p = false;    // True when user explicitly initiates WAN penetration connect
     public boolean p2pEnabled = true; // PC EasyTier v2.6.4 zero-config P2P hole-punching enabled
+    public boolean fromAccountMesh = false;
+    public String liveRouteTag = "";
+    public int liveLatencyMs = -1;
     public boolean sunshineReady = false;
     public boolean pinned = false;
     public long lastConnectedMs = 0L;
@@ -39,6 +44,9 @@ public class HostEndpoint implements Serializable {
     }
 
     public String preferredFileTransferHost() {
+        if (fromAccountMesh && MoonShineVpnService.isAccountMode() && vpnHost != null && !vpnHost.isEmpty()) {
+            return vpnHost;
+        }
         if (MoonShineVpnService.isRunningFor(deviceId)) {
             return (vpnHost != null && !vpnHost.isEmpty()) ? vpnHost : MoonShineVpnService.HOST_VPN_IP;
         }
@@ -75,7 +83,10 @@ public class HostEndpoint implements Serializable {
         o.put("httpsPort", httpsPort);
         o.put("coordPort", coordPort);
         o.put("rtspPort", rtspPort);
+        o.put("nativePort", nativePort);
         o.put("auth", auth != null ? auth : "");
+        o.put("acctAuth", acctAuth != null ? acctAuth : "");
+        o.put("fromAccountMesh", fromAccountMesh);
         o.put("customRelays", customRelays != null ? customRelays : "");
         o.put("isP2p", isP2p);
         o.put("p2pEnabled", p2pEnabled);
@@ -98,7 +109,10 @@ public class HostEndpoint implements Serializable {
         ep.httpsPort = o.optInt("httpsPort", 47984);
         ep.coordPort = o.optInt("coordPort", 47991);
         ep.rtspPort = o.optInt("rtspPort", 48010);
+        ep.nativePort = o.optInt("nativePort", 47995);
         ep.auth = o.optString("auth", "");
+        ep.acctAuth = o.optString("acctAuth", "");
+        ep.fromAccountMesh = o.optBoolean("fromAccountMesh", false);
         ep.customRelays = o.optString("customRelays", "");
         ep.isP2p = o.optBoolean("isP2p", false);
         ep.p2pEnabled = o.optBoolean("p2pEnabled", true);
@@ -149,6 +163,7 @@ public class HostEndpoint implements Serializable {
                 ep.httpsPort = parseIntOr(uri.getQueryParameter("hsp"), 47984);
                 ep.coordPort = parseIntOr(uri.getQueryParameter("cp"), 47991);
                 ep.rtspPort = parseIntOr(uri.getQueryParameter("rp"), 48010);
+                ep.nativePort = parseIntOr(uri.getQueryParameter("np"), 47995);
                 ep.sunshineReady = true;
                 return ep;
             } catch (Exception ignored) {

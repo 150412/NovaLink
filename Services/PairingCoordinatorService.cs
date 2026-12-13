@@ -216,7 +216,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             sb.Append($"&hsp={_settings.Current.SunshineHttpsPort}");
         if (_settings.Current.CoordinatorPort != 47991)
             sb.Append($"&cp={_settings.Current.CoordinatorPort}");
-        sb.Append("&vpn=1&vip=10.144.88.1");
+        sb.Append($"&vpn=1&vip={_settings.Current.EffectiveVpnIp}&np={NativeStreamHost.ControlTcpPort}");
         if (_settings.Current.UseCustomRelay && !string.IsNullOrWhiteSpace(_settings.Current.CustomRelayAddress))
             sb.Append($"&r={Uri.EscapeDataString(_settings.Current.CustomRelayAddress.Trim())}");
         if (!string.IsNullOrWhiteSpace(mac))
@@ -272,6 +272,12 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
         if (!string.IsNullOrEmpty(auth))
         {
+            if (_settings.Current.AccountLoggedIn
+                && !string.IsNullOrEmpty(_settings.Current.AccountAuthToken)
+                && string.Equals(auth, _settings.Current.AccountAuthToken, StringComparison.Ordinal))
+            {
+                return true;
+            }
             if (string.Equals(auth, qrToken, StringComparison.Ordinal))
             {
                 return true;
@@ -323,13 +329,18 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         {
             ok = true,
             version = AppSettings.AppVersionString,
+            engine = "MoonShineNative-v6",
             deviceId = _settings.Current.DeviceId,
             hostName = _settings.Current.EffectiveDeviceName,
             sunshineReady = _sunshine.IsReady,
+            encoder = _sunshine.DetectedEncoderSummary,
+            nativePort = NativeStreamHost.ControlTcpPort,
+            nativeUdpPort = NativeStreamHost.VideoUdpPort,
+            accountUser = _settings.Current.AccountLoggedIn ? _settings.Current.AccountName : "",
             p2pRunning = _easyTier.IsHostRunning,
             vpnRunning = _easyTier.IsHostRunning,
             vpnAdapterReady = _easyTier.IsVirtualNicReady,
-            vpnIp = EasyTierManager.HostVirtualIp,
+            vpnIp = _settings.Current.EffectiveVpnIp,
             vpnNatType = _easyTier.DetectedNatType,
             vpnLatency = _easyTier.BestRelayLatency,
             p2pRelayConnected = _easyTier.IsRelayConnected,
@@ -343,6 +354,27 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             httpsPort = _settings.Current.SunshineHttpsPort,
             coordPort = _settings.Current.CoordinatorPort
         }));
+
+        // === Live Screen Wall Preview JPEG (/api/v1/screen/preview) ===
+        _app.MapGet("/api/v1/screen/preview", (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
+                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                return Results.Json(new { ok = false, error = "未授权访问屏幕墙画面" }, statusCode: 401);
+            }
+            int w = int.TryParse(ctx.Request.Query["w"].FirstOrDefault(), out int wv) ? wv : 480;
+            int q = int.TryParse(ctx.Request.Query["q"].FirstOrDefault(), out int qv) ? qv : 58;
+            var (jpeg, srcW, srcH) = _sunshine.CaptureScreenPreviewJpeg(w, q);
+            if (jpeg.Length == 0)
+            {
+                return Results.StatusCode(503);
+            }
+            ctx.Response.Headers["X-Screen-Res"] = $"{srcW}x{srcH}";
+            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache";
+            return Results.Bytes(jpeg, "image/jpeg");
+        });
 
         _app.MapGet("/api/v1/info", () => Results.Json(new
         {
@@ -871,7 +903,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>月光闪连 MoonShineLink v5.0.0 · 极速远控</title>
+<title>月光闪连 MoonShineLink v6.0.0 · 单进程极速远控</title>
 <style>
 body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:linear-gradient(150deg,#EFFBF8,#E2F4F0); color:#0F172A; padding:22px; min-height:100vh; box-sizing:border-box; }
 .wrap { max-width:460px; margin:0 auto; }
@@ -889,14 +921,14 @@ code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; fo
 </head>
 <body>
 <div class="wrap">
-  <h1>月光闪连 MoonShineLink <span class="badge">v5.0.0</span></h1>
+  <h1>月光闪连 MoonShineLink <span class="badge">v6.0.0</span></h1>
   <p class="sub">目标主机：<strong>{{safeHost}}</strong> · 识别码 <code>{{safeId}}</code> · IP <code>{{safeIp}}</code></p>
 
   <div class="card">
-    <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v5.0.0（推荐）</div>
-    <p class="sub" style="margin:6px 0 10px;">内置异地 VPN 虚拟网卡 + 自动虚拟屏 · 2K 120Hz 与手机原生满屏 · 双向文件传输 · 自定义虚拟按键与宏/视角滑动</p>
+    <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v6.0.0（推荐）</div>
+    <p class="sub" style="margin:6px 0 10px;">无后台 Sunshine 单进程硬编 · 同账号免密直连 · 实时屏幕墙 · 沪宁京低延迟中继 · 异地 120Hz 满屏</p>
     <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒月光闪连秒连</a>
-    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v5.0.0 安卓 APK</a>
+    <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v6.0.0 安卓 APK</a>
   </div>
 
   <div class="card">

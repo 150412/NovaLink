@@ -63,8 +63,11 @@ import com.limelight.nvstream.protocol.CertKeyStore;
 import com.limelight.nvstream.protocol.GameStreamAutoPairer;
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
+import com.moonshinelink.app.net.AccountManager;
 import com.moonshinelink.app.net.MoonShineVpnService;
+import com.moonshinelink.app.net.NativeStreamClient;
 import com.moonshinelink.app.net.P2pTunnelManager;
+import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
@@ -277,6 +280,7 @@ public class StreamActivity extends Activity {
     private final AtomicBoolean releaseDisplaySent = new AtomicBoolean(false);
     private volatile boolean isSwitchingStream = false;
     private volatile GameStreamHttp activeHttpClient = null;
+    private volatile NativeStreamClient nativeClient = null;
     private final AtomicInteger decodedFrameCounter = new AtomicInteger(0);
     private volatile boolean isWanPenetration = false;
     private volatile boolean usingEasyTierP2p = false;
@@ -449,25 +453,25 @@ public class StreamActivity extends Activity {
         int targetFps;
         int targetKbps;
         switch (qualityLevel) {
-            case 0: // 原画
+            case 0: // 原画 (120Hz 满屏)
                 targetH = Math.min(phoneNativeH, 1440);
                 targetFps = 120;
                 targetKbps = 45000;
                 break;
-            case 1: // 高清
+            case 1: // 高清 (120Hz 高刷)
                 targetH = Math.min(phoneNativeH, 1080);
-                targetFps = 60;
-                targetKbps = 16000;
+                targetFps = 120;
+                targetKbps = 20000;
                 break;
-            case 2: // 清晰
+            case 2: // 清晰 (90Hz 均衡)
                 targetH = Math.min(phoneNativeH, 808);
-                targetFps = 60;
-                targetKbps = 8000;
+                targetFps = 90;
+                targetKbps = 10000;
                 break;
-            default: // 流畅 (弱网低延迟)
+            default: // 流畅 (60Hz 弱网低延迟，可随时在显示页升至120Hz)
                 targetH = Math.min(phoneNativeH, 600);
                 targetFps = 60;
-                targetKbps = 4000;
+                targetKbps = 5000;
                 break;
         }
         requestedHeight = align8Height(targetH);
@@ -584,7 +588,9 @@ public class StreamActivity extends Activity {
         if (!releaseDisplaySent.compareAndSet(false, true)) return;
         final String host = activeResolvedHost;
         final int cPort = activeCoordPort;
-        final String auth = endpoint != null && endpoint.auth != null ? endpoint.auth : "";
+        final String auth = (endpoint != null && endpoint.auth != null && !endpoint.auth.isEmpty())
+                ? endpoint.auth
+                : AccountManager.getAuthToken(this);
         final String certSha = activeKeyStore != null ? activeKeyStore.getClientCertSha256Hex() : "";
         final GameStreamHttp httpRef = activeHttpClient;
         Thread t = new Thread(() -> {
@@ -856,7 +862,7 @@ public class StreamActivity extends Activity {
                 String txt = s.toString();
                 if (!txt.isEmpty()) {
                     clearing = true;
-                    MoonBridge.sendUtf8Text(txt);
+                    StreamInputRouter.sendUtf8Text(txt);
                     s.clear();
                     clearing = false;
                 }
@@ -990,11 +996,11 @@ public class StreamActivity extends Activity {
             if (act == MotionEvent.ACTION_DOWN) {
                 DisplayScaleHelper.vibrateTick(v, this, false);
                 tv.setBackground(makeAccentGradient(10));
-                if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x07, mouseBtn);
+                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x07, mouseBtn);
                 return true;
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                 tv.setBackground(roundedBg(0xFF283040, 10, 0x22FFFFFF));
-                if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x08, mouseBtn);
+                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, mouseBtn);
                 return true;
             }
             return true;
@@ -1016,7 +1022,7 @@ public class StreamActivity extends Activity {
         tv.setLayoutParams(lp);
         tv.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
-            if (streamStarted.get()) MoonBridge.sendMouseHighResScroll(delta);
+            if (streamStarted.get()) StreamInputRouter.sendMouseHighResScroll(delta);
         });
         return tv;
     }
@@ -1329,6 +1335,8 @@ public class StreamActivity extends Activity {
         LinearLayout tileRotate = makeTopActionTile(StreamIcons.ROTATE, "旋转屏幕", false, v -> toggleScreenOrientation());
         tileSound = makeTopActionTile(StreamIcons.SOUND_ON, "声音", audioEnabled, v -> {
             audioEnabled = !audioEnabled;
+            NativeStreamClient nc = nativeClient;
+            if (nc != null) nc.setAudioEnabled(audioEnabled);
             persistStreamPreferences();
             refreshAllPanelWidgets();
         });
@@ -2532,7 +2540,10 @@ public class StreamActivity extends Activity {
                         + "/api/v1/remote-action";
                 JSONObject body = new JSONObject();
                 body.put("action", action);
-                body.put("auth", endpoint.auth != null ? endpoint.auth : "");
+                String effectiveAuth = (endpoint.auth != null && !endpoint.auth.isEmpty())
+                        ? endpoint.auth
+                        : AccountManager.getAuthToken(this);
+                body.put("auth", effectiveAuth);
                 String resp = GameStreamHttp.postJson(url, body.toString(), 4000);
                 if (showToast) {
                     JSONObject obj = new JSONObject(resp);
@@ -2611,7 +2622,7 @@ public class StreamActivity extends Activity {
                     if (cs != null && cs.length() > 0) {
                         String text = cs.toString();
                         if (text.length() > 1500) text = text.substring(0, 1500);
-                        MoonBridge.sendUtf8Text(text);
+                        StreamInputRouter.sendUtf8Text(text);
                         Toast.makeText(this, "已发送剪贴板文本 (" + text.length() + " 字)", Toast.LENGTH_SHORT).show();
                         return;
                     }
@@ -2633,9 +2644,9 @@ public class StreamActivity extends Activity {
     private void sendShortcut(short vkCode, byte modifier) {
         if (!streamStarted.get()) return;
         short keyMap = (short) (0x8000 | (vkCode & 0xFF));
-        MoonBridge.sendKeyboardInput(keyMap, (byte) 0x03, modifier, (byte) 0);
+        StreamInputRouter.sendKeyboardInput(keyMap, (byte) 0x03, modifier, (byte) 0);
         mainHandler.postDelayed(() -> {
-            if (streamStarted.get()) MoonBridge.sendKeyboardInput(keyMap, (byte) 0x04, modifier, (byte) 0);
+            if (streamStarted.get()) StreamInputRouter.sendKeyboardInput(keyMap, (byte) 0x04, modifier, (byte) 0);
         }, 50);
     }
 
@@ -2672,7 +2683,7 @@ public class StreamActivity extends Activity {
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                 sendNormalizedTouch(MoonBridge.LI_TOUCH_EVENT_UP, event, idx, svLeft, svTop, svW, svH);
             } else if (action == MotionEvent.ACTION_CANCEL) {
-                MoonBridge.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
+                StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
             }
             return true;
         }
@@ -2689,12 +2700,12 @@ public class StreamActivity extends Activity {
                     downTimeMs = System.currentTimeMillis();
                     maxPointerCount = 1;
                     sendAbsoluteMousePos(downX, downY, svW, svH);
-                    MoonBridge.sendMouseMove((short) 1, (short) 0);
-                    MoonBridge.sendMouseMove((short) -1, (short) 0);
+                    StreamInputRouter.sendMouseMove((short) 1, (short) 0);
+                    StreamInputRouter.sendMouseMove((short) -1, (short) 0);
                     pendingMouseDownRunnable = () -> {
                         if (streamStarted.get() && bgPointerId != MotionEvent.INVALID_POINTER_ID && maxPointerCount == 1) {
                             sendAbsoluteMousePos(downX, downY, svW, svH);
-                            MoonBridge.sendMouseButton((byte) 0x07, (byte) 0x01);
+                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                             directMouseLeftHeld = true;
                         }
                     };
@@ -2705,7 +2716,7 @@ public class StreamActivity extends Activity {
                     maxPointerCount = Math.max(maxPointerCount, event.getPointerCount());
                     cancelPendingMouseDown();
                     if (directMouseLeftHeld) {
-                        MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                        StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                         directMouseLeftHeld = false;
                     }
                     if (event.getPointerCount() >= 2) {
@@ -2719,7 +2730,7 @@ public class StreamActivity extends Activity {
                         float dyScroll = avgY - twoFingerLastY;
                         twoFingerLastY = avgY;
                         if (Math.abs(dyScroll) > 1.5f) {
-                            MoonBridge.sendMouseHighResScroll((short) (dyScroll * 4f));
+                            StreamInputRouter.sendMouseHighResScroll((short) (dyScroll * 4f));
                         }
                     } else {
                         int idx = event.findPointerIndex(bgPointerId);
@@ -2746,22 +2757,22 @@ public class StreamActivity extends Activity {
                         directMouseLeftHeld = false;
                         if (extraReleaseDelay > 0) {
                             mainHandler.postDelayed(() -> {
-                                if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                             }, extraReleaseDelay);
                         } else {
-                            MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                            StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                         }
                     } else if (action == MotionEvent.ACTION_UP && maxPointerCount == 1 && wasPending) {
-                        MoonBridge.sendMouseButton((byte) 0x07, (byte) 0x01);
+                        StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                         mainHandler.postDelayed(() -> {
-                            if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                            if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                         }, 60);
                     } else if (action == MotionEvent.ACTION_UP && maxPointerCount >= 2) {
                         long dt = System.currentTimeMillis() - downTimeMs;
                         if (dt < 320) {
-                            MoonBridge.sendMouseButton((byte) 0x07, (byte) 0x03);
+                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x03);
                             mainHandler.postDelayed(() -> {
-                                if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x03);
+                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x03);
                             }, 60);
                         }
                     }
@@ -2785,14 +2796,14 @@ public class StreamActivity extends Activity {
                 downTimeMs = System.currentTimeMillis();
                 maxPointerCount = 1;
                 if ((downTimeMs - lastTapUpTimeMs) < 260) {
-                    MoonBridge.sendMouseButton((byte) 0x07, (byte) 0x01);
+                    StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                     trackpadDragHeld = true;
                 }
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 maxPointerCount = Math.max(maxPointerCount, event.getPointerCount());
                 if (trackpadDragHeld) {
-                    MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                     trackpadDragHeld = false;
                 }
                 if (event.getPointerCount() >= 2) {
@@ -2805,7 +2816,7 @@ public class StreamActivity extends Activity {
                     float dyScroll = avgY - twoFingerLastY;
                     twoFingerLastY = avgY;
                     if (Math.abs(dyScroll) > 1.5f) {
-                        MoonBridge.sendMouseHighResScroll((short) (dyScroll * 4f));
+                        StreamInputRouter.sendMouseHighResScroll((short) (dyScroll * 4f));
                     }
                 } else {
                     int idx = event.findPointerIndex(bgPointerId);
@@ -2822,7 +2833,7 @@ public class StreamActivity extends Activity {
                         if (ix != 0 || iy != 0) {
                             camRemX -= ix;
                             camRemY -= iy;
-                            MoonBridge.sendMouseMove(
+                            StreamInputRouter.sendMouseMove(
                                     (short) Math.max(-32000, Math.min(32000, ix)),
                                     (short) Math.max(-32000, Math.min(32000, iy)));
                         }
@@ -2844,7 +2855,7 @@ public class StreamActivity extends Activity {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (trackpadDragHeld) {
-                    MoonBridge.sendMouseButton((byte) 0x08, (byte) 0x01);
+                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                     trackpadDragHeld = false;
                 } else if (action == MotionEvent.ACTION_UP) {
                     long now = System.currentTimeMillis();
@@ -2855,9 +2866,9 @@ public class StreamActivity extends Activity {
                     float dist = (float) Math.hypot(endX - downX, endY - downY);
                     if (dt < 250 && dist < dp(14)) {
                         byte btn = maxPointerCount >= 2 ? (byte) 0x03 : (byte) 0x01;
-                        MoonBridge.sendMouseButton((byte) 0x07, btn);
+                        StreamInputRouter.sendMouseButton((byte) 0x07, btn);
                         mainHandler.postDelayed(() -> {
-                            if (streamStarted.get()) MoonBridge.sendMouseButton((byte) 0x08, btn);
+                            if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, btn);
                         }, 60);
                         if (maxPointerCount == 1) lastTapUpTimeMs = now;
                     }
@@ -2880,7 +2891,7 @@ public class StreamActivity extends Activity {
         short refH = (short) Math.max(1, Math.min(32767, height));
         int mx = Math.max(0, Math.min(refW - 1, Math.round((x / (float) viewW) * refW)));
         int my = Math.max(0, Math.min(refH - 1, Math.round((y / (float) viewH) * refH)));
-        MoonBridge.sendMousePosition((short) mx, (short) my, refW, refH);
+        StreamInputRouter.sendMousePosition((short) mx, (short) my, refW, refH);
     }
 
     private void sendNormalizedTouch(byte type, MotionEvent ev, int idx, float svLeft, float svTop, int w, int h) {
@@ -2890,7 +2901,7 @@ public class StreamActivity extends Activity {
         float pressure = rawPressure > 0.05f ? Math.min(1f, rawPressure) : 0.7f;
         float major = Math.max(0.015f, ev.getTouchMajor(idx) / (float) Math.max(w, h));
         float minor = Math.max(0.015f, ev.getTouchMinor(idx) / (float) Math.max(w, h));
-        int res = MoonBridge.sendTouchEvent(type, ev.getPointerId(idx), nx, ny, pressure, major, minor, (short) 0);
+        int res = StreamInputRouter.sendTouchEvent(type, ev.getPointerId(idx), nx, ny, pressure, major, minor, (short) 0);
         if (res == MoonBridge.LI_ERR_UNSUPPORTED && inputMode == INPUT_NATIVE_TOUCH) {
             inputMode = INPUT_MOUSE_DIRECT;
             persistStreamPreferences();
@@ -2913,10 +2924,11 @@ public class StreamActivity extends Activity {
             statusOverlay.setText("正在按新参数重新建立串流...");
         });
         new Thread(() -> {
-            try { MoonBridge.interruptConnection(); } catch (Throwable ignored) {}
-            synchronized (MoonBridge.class) {
-                try { MoonBridge.stopConnection(); } catch (Throwable ignored) {}
-                try { MoonBridge.cleanupBridge(); } catch (Throwable ignored) {}
+            NativeStreamClient oldNc = nativeClient;
+            nativeClient = null;
+            StreamInputRouter.activeNative = null;
+            if (oldNc != null) {
+                try { oldNc.stop(); } catch (Throwable ignored) {}
             }
             width = requestedWidth;
             height = requestedHeight;
@@ -2944,25 +2956,24 @@ public class StreamActivity extends Activity {
     private void applyAdaptiveWanParameters() {
         width = requestedWidth;
         height = requestedHeight;
+        // v6.0: NEVER cap WAN refresh rate to 60Hz! Full 120Hz/144Hz unlocked on both LAN & WAN VPN!
         fps = requestedFps;
         bitrateKbps = requestedBitrateKbps;
         if (!isWanPenetration || !p2pSmartOpt) return;
-        // Preserve exact phone aspect ratio even when capping WAN resolution/bitrate!
         double aspect = (double) phoneNativeW / Math.max(1, phoneNativeH);
-        fps = Math.min(requestedFps, 60);
         if (usingEasyTierP2p && !isDirectP2pRoute) {
             if (qualityLevel == 0 && requestedHeight > 1080) {
                 height = align8Height(1080);
                 width = align8Width((int) Math.round(height * aspect));
             }
-            int relayCapKbps = qualityLevel == 0 ? 10000 : (qualityLevel == 1 ? 8000 : (qualityLevel == 2 ? 6000 : 4000));
+            int relayCapKbps = qualityLevel == 0 ? 14000 : (qualityLevel == 1 ? 10000 : (qualityLevel == 2 ? 7000 : 4500));
             bitrateKbps = Math.min(requestedBitrateKbps, relayCapKbps);
         } else {
             if (qualityLevel == 0 && requestedHeight > 1440) {
                 height = align8Height(1440);
                 width = align8Width((int) Math.round(height * aspect));
             }
-            int wanCapKbps = qualityLevel == 0 ? 25000 : (qualityLevel == 1 ? 14000 : (qualityLevel == 2 ? 8000 : 4000));
+            int wanCapKbps = qualityLevel == 0 ? 30000 : (qualityLevel == 1 ? 18000 : (qualityLevel == 2 ? 10000 : 5000));
             bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
         }
     }
@@ -2984,7 +2995,10 @@ public class StreamActivity extends Activity {
                         ? (mfg + " " + mdl)
                         : (!mdl.isEmpty() ? mdl : "Android");
                 body.put("clientName", clientName);
-                body.put("auth", endpoint.auth != null ? endpoint.auth : "");
+                String effectiveAuth = (endpoint.auth != null && !endpoint.auth.isEmpty())
+                        ? endpoint.auth
+                        : AccountManager.getAuthToken(this);
+                body.put("auth", effectiveAuth);
                 if (clientCertSha256 != null && !clientCertSha256.isEmpty()) {
                     body.put("clientCertSha256", clientCertSha256);
                 }
@@ -3031,117 +3045,96 @@ public class StreamActivity extends Activity {
                     bitrateKbps = requestedBitrateKbps;
                 }
 
-                CertKeyStore keyStore = new CertKeyStore(this);
-                activeKeyStore = keyStore;
-                GameStreamAutoPairer pairer = new GameStreamAutoPairer(this, keyStore);
-                String hostKey = !endpoint.deviceId.isEmpty() ? endpoint.deviceId : activeHost;
-
-                X509Certificate serverCert = pairer.ensurePaired(
-                        activeHost,
-                        activeHttpPort,
-                        activeHttpsPort,
-                        activeCoordPort,
-                        endpoint.auth,
-                        hostKey,
-                        this::setStatus
-                );
-                if (destroyed.get()) return;
-
                 // Auto-create PC virtual display & match exact phone fullscreen resolution BEFORE launch!
-                preparePcVirtualDisplayForPhone(activeHost, width, height, fps, keyStore.getClientCertSha256Hex());
+                preparePcVirtualDisplayForPhone(activeHost, width, height, fps, "");
                 if (destroyed.get()) return;
 
                 setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」满屏 (" + width + "×" + height + " @" + fps + "Hz)...");
-                GameStreamHttp http = new GameStreamHttp(activeHost, activeHttpPort, activeHttpsPort, keyStore, serverCert);
-                activeHttpClient = http;
-                GameStreamHttp.ServerInfo info = null;
-                Exception lastInfoErr = null;
-                for (int attempt = 0; attempt < 5 && !destroyed.get(); attempt++) {
-                    try {
-                        info = http.getServerInfo(true);
-                        break;
-                    } catch (Exception ex) {
-                        lastInfoErr = ex;
-                        try { Thread.sleep(500); } catch (InterruptedException ignored) {}
-                    }
-                }
-                if (info == null) {
-                    throw lastInfoErr != null ? lastInfoErr : new IllegalStateException("无法连接 Sunshine 串流服务");
-                }
-                List<GameStreamHttp.AppInfo> apps = http.getAppList();
-                if (apps.isEmpty()) {
-                    throw new IllegalStateException("被控端未配置可串流应用");
-                }
-                GameStreamHttp.AppInfo targetApp = apps.get(0);
-                for (GameStreamHttp.AppInfo a : apps) {
-                    if (a.title != null && a.title.equalsIgnoreCase("Desktop")) {
-                        targetApp = a;
-                        break;
-                    }
-                }
-
-                byte[] riKey = new byte[16];
-                new SecureRandom().nextBytes(riKey);
-                int riKeyId = new SecureRandom().nextInt();
-                ByteBuffer ivBuf = ByteBuffer.allocate(16);
-                ivBuf.putInt(riKeyId);
-
-                int audioCfg = MoonBridge.AUDIO_CONFIGURATION_STEREO.toInt();
-                int surroundInfo = MoonBridge.AUDIO_CONFIGURATION_STEREO.getSurroundAudioInfo();
-                String verb = "launch";
-                if (info.currentGame != 0) {
-                    if (info.currentGame == targetApp.id) {
-                        verb = "resume";
-                    } else {
-                        http.cancelCurrentApp();
-                    }
-                }
-
-                String rtspUrl = http.launchOrResume(verb, targetApp.id, width, height, fps, riKey, riKeyId, surroundInfo);
-                if (isWanPenetration && rtspUrl != null && !rtspUrl.isEmpty()) {
-                    rtspUrl = rewriteRtspTarget(rtspUrl, activeHost, activeRtspPort);
-                }
-
                 surfaceReadyLatch.await(3, TimeUnit.SECONDS);
                 if (destroyed.get()) return;
 
-                videoRenderer = new MediaCodecVideoRenderer();
-                audioRenderer = new AudioTrackRenderer();
-                NvConnectionListener listener = createListener();
+                String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+                String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+                String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
+                        ? (mfg + " " + mdl)
+                        : (!mdl.isEmpty() ? mdl : "Android");
+                String acctAuth = (endpoint.acctAuth != null && !endpoint.acctAuth.isEmpty())
+                        ? endpoint.acctAuth
+                        : AccountManager.getAuthToken(this);
+                int nativeTcpPort = endpoint.nativePort > 0 ? endpoint.nativePort : NativeStreamClient.DEFAULT_TCP_PORT;
 
-                int supportedFormats = (useHevc || isWanPenetration)
-                        ? (MoonBridge.VIDEO_FORMAT_H265 | MoonBridge.VIDEO_FORMAT_H264)
-                        : MoonBridge.VIDEO_FORMAT_H264;
-                int packetSize = isWanPenetration ? 1024 : 1392;
-                int remoteFlag = isWanPenetration ? 1 : 0;
-
-                synchronized (MoonBridge.class) {
-                    MoonBridge.setupBridge(videoRenderer, audioRenderer, listener);
-                    int ret = MoonBridge.startConnection(
-                            activeHost,
-                            info.appVersion,
-                            info.gfeVersion,
-                            rtspUrl,
-                            info.serverCodecModeSupport,
-                            width,
-                            height,
-                            fps,
-                            bitrateKbps,
-                            packetSize,
-                            remoteFlag,
-                            audioCfg,
-                            supportedFormats,
-                            fps * 100,
-                            riKey,
-                            ivBuf.array(),
-                            videoRenderer.getCapabilities(),
-                            MoonBridge.COLORSPACE_REC_709,
-                            MoonBridge.COLOR_RANGE_LIMITED
-                    );
-                    if (ret != 0) {
-                        throw new IllegalStateException("串流核心启动失败 (code=" + ret + ")");
-                    }
-                }
+                NativeStreamClient nc = new NativeStreamClient();
+                nativeClient = nc;
+                StreamInputRouter.activeNative = nc;
+                nc.start(
+                        activeHost,
+                        nativeTcpPort,
+                        endpoint.auth,
+                        acctAuth,
+                        clientName,
+                        width,
+                        height,
+                        fps,
+                        bitrateKbps,
+                        useHevc || isWanPenetration,
+                        audioEnabled,
+                        surfaceView.getHolder().getSurface(),
+                        new NativeStreamClient.Listener() {
+                            @Override public void onStatus(String msg) { setStatus(msg); }
+                            @Override public void onConnected(int w, int h, int negotiatedFps, String codec, String encoder) {
+                                width = w;
+                                height = h;
+                                fps = negotiatedFps;
+                                activeCodecFlag = "hevc".equalsIgnoreCase(codec)
+                                        ? MoonBridge.VIDEO_FORMAT_H265
+                                        : MoonBridge.VIDEO_FORMAT_H264;
+                                reconnectAttempts = 0;
+                                streamStartElapsedMs = System.currentTimeMillis();
+                                streamStarted.set(true);
+                                if (muteHostDuringStream) {
+                                    sendHostRemoteAction("mute", false);
+                                }
+                                fetchPcDisplaysAsync();
+                                mainHandler.post(() -> {
+                                    requestDisplayRefreshRate(fps);
+                                    statusBox.setVisibility(View.GONE);
+                                    errorActionsRow.setVisibility(View.GONE);
+                                    applyTrueFullscreen();
+                                    updateSurfaceLayout();
+                                    if (virtualControls != null) virtualControls.setStreamActive(true);
+                                    scheduleDockAutoHide();
+                                });
+                            }
+                            @Override public void onFrameDecoded() {
+                                decodedFrameCounter.incrementAndGet();
+                            }
+                            @Override public void onRttMeasured(long rttMs) {
+                                if (rttMs > 0) lastMeasuredRttMs = rttMs;
+                            }
+                            @Override public void onDisconnected(int errorCode, String reason) {
+                                streamStarted.set(false);
+                                mainHandler.post(() -> {
+                                    if (virtualControls != null) {
+                                        virtualControls.setStreamActive(false);
+                                        virtualControls.releaseAll();
+                                    }
+                                    if (!destroyed.get() && !isSwitchingStream) {
+                                        if (errorCode == 0) {
+                                            exitStreamGracefully(false);
+                                        } else if (autoReconnect && reconnectAttempts < 2) {
+                                            reconnectAttempts++;
+                                            setStatus("网络波动断开，正在自动重连 (" + reconnectAttempts + "/2)...");
+                                            mainHandler.postDelayed(() -> {
+                                                if (!destroyed.get()) restartStreamNow();
+                                            }, 1200);
+                                        } else {
+                                            showFatalError("串流已断开：" + reason);
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                );
             } catch (Exception e) {
                 LimeLog.severe("Stream connection failed: " + e.getMessage());
                 showFatalError("连接失败：" + e.getMessage());
@@ -3236,12 +3229,29 @@ public class StreamActivity extends Activity {
             }
         }
 
-        // Path 2: Integrated Dual-End Real TUN VPN (mobile 10.144.88.x <-> PC 10.144.88.1)
-        if (devId.length() != 9) {
+        // Path 1.5: Same-Account Mesh VPN already active & direct target IP reachable!
+        if (endpoint.fromAccountMesh && MoonShineVpnService.isAccountMode() && !vpnIp.isEmpty()) {
+            setStatus("正在通过同账号加密专网免密直连 (" + vpnIp + ")...");
+            long t0 = System.currentTimeMillis();
+            if (pingCoordinator(vpnIp, endpoint.coordPort, 1500)) {
+                P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgressForIp(vpnIp);
+                usingEasyTierP2p = true;
+                isDirectP2pRoute = pi.isDirectP2p;
+                return applyWinner(new RouteResult(vpnIp, endpoint.httpPort, endpoint.httpsPort,
+                        endpoint.coordPort, endpoint.rtspPort, true,
+                        pi.hudBadge(),
+                        pi.isDirectP2p ? "同账号 P2P 直连 (" + vpnIp + ")" : "同账号沪宁京中继 (" + vpnIp + ")",
+                        pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : Math.max(1, System.currentTimeMillis() - t0)));
+            }
+        }
+
+        // Path 2: Integrated Dual-End Real TUN VPN (Account Mesh /16 OR Guest 9-digit /24)
+        boolean useAcctVpn = AccountManager.isLoggedIn(this) && endpoint.fromAccountMesh;
+        if (!useAcctVpn && devId.length() != 9) {
             if (!lanIp.isEmpty()) {
                 throw new IllegalStateException("局域网主机 " + lanIp + " 不可达，且缺少 9 位电脑识别码无法发起异地 VPN 组网");
             }
-            throw new IllegalStateException("请先扫码或输入电脑 9 位识别码以加入异地 VPN 虚拟局域网");
+            throw new IllegalStateException("请先登录账号、扫码或输入电脑 9 位识别码以加入异地 VPN 虚拟局域网");
         }
 
         if (!EasyTierJNI.isAvailable()) {
@@ -3252,8 +3262,12 @@ public class StreamActivity extends Activity {
             throw new IllegalStateException("未授予系统 VPN 虚拟网卡权限，请在弹窗中点击「确定」后重试");
         }
 
-        setStatus("正在开启系统 VPN 虚拟网卡并与电脑同网段组网...");
-        MoonShineVpnService.startVpn(this, devId, endpoint.customRelays);
+        setStatus("正在开启系统 VPN 虚拟网卡并接入沪宁京低延迟节点...");
+        if (useAcctVpn) {
+            MoonShineVpnService.startAccountVpn(this, AccountManager.getNetworkName(this), AccountManager.getNetworkSecret(this), endpoint.customRelays);
+        } else {
+            MoonShineVpnService.startVpn(this, devId, endpoint.customRelays);
+        }
 
         long startMs = System.currentTimeMillis();
         long deadline = startMs + 18000L;
@@ -3264,20 +3278,21 @@ public class StreamActivity extends Activity {
                 throw new IllegalStateException(vpnErr);
             }
 
-            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgress();
+            P2pTunnelManager.ProgressInfo pi = P2pTunnelManager.inspectProgressForIp(vpnIp);
             lastInfo = pi;
             String myVpnIp = MoonShineVpnService.getClientVirtualIp();
             String ipBadge = (myVpnIp != null && !myVpnIp.isEmpty()) ? (" [" + myVpnIp + "]") : "";
             setStatus(pi.summary + ipBadge);
 
             long elapsedMs = System.currentTimeMillis() - startMs;
-            if (MoonShineVpnService.isRunningFor(devId)
+            boolean vpnReady = useAcctVpn ? MoonShineVpnService.isAccountMode() : MoonShineVpnService.isRunningFor(devId);
+            if (vpnReady
                     && (pi.hostFound || elapsedMs >= 1600)
                     && pingCoordinator(vpnIp, endpoint.coordPort, 900)) {
                 if (!pi.isDirectP2p) {
                     for (int u = 0; u < 6 && !destroyed.get(); u++) {
                         try { Thread.sleep(300); } catch (InterruptedException ignored) { break; }
-                        P2pTunnelManager.ProgressInfo up = P2pTunnelManager.inspectProgress();
+                        P2pTunnelManager.ProgressInfo up = P2pTunnelManager.inspectProgressForIp(vpnIp);
                         setStatus(up.summary + ipBadge);
                         if (up.isDirectP2p) {
                             pi = up;
@@ -3290,8 +3305,8 @@ public class StreamActivity extends Activity {
                 return applyWinner(new RouteResult(vpnIp, endpoint.httpPort, endpoint.httpsPort,
                         endpoint.coordPort, endpoint.rtspPort, true,
                         pi.hudBadge(),
-                        pi.isDirectP2p ? "VPN 同网段 P2P 直连 (" + vpnIp + ")" : "VPN 虚拟局域网中继 (" + vpnIp + ")",
-                        pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : 35));
+                        pi.isDirectP2p ? "VPN 同网段 P2P 直连 (" + vpnIp + ")" : "VPN 沪宁京低延迟中继 (" + vpnIp + ")",
+                        pi.tunnelLatencyMs > 0 ? pi.tunnelLatencyMs : 25));
             }
             try { Thread.sleep(350); } catch (InterruptedException ignored) { break; }
         }
@@ -3462,10 +3477,7 @@ public class StreamActivity extends Activity {
                 if (destroyed.get()) return;
                 int actualFps = decodedFrameCounter.getAndSet(0);
                 if (streamStarted.get()) {
-                    long rttInfo = MoonBridge.getEstimatedRttInfo();
-                    long bridgeRtt = (rttInfo >>> 32) & 0xFFFFFFFFL;
-                    long displayRtt = bridgeRtt > 0 ? bridgeRtt : lastMeasuredRttMs;
-                    if (displayRtt > 0) lastMeasuredRttMs = displayRtt;
+                    long displayRtt = lastMeasuredRttMs > 0 ? lastMeasuredRttMs : 1;
 
                     long sec = Math.max(0, (System.currentTimeMillis() - streamStartElapsedMs) / 1000L);
                     String timerStr = String.format(Locale.US, "%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60);
@@ -3517,11 +3529,12 @@ public class StreamActivity extends Activity {
             notifyPcReleaseDisplayOnce("activity_destroy");
         }
         final Thread relThread = releaseDisplayThread;
+        final NativeStreamClient ncRef = nativeClient;
+        nativeClient = null;
+        StreamInputRouter.activeNative = null;
         new Thread(() -> {
-            try { MoonBridge.interruptConnection(); } catch (Throwable ignored) {}
-            synchronized (MoonBridge.class) {
-                try { MoonBridge.stopConnection(); } catch (Throwable ignored) {}
-                try { MoonBridge.cleanupBridge(); } catch (Throwable ignored) {}
+            if (ncRef != null) {
+                try { ncRef.stop(); } catch (Throwable ignored) {}
             }
             if (relThread != null) {
                 try { relThread.join(2200); } catch (InterruptedException ignored) {}

@@ -27,29 +27,38 @@ public static class SystemIntegrationService
     {
         new CommunityRelayNode
         {
-            Name = "国内 BGP 低延迟信令 · TCP（主力推荐）",
-            Region = "国内厦门 BGP",
-            ProtocolTag = "TCP 稳定打洞",
+            Name = "上海腾讯云 · 极速低延迟中继 (主力推荐)",
+            Region = "华东·上海",
+            ProtocolTag = "UDP+TCP · 约6ms",
+            Uri = "udp://1.117.47.174:11010",
+            Host = "1.117.47.174",
+            Port = 11010
+        },
+        new CommunityRelayNode
+        {
+            Name = "南京腾讯云 · 华东高速中继",
+            Region = "华东·南京",
+            ProtocolTag = "UDP+TCP · 约12ms",
+            Uri = "udp://1.13.173.155:11010",
+            Host = "1.13.173.155",
+            Port = 11010
+        },
+        new CommunityRelayNode
+        {
+            Name = "北京腾讯云 · 华北高速中继",
+            Region = "华北·北京",
+            ProtocolTag = "UDP+TCP · 约37ms",
+            Uri = "udp://1.14.63.143:11010",
+            Host = "1.14.63.143",
+            Port = 11010
+        },
+        new CommunityRelayNode
+        {
+            Name = "国内 BGP 备用中继 (weiai)",
+            Region = "国内多线",
+            ProtocolTag = "TCP 兜底",
             Uri = "tcp://easytier.weiai.org.cn:11010",
             Host = "easytier.weiai.org.cn",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "国内 BGP 低延迟信令 · UDP（低延迟首选）",
-            Region = "国内厦门 BGP",
-            ProtocolTag = "UDP 直连信令",
-            Uri = "udp://easytier.weiai.org.cn:11010",
-            Host = "easytier.weiai.org.cn",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "EasyTier 社区双线节点（备用）",
-            Region = "海外多线备用",
-            ProtocolTag = "TCP+UDP",
-            Uri = "tcp://225284.xyz:11010",
-            Host = "225284.xyz",
             Port = 11010
         }
     };
@@ -74,7 +83,7 @@ public static class SystemIntegrationService
             foreach (var ua in ni.GetIPProperties().UnicastAddresses)
             {
                 if (ua.Address.AddressFamily == AddressFamily.InterNetwork
-                    && ua.Address.ToString().StartsWith("10.144.88.", StringComparison.Ordinal))
+                    && ua.Address.ToString().StartsWith("10.144.", StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -99,7 +108,7 @@ public static class SystemIntegrationService
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                     string ip = ua.Address.ToString();
                     if (string.Equals(ip, EasyTierManager.HostVirtualIp, StringComparison.Ordinal)
-                        || (nameMatch && ip.StartsWith("10.144.88.", StringComparison.Ordinal)))
+                        || (nameMatch && ip.StartsWith("10.144.", StringComparison.Ordinal)))
                     {
                         vpnIp = ip;
                         return true;
@@ -559,7 +568,7 @@ public static class SystemIntegrationService
         {
             try
             {
-                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-VPN-UDP\"";
+                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-Native-v6-UDP\"";
                 using var chk = Process.Start(new ProcessStartInfo
                 {
                     FileName = "netsh",
@@ -574,8 +583,8 @@ public static class SystemIntegrationService
 
                 string[] cmds =
                 {
-                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47998-48010 profile=any",
-                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,48010 profile=any",
+                    "advfirewall firewall add rule name=\"MoonShineLink-Native-v6-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47996,47998-48010 profile=any",
+                    "advfirewall firewall add rule name=\"MoonShineLink-Native-v6-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,47995,48010 profile=any",
                     "advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any"
                 };
                 foreach (string c in cmds)
@@ -601,9 +610,11 @@ public static class SystemIntegrationService
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-UDP\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-UDP\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-TCP\" 2>$null; " +
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-Native-v6-UDP\" 2>$null; " +
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-Native-v6-TCP\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-ICMP\" 2>$null; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,48010 profile=any; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47998-48010 profile=any; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-Native-v6-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,47995,48010 profile=any; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-Native-v6-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47996,47998-48010 profile=any; " +
             "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any";
 
         Process.Start(new ProcessStartInfo

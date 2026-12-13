@@ -83,6 +83,7 @@ public sealed class LanDiscoveryService : IDisposable
                     httpPort = _settings.Current.SunshineHttpPort,
                     httpsPort = _settings.Current.SunshineHttpsPort,
                     coordPort = _settings.Current.CoordinatorPort,
+                    nativePort = NativeStreamHost.ControlTcpPort,
                     sunshineReady = _sunshine.IsReady,
                     version = AppSettings.AppVersionString
                 });
@@ -183,7 +184,7 @@ public sealed class LanDiscoveryService : IDisposable
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                     string ip = ua.Address.ToString();
-                    if (ip.StartsWith("169.254.") || ip.StartsWith("127.") || ip.StartsWith("10.144.88.")) continue;
+                    if (ip.StartsWith("169.254.") || ip.StartsWith("127.") || ip.StartsWith("10.144.")) continue;
                     list.Add((prio, ip));
                 }
             }
