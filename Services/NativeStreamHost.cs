@@ -905,12 +905,13 @@ public sealed class NativeStreamHost : IDisposable
             IPEndPoint? udpEp = _udpRemoteEp;
             var udp = _host._udpSocket;
 
-            // Use UDP ultra-low-latency path once client has punched UDP; fallback cleanly to TCP until UDP ready!
-            if (udpEp != null && udp != null)
+            // Send large IDR keyframes reliably over TCP (zero fragment loss on Wi-Fi/5G VPN!),
+            // and blast compact P-frames over UDP for ultra-low-latency 120Hz fluidity!
+            if (!isKeyFrame && udpEp != null && udp != null)
             {
                 int totalLen = annexB.Length;
                 int pktCount = Math.Max(1, (totalLen + MaxUdpPayload - 1) / MaxUdpPayload);
-                if (pktCount <= 600)
+                if (pktCount <= 36)
                 {
                     byte[] pktBuf = new byte[24 + MaxUdpPayload];
                     pktBuf[0] = (byte)'M'; pktBuf[1] = (byte)'S'; pktBuf[2] = (byte)'V'; pktBuf[3] = (byte)'1';
@@ -1074,6 +1075,28 @@ public sealed class NativeStreamHost : IDisposable
                 };
                 using var vpEnum = videoDev.CreateVideoProcessorEnumerator(vpDesc);
                 using var vp = videoDev.CreateVideoProcessor(vpEnum, 0);
+                try
+                {
+                    // Explicit RGB Full -> BT.709 YUV color space conversion (prevents washed-out or green tint)
+                    videoCtx.VideoProcessorSetStreamColorSpace(vp, 0, new VideoProcessorColorSpace
+                    {
+                        Usage = 0,          // Playback
+                        RGB_Range = 0,      // Full range 0..255 RGB input from desktop
+                        YCbCr_Matrix = 1,   // BT.709
+                        YCbCr_xvYCC = 0,
+                        Nominal_Range = 2   // 0..255
+                    });
+                    videoCtx.VideoProcessorSetOutputColorSpace(vp, new VideoProcessorColorSpace
+                    {
+                        Usage = 0,
+                        RGB_Range = 0,
+                        YCbCr_Matrix = 1,   // BT.709
+                        YCbCr_xvYCC = 0,
+                        Nominal_Range = 1   // Studio 16..235 NV12 output
+                    });
+                    videoCtx.VideoProcessorSetStreamAutoProcessingMode(vp, 0, false);
+                }
+                catch { }
 
                 // Shared/Staging textures for cross-adapter virtual display (MttVDD) OR same-adapter zero-copy!
                 using var bgraTex = device.CreateTexture2D(new Texture2DDescription
@@ -1129,6 +1152,7 @@ public sealed class NativeStreamHost : IDisposable
                     using var needInputSignal = new AutoResetEvent(false);
 
                     uint localFrameId = frameId;
+                    byte[]? cachedParamSets = null;
                     Task? asyncEventPump = null;
                     if (isAsync && evGen != null)
                     {
@@ -1168,6 +1192,7 @@ public sealed class NativeStreamHost : IDisposable
                                                     {
                                                         byte[] bytes = new byte[curLen];
                                                         Marshal.Copy(pData, bytes, 0, curLen);
+                                                        bytes = EnsureKeyFrameHasParameterSets(bytes, isHevc, ref isKey, ref cachedParamSets);
                                                         uint fid = Interlocked.Increment(ref localFrameId);
                                                         SendVideoFrame(fid, ptsUs, isKey, isHevc, bytes, ct);
                                                     }
@@ -1183,6 +1208,7 @@ public sealed class NativeStreamHost : IDisposable
                     }
 
                     long frameIndex = 0;
+                    long lastGdiRefreshMs = 0;
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
                         // Precise 120Hz/144Hz frame pacer
@@ -1199,32 +1225,34 @@ public sealed class NativeStreamHost : IDisposable
                         nowMs = sw.Elapsed.TotalMilliseconds;
                         nextTickMs = Math.Max(nowMs, nextTickMs + frameIntervalMs);
 
-                        // Capture desktop frame (DXGI Desktop Duplication, with automatic GDI fallback on UAC/timeout)
-                        bool updated = false;
+                        // Capture desktop frame (DXGI Desktop Duplication, with continuous GDI fallback when DXGI unavailable!)
                         if (dup != null)
                         {
-                            var hrAcq = dup.AcquireNextFrame(0, out _, out IDXGIResource? res);
+                            var hrAcq = dup.AcquireNextFrame(0, out OutduplFrameInfo fi, out IDXGIResource? res);
                             if (hrAcq.Success && res != null)
                             {
                                 try
                                 {
-                                    using var deskTex = res.QueryInterface<ID3D11Texture2D>();
-                                    if (!ownsCaptureDevice)
+                                    // CRITICAL: Only copy desktop texture when LastPresentTime != 0 (first acquire can return S_OK with empty texture!)
+                                    if (fi.LastPresentTime != 0 || fi.TotalMetadataBufferSize > 0)
                                     {
-                                        ctx.CopyResource(bgraTex, deskTex);
-                                    }
-                                    else if (cpuStaging != null)
-                                    {
-                                        captureCtx!.CopyResource(cpuStaging, deskTex);
-                                        var map = captureCtx.Map(cpuStaging, 0, MapMode.Read);
-                                        try
+                                        using var deskTex = res.QueryInterface<ID3D11Texture2D>();
+                                        if (!ownsCaptureDevice)
                                         {
-                                            ctx.UpdateSubresource(bgraTex, 0, null, map.DataPointer, map.RowPitch, 0);
+                                            ctx.CopyResource(bgraTex, deskTex);
                                         }
-                                        finally { captureCtx.Unmap(cpuStaging, 0); }
+                                        else if (cpuStaging != null)
+                                        {
+                                            captureCtx!.CopyResource(cpuStaging, deskTex);
+                                            var map = captureCtx.Map(cpuStaging, 0, MapMode.Read);
+                                            try
+                                            {
+                                                ctx.UpdateSubresource(bgraTex, 0, null, map.DataPointer, map.RowPitch, 0);
+                                            }
+                                            finally { captureCtx.Unmap(cpuStaging, 0); }
+                                        }
+                                        hasFirstCapture = true;
                                     }
-                                    updated = true;
-                                    hasFirstCapture = true;
                                 }
                                 finally
                                 {
@@ -1239,11 +1267,11 @@ public sealed class NativeStreamHost : IDisposable
                             }
                         }
 
-                        if (!hasFirstCapture)
+                        if (!hasFirstCapture || (dup == null && (sw.ElapsedMilliseconds - lastGdiRefreshMs) >= 16))
                         {
                             CaptureViaGdiIntoTexture(ctx, bgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                             hasFirstCapture = true;
-                            updated = true;
+                            lastGdiRefreshMs = sw.ElapsedMilliseconds;
                         }
 
                         // Wait for MFT input slot (don't back up encoder queue!)
@@ -1260,12 +1288,12 @@ public sealed class NativeStreamHost : IDisposable
                             }
                         }
 
+                        // CRITICAL FIX: ALWAYS convert current bgraTex into nv12Ring[slot] and Flush GPU commands!
+                        // Skipping VideoProcessorBlt on ring slots 1 & 2 left them all-zero (Y=0,U=0,V=0 = flashing bright green!).
                         int slot = ringIdx++ % 3;
-                        if (updated || frameIndex == 0)
-                        {
-                            var streamDesc = new VideoProcessorStream { Enable = true, InputSurface = bgraView };
-                            videoCtx.VideoProcessorBlt(vp, nv12Views[slot], 0, 1, new[] { streamDesc });
-                        }
+                        var streamDesc = new VideoProcessorStream { Enable = true, InputSurface = bgraView };
+                        videoCtx.VideoProcessorBlt(vp, nv12Views[slot], 0, 1, new[] { streamDesc });
+                        ctx.Flush();
 
                         if (_forceKeyFrame)
                         {
@@ -1309,6 +1337,7 @@ public sealed class NativeStreamHost : IDisposable
                                         {
                                             byte[] bytes = new byte[curLen];
                                             Marshal.Copy(pData, bytes, 0, curLen);
+                                            bytes = EnsureKeyFrameHasParameterSets(bytes, isHevc, ref isKey, ref cachedParamSets);
                                             uint fid = Interlocked.Increment(ref localFrameId);
                                             SendVideoFrame(fid, ptsUs, isKey, isHevc, bytes, ct);
                                         }
@@ -1340,6 +1369,72 @@ public sealed class NativeStreamHost : IDisposable
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Scans Annex-B NAL units to reliably detect IDR keyframes + extract/cache VPS/SPS/PPS headers
+        /// and prepend them to every keyframe so Android MediaCodec NEVER decodes an IDR without SPS/PPS!
+        /// </summary>
+        private static byte[] EnsureKeyFrameHasParameterSets(byte[] frame, bool isHevc, ref bool isKey, ref byte[]? cachedParams)
+        {
+            bool hasParam = false;
+            bool hasIdr = false;
+            int paramEnd = 0;
+
+            int i = 0;
+            while (i + 4 < frame.Length)
+            {
+                int scLen = 0;
+                if (frame[i] == 0 && frame[i + 1] == 0 && frame[i + 2] == 1) scLen = 3;
+                else if (frame[i] == 0 && frame[i + 1] == 0 && frame[i + 2] == 0 && frame[i + 3] == 1) scLen = 4;
+                if (scLen == 0) { i++; continue; }
+
+                int nalStart = i;
+                int hdrPos = i + scLen;
+                if (hdrPos >= frame.Length) break;
+
+                int nalType = isHevc ? ((frame[hdrPos] >> 1) & 0x3F) : (frame[hdrPos] & 0x1F);
+                bool isParamNal = isHevc ? (nalType is 32 or 33 or 34) : (nalType is 7 or 8);
+                bool isIdrNal = isHevc ? (nalType is 19 or 20 or 21) : (nalType == 5);
+
+                // Find next start code
+                int next = hdrPos + 1;
+                while (next + 3 < frame.Length)
+                {
+                    if (frame[next] == 0 && frame[next + 1] == 0 &&
+                        (frame[next + 2] == 1 || (frame[next + 2] == 0 && frame[next + 3] == 1)))
+                        break;
+                    next++;
+                }
+                if (next + 3 >= frame.Length) next = frame.Length;
+
+                if (isParamNal)
+                {
+                    hasParam = true;
+                    paramEnd = next;
+                }
+                if (isIdrNal)
+                {
+                    hasIdr = true;
+                }
+                i = next;
+            }
+
+            if (hasIdr) isKey = true;
+            if (hasParam && paramEnd > 0)
+            {
+                cachedParams = new byte[paramEnd];
+                Buffer.BlockCopy(frame, 0, cachedParams, 0, paramEnd);
+                return frame;
+            }
+            if (isKey && cachedParams != null && cachedParams.Length > 0)
+            {
+                byte[] merged = new byte[cachedParams.Length + frame.Length];
+                Buffer.BlockCopy(cachedParams, 0, merged, 0, cachedParams.Length);
+                Buffer.BlockCopy(frame, 0, merged, cachedParams.Length, frame.Length);
+                return merged;
+            }
+            return frame;
         }
 
         private static bool TryOpenOutputOnAnyAdapter(

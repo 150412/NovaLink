@@ -69,7 +69,9 @@ public final class NativeStreamClient {
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private final Object tcpWriteLock = new Object();
     private final Object codecLock = new Object();
+    private final Object feedLock = new Object();
     private final ExecutorService tcpInputExec = Executors.newSingleThreadExecutor();
+    private volatile long lastFedFrameId = -1L;
 
     private volatile Socket tcpSocket;
     private volatile DataOutputStream tcpOut;
@@ -195,14 +197,17 @@ public final class NativeStreamClient {
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 120));
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 2 * 1024 * 1024));
         if (Build.VERSION.SDK_INT >= 30) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
         try {
-            fmt.setInteger("vendor.qti-ext-dec-low-latency.enable", 1);
-            fmt.setInteger("vendor.rtc-ext-dec-low-latency.enable", 1);
-        } catch (Throwable ignored) {}
-        dec.configure(fmt, surface, null, 0);
+            dec.configure(fmt, surface, null, 0);
+        } catch (Throwable fallbackErr) {
+            // Retry without optional low-latency keys on strict OEM MediaCodec builds
+            MediaFormat safeFmt = MediaFormat.createVideoFormat(mime, width, height);
+            dec.configure(safeFmt, surface, null, 0);
+        }
         dec.start();
         synchronized (codecLock) {
             this.videoDecoder = dec;
@@ -255,30 +260,40 @@ public final class NativeStreamClient {
         }
     }
 
-    private void feedVideoFrame(byte[] annexB, int offset, int length, long ptsUs, boolean isKeyFrame) {
+    private void feedVideoFrame(long frameId, byte[] annexB, int offset, int length, long ptsUs, boolean isKeyFrame) {
         if (closed.get() || length <= 0) return;
-        if (!gotFirstKeyFrame) {
-            if (!isKeyFrame) {
-                requestKeyFrameThrottled();
+        synchronized (feedLock) {
+            if (frameId >= 0 && frameId <= lastFedFrameId && !isKeyFrame) {
                 return;
             }
-            gotFirstKeyFrame = true;
-        }
-        MediaCodec dec;
-        synchronized (codecLock) { dec = this.videoDecoder; }
-        if (dec == null) return;
-        try {
-            int inIdx = dec.dequeueInputBuffer(8000);
-            if (inIdx >= 0) {
-                ByteBuffer buf = dec.getInputBuffer(inIdx);
-                if (buf != null) {
-                    buf.clear();
-                    if (buf.capacity() < length) return;
-                    buf.put(annexB, offset, length);
-                    dec.queueInputBuffer(inIdx, 0, length, ptsUs, 0);
+            if (!gotFirstKeyFrame) {
+                if (!isKeyFrame) {
+                    requestKeyFrameThrottled();
+                    return;
                 }
+                gotFirstKeyFrame = true;
             }
-        } catch (Throwable ignored) {}
+            MediaCodec dec;
+            synchronized (codecLock) { dec = this.videoDecoder; }
+            if (dec == null) return;
+            try {
+                int inIdx = dec.dequeueInputBuffer(12000);
+                if (inIdx >= 0) {
+                    ByteBuffer buf = dec.getInputBuffer(inIdx);
+                    if (buf != null) {
+                        buf.clear();
+                        if (buf.capacity() < length) {
+                            requestKeyFrameThrottled();
+                            return;
+                        }
+                        buf.put(annexB, offset, length);
+                        int codecFlags = isKeyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                        dec.queueInputBuffer(inIdx, 0, length, ptsUs, codecFlags);
+                        if (frameId > lastFedFrameId) lastFedFrameId = frameId;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void udpReceiveLoop() {
@@ -347,7 +362,7 @@ public final class NativeStreamClient {
                             System.arraycopy(chunks[i], 0, full, pos, chunks[i].length);
                             pos += chunks[i].length;
                         }
-                        feedVideoFrame(full, 0, full.length, curPtsUs, curKey);
+                        feedVideoFrame(fid, full, 0, full.length, curPtsUs, curKey);
                         chunks = null;
                     }
                 }
@@ -370,9 +385,11 @@ public final class NativeStreamClient {
                     case PKT_VIDEO_TCP:
                         if (len > 13) {
                             boolean isKey = (data[0] & 1) != 0;
+                            long fid = ((data[1] & 0xFFL) << 24) | ((data[2] & 0xFFL) << 16)
+                                    | ((data[3] & 0xFFL) << 8) | (data[4] & 0xFFL);
                             long ptsUs = 0;
                             for (int k = 0; k < 8; k++) ptsUs = (ptsUs << 8) | (data[5 + k] & 0xFFL);
-                            feedVideoFrame(data, 13, len - 13, ptsUs, isKey);
+                            feedVideoFrame(fid, data, 13, len - 13, ptsUs, isKey);
                         }
                         break;
                     case PKT_AUDIO:
