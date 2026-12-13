@@ -455,7 +455,7 @@ public final class NativeStreamClient {
         long now = System.currentTimeMillis();
         if (now - lastIdrRequestMs < 260) return;
         lastIdrRequestMs = now;
-        sendUdpInputOrControl(new byte[]{ PKT_REQ_IDR });
+        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_REQ_IDR, new byte[0]));
     }
 
     private void sendUdpInputOrControl(byte[] payload) {
@@ -487,24 +487,24 @@ public final class NativeStreamClient {
         }
     }
 
-    // ==================== INPUT API (DIRECT DROP-IN FOR STREAMACTIVITY) ====================
+    // ==================== INPUT API (ALL OFF UI THREAD OVER TCP NODELAY FOR STRICT FIFO ORDER!) ====================
 
     public void sendMousePosition(short x, short y, short refW, short refH) {
-        byte[] p = new byte[9];
+        final byte[] p = new byte[9];
         p[0] = IN_ABS_MOUSE;
         p[1] = (byte) ((x >>> 8) & 0xFF); p[2] = (byte) (x & 0xFF);
         p[3] = (byte) ((y >>> 8) & 0xFF); p[4] = (byte) (y & 0xFF);
         p[5] = (byte) ((refW >>> 8) & 0xFF); p[6] = (byte) (refW & 0xFF);
         p[7] = (byte) ((refH >>> 8) & 0xFF); p[8] = (byte) (refH & 0xFF);
-        sendUdpInputOrControl(p);
+        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
     }
 
     public void sendMouseMove(short dx, short dy) {
-        byte[] p = new byte[5];
+        final byte[] p = new byte[5];
         p[0] = IN_REL_MOUSE;
         p[1] = (byte) ((dx >>> 8) & 0xFF); p[2] = (byte) (dx & 0xFF);
         p[3] = (byte) ((dy >>> 8) & 0xFF); p[4] = (byte) (dy & 0xFF);
-        sendUdpInputOrControl(p);
+        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
     }
 
     public void sendMouseButton(boolean down, byte button) {
@@ -513,11 +513,11 @@ public final class NativeStreamClient {
     }
 
     public void sendMouseScroll(short dy) {
-        byte[] p = new byte[5];
+        final byte[] p = new byte[5];
         p[0] = IN_MOUSE_SCROLL;
         p[1] = (byte) ((dy >>> 8) & 0xFF); p[2] = (byte) (dy & 0xFF);
         p[3] = 0; p[4] = 0;
-        sendUdpInputOrControl(p);
+        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
     }
 
     public void sendKeyboard(short vkCode, boolean down) {
