@@ -104,7 +104,7 @@ public partial class RemoteViewerWindow : Window
                 width = 1920,
                 height = 1080,
                 fps = 120,
-                bitrateKbps = 24000,
+                bitrateKbps = 45000,
                 codec = "h264", // Universal fast MF H.264 decode on any Windows PC (even without HEVC Store extension)
                 audio = true
             });

@@ -13,9 +13,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>MoonShineLink</AssemblyName>
     <RootNamespace>MoonShineLink</RootNamespace>
-    <Version>6.0.4</Version>
-    <AssemblyVersion>6.0.4.0</AssemblyVersion>
-    <FileVersion>6.0.4.0</FileVersion>
+    <Version>6.0.5</Version>
+    <AssemblyVersion>6.0.5.0</AssemblyVersion>
+    <FileVersion>6.0.5.0</FileVersion>
     <Product>MoonShineLink</Product>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;dist\**;.cache\**;android\**</DefaultItemExcludes>
   </PropertyGroup>

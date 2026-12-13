@@ -381,11 +381,16 @@ public class StreamActivity extends Activity {
         audioEnabled = sp.getBoolean("audio_enabled", getIntent().getBooleanExtra(EXTRA_AUDIO_ENABLED, true));
         autoReconnect = getIntent().getBooleanExtra(EXTRA_AUTO_RECONNECT, sp.getBoolean("auto_reconnect", true));
         p2pSmartOpt = getIntent().getBooleanExtra(EXTRA_P2P_SMART_OPT, sp.getBoolean("p2p_smart_opt", true));
-        p2pBitrateMbps = Math.max(4, Math.min(50,
-                getIntent().getIntExtra(EXTRA_P2P_BITRATE_MBPS, sp.getInt("p2p_bitrate_mbps", 16))));
+        p2pBitrateMbps = Math.max(4, Math.min(80,
+                getIntent().getIntExtra(EXTRA_P2P_BITRATE_MBPS, sp.getInt("p2p_bitrate_mbps", 26))));
 
         showMouseButtonsPad = sp.getBoolean("show_mouse_buttons_pad", false);
         customBitrateMode = sp.getBoolean("custom_bitrate_mode", false);
+        if (customBitrateMode) {
+            int savedKbps = sp.getInt("stream_bitrate_kbps", requestedBitrateKbps);
+            requestedBitrateKbps = Math.max(4000, Math.min(150000, savedKbps));
+            bitrateKbps = requestedBitrateKbps;
+        }
         avoidCutout = sp.getBoolean("avoid_cutout", false);
         lockHostOnExit = sp.getBoolean("lock_host_on_exit", false);
         muteHostDuringStream = sp.getBoolean("mute_host_during_stream", false);
@@ -453,25 +458,25 @@ public class StreamActivity extends Activity {
         int targetFps;
         int targetKbps;
         switch (qualityLevel) {
-            case 0: // 原画 (120Hz 满屏)
+            case 0: // 原画 (120Hz 满屏高动态防糊)
                 targetH = Math.min(phoneNativeH, 1440);
                 targetFps = 120;
-                targetKbps = 45000;
+                targetKbps = 80000;
                 break;
-            case 1: // 高清 (120Hz 高刷)
+            case 1: // 高清 (120Hz 高刷防糊)
                 targetH = Math.min(phoneNativeH, 1080);
                 targetFps = 120;
-                targetKbps = 20000;
+                targetKbps = 40000;
                 break;
             case 2: // 清晰 (90Hz 均衡)
                 targetH = Math.min(phoneNativeH, 808);
                 targetFps = 90;
-                targetKbps = 10000;
+                targetKbps = 20000;
                 break;
             default: // 流畅 (60Hz 弱网低延迟，可随时在显示页升至120Hz)
                 targetH = Math.min(phoneNativeH, 600);
                 targetFps = 60;
-                targetKbps = 5000;
+                targetKbps = 10000;
                 break;
         }
         requestedHeight = align8Height(targetH);
@@ -1672,8 +1677,8 @@ public class StreamActivity extends Activity {
         lblCustomBitrateVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         lblCustomBitrateVal.setTypeface(null, Typeface.BOLD);
         sbCustomBitrate = new SeekBar(this);
-        sbCustomBitrate.setMax(116); // 4..120 Mbps
-        sbCustomBitrate.setProgress(Math.max(0, Math.min(116, requestedBitrateKbps / 1000 - 4)));
+        sbCustomBitrate.setMax(146); // 4..150 Mbps
+        sbCustomBitrate.setProgress(Math.max(0, Math.min(146, requestedBitrateKbps / 1000 - 4)));
         sbCustomBitrate.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (fromUser) {
@@ -2966,14 +2971,14 @@ public class StreamActivity extends Activity {
                 height = align8Height(1080);
                 width = align8Width((int) Math.round(height * aspect));
             }
-            int relayCapKbps = qualityLevel == 0 ? 14000 : (qualityLevel == 1 ? 10000 : (qualityLevel == 2 ? 7000 : 4500));
+            int relayCapKbps = qualityLevel == 0 ? 20000 : (qualityLevel == 1 ? 14000 : (qualityLevel == 2 ? 9000 : 6000));
             bitrateKbps = Math.min(requestedBitrateKbps, relayCapKbps);
         } else {
             if (qualityLevel == 0 && requestedHeight > 1440) {
                 height = align8Height(1440);
                 width = align8Width((int) Math.round(height * aspect));
             }
-            int wanCapKbps = qualityLevel == 0 ? 30000 : (qualityLevel == 1 ? 18000 : (qualityLevel == 2 ? 10000 : 5000));
+            int wanCapKbps = qualityLevel == 0 ? 40000 : (qualityLevel == 1 ? 26000 : (qualityLevel == 2 ? 14000 : 8000));
             bitrateKbps = Math.min(requestedBitrateKbps, wanCapKbps);
         }
     }

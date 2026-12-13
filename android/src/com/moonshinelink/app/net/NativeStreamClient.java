@@ -122,11 +122,11 @@ public final class NativeStreamClient {
         if (listener != null) listener.onStatus("正在握手内置串流引擎 (" + host + ":" + port + ")...");
         Socket sock = new Socket();
         sock.setTcpNoDelay(true);
-        sock.setReceiveBufferSize(2 * 1024 * 1024);
+        sock.setReceiveBufferSize(4 * 1024 * 1024);
         sock.connect(new InetSocketAddress(host, port), 6500);
         this.tcpSocket = sock;
         this.remoteAddr = sock.getInetAddress();
-        DataInputStream in = new DataInputStream(new BufferedInputStream(sock.getInputStream(), 65536));
+        DataInputStream in = new DataInputStream(new BufferedInputStream(sock.getInputStream(), 262144));
         DataOutputStream out = new DataOutputStream(sock.getOutputStream());
         this.tcpOut = out;
 
@@ -183,8 +183,9 @@ public final class NativeStreamClient {
         udpReadThread.setPriority(Thread.MAX_PRIORITY);
         udpReadThread.start();
 
-        // 2. TCP Control / Audio / Fallback-Video Thread
-        tcpReadThread = new Thread(() -> tcpReceiveLoop(in), "MoonShine-TcpCtrl");
+        // 2. TCP Lossless Ordered Video / Audio / Control Thread (MAX_PRIORITY for 120Hz zero-blur motion!)
+        tcpReadThread = new Thread(() -> tcpReceiveLoop(in), "MoonShine-TcpStream");
+        tcpReadThread.setPriority(Thread.MAX_PRIORITY);
         tcpReadThread.start();
 
         // 3. UDP Keepalive + RTT Ping Thread
@@ -198,7 +199,8 @@ public final class NativeStreamClient {
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 120));
-        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 2 * 1024 * 1024));
+        fmt.setInteger(MediaFormat.KEY_PRIORITY, 0); // Real-time hardware decode priority
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 4 * 1024 * 1024));
         if (Build.VERSION.SDK_INT >= 30) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
@@ -290,7 +292,7 @@ public final class NativeStreamClient {
                         buf.put(annexB, offset, length);
                         int codecFlags = isKeyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                         dec.queueInputBuffer(inIdx, 0, length, ptsUs, codecFlags);
-                        if (frameId > lastFedFrameId) lastFedFrameId = frameId;
+                        if (isKeyFrame || frameId > lastFedFrameId) lastFedFrameId = frameId;
                     }
                 }
             } catch (Throwable ignored) {}
@@ -454,7 +456,7 @@ public final class NativeStreamClient {
 
     private void requestKeyFrameThrottled() {
         long now = System.currentTimeMillis();
-        if (now - lastIdrRequestMs < 260) return;
+        if (now - lastIdrRequestMs < 150) return;
         lastIdrRequestMs = now;
         if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_REQ_IDR, new byte[0]));
     }
