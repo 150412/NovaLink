@@ -30,7 +30,7 @@ public sealed class TrayIconManager : IDisposable
         _icon = CreateBrandIcon();
         _menu = new System.Windows.Forms.ContextMenuStrip();
 
-        var openItem = new System.Windows.Forms.ToolStripMenuItem("打开月光闪连主界面")
+        var openItem = new System.Windows.Forms.ToolStripMenuItem("打开星驰远控主界面")
         {
             Font = new Font("Microsoft YaHei UI", 9F, System.Drawing.FontStyle.Bold)
         };
@@ -50,7 +50,7 @@ public sealed class TrayIconManager : IDisposable
         _notifyIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = _icon,
-            Text = $"月光闪连 PRO v{AppSettings.AppVersionString} ({_settings.Current.FormattedDeviceId})",
+            Text = $"星驰远控 PRO v{AppSettings.AppVersionString} ({_settings.Current.FormattedDeviceId})",
             ContextMenuStrip = _menu,
             Visible = true
         };
@@ -61,7 +61,7 @@ public sealed class TrayIconManager : IDisposable
     {
         try
         {
-            _notifyIcon?.ShowBalloonTip(2000, "月光闪连 MoonShineLink", "已最小化到系统托盘，被控串流服务继续运行中", System.Windows.Forms.ToolTipIcon.Info);
+            _notifyIcon?.ShowBalloonTip(2000, "星驰远控 NovaLink", "已最小化到系统托盘，被控串流服务继续运行中", System.Windows.Forms.ToolTipIcon.Info);
         }
         catch { }
     }

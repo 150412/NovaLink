@@ -6,48 +6,44 @@ import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.os.Build;
+import android.os.Process;
 import android.view.Surface;
 
 import com.limelight.LimeLog;
 
 import org.json.JSONObject;
 
-import java.io.BufferedInputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Ultra-low-latency Native Protocol v1 client for MoonShineLink v6.0.
- * Connects directly to in-process NativeStreamHost (TCP 47995 + UDP 47996):
- *   - Hardware MediaCodec HEVC/H.264 decoding directly to Surface (supports full 120Hz/144Hz on LAN & WAN!)
- *   - UDP fragmented frame reassembly + instant IDR fast-recovery + automatic TCP video fallback
- *   - 48kHz stereo IMA-ADPCM AudioTrack low-latency playback
- *   - Zero-jitter mouse, camera slide, scroll, hardware-scancode keyboard & Chinese Unicode text input
+ * MoonShine UltraLink v7 Direct UDP Streaming Client for Android:
+ *   - Direct peer-to-peer UDP video (M7VD) with 0-RTT XOR-FEC (M7FC) & 1-RTT Selective NACK (M7NK)
+ *   - Zero-queue latest-frame hardware MediaCodec rendering for ultra-low-latency 2K 120Hz!
+ *   - Independent UDP 48kHz stereo IMA-ADPCM audio (M7AU)
+ *   - Split input: zero-HOL unreliable UDP mouse/touch-move (M7IN) + reliable ordered clicks/keys/RPC (M7RC)
  */
 public final class NativeStreamClient {
     public static final int DEFAULT_TCP_PORT = 47995;
-    public static final int DEFAULT_UDP_PORT = 47996;
-
-    private static final byte PKT_HELLO = 0x01;
-    private static final byte PKT_WELCOME = 0x02;
-    private static final byte PKT_VIDEO_TCP = 0x03;
-    private static final byte PKT_AUDIO = 0x04;
-    private static final byte PKT_INPUT = 0x05;
-    private static final byte PKT_REQ_IDR = 0x06;
-    private static final byte PKT_RECONFIG = 0x07;
-    private static final byte PKT_PING = 0x08;
-    private static final byte PKT_PONG = 0x09;
+    public static final int DEFAULT_UDP_PORT = UltraLinkProtocol.DEFAULT_UDP_PORT;
 
     private static final byte IN_ABS_MOUSE = 1;
     private static final byte IN_REL_MOUSE = 2;
@@ -66,45 +62,142 @@ public final class NativeStreamClient {
         void onDisconnected(int errorCode, String reason);
     }
 
+    public static final class RpcResult {
+        public final int status;
+        public final byte[] body;
+        public RpcResult(int status, byte[] body) { this.status = status; this.body = body; }
+        public String bodyUtf8() { return new String(body, StandardCharsets.UTF_8); }
+    }
+
+    private static final class FrameAssembly {
+        long frameId;
+        long ptsUs;
+        boolean isKey;
+        int pktTotal;
+        byte[][] chunks;
+        int gotCount;
+        int maxPktIdx = -1;
+        final Map<Integer, FecEntry> fecMap = new HashMap<>();
+        long firstSeenMs;
+        long lastNackMs;
+    }
+
+    private static final class FecEntry {
+        final int groupCount;
+        final byte[] parity;
+        FecEntry(int groupCount, byte[] parity) { this.groupCount = groupCount; this.parity = parity; }
+    }
+
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean connected = new AtomicBoolean(false);
-    private final Object tcpWriteLock = new Object();
     private final Object codecLock = new Object();
     private final Object feedLock = new Object();
-    private final ExecutorService tcpInputExec = Executors.newSingleThreadExecutor();
-    private volatile long lastFedFrameId = -1L;
+    private final ExecutorService inputExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(() -> {
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
+            r.run();
+        }, "MS7-InputTx");
+        t.setPriority(Thread.MAX_PRIORITY);
+        return t;
+    });
+    private final int connId = 100000 + new SecureRandom().nextInt(Integer.MAX_VALUE - 200000);
+    private final AtomicInteger inputSeq = new AtomicInteger(1);
+    private final AtomicInteger nextRpcId = new AtomicInteger(1);
+    private final ConcurrentHashMap<Integer, CountDownLatch> rpcLatches = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, RpcResult> rpcResults = new ConcurrentHashMap<>();
 
-    private volatile Socket tcpSocket;
-    private volatile DataOutputStream tcpOut;
-    private volatile DatagramSocket udpSocket;
-    private volatile InetAddress remoteAddr;
-    private volatile int remoteUdpPort = DEFAULT_UDP_PORT;
-    private volatile int sessionToken = 0;
+    private volatile WanDirectClient.UltraLinkSession session;
+    private volatile UltraLinkProtocol.ReliableUdpChannel relChannel;
+    private volatile String authToken = "";
     private volatile boolean audioEnabled = true;
     private volatile boolean gotFirstKeyFrame = false;
+    private volatile long lastFedFrameId = -1L;
     private volatile long lastIdrRequestMs = 0L;
+    private volatile long lastRttMs = 15L;
+    private volatile long lastRxMs = System.currentTimeMillis();
+    private final AtomicInteger fecRecoveredCounter = new AtomicInteger(0);
+    private final AtomicLong rxVideoBytes = new AtomicLong(0L);
+    private volatile int liveBitrateKbps = 0;
 
     private MediaCodec videoDecoder;
     private AudioTrack audioTrack;
-    private Thread tcpReadThread;
+    private final Object audioLock = new Object();
+    private final TreeMap<Long, byte[]> audioJitterQueue = new TreeMap<>();
+    private Thread audioOutThread;
     private Thread udpReadThread;
-    private Thread keepaliveThread;
+    private Thread pumpThread;
     private Thread decoderDrainThread;
     private Listener listener;
 
+    private final CountDownLatch welcomeLatch = new CountDownLatch(1);
+    private final AtomicReference<JSONObject> welcomeRef = new AtomicReference<>(null);
+
     public boolean isConnected() {
         return connected.get() && !closed.get();
+    }
+
+    public int getFecRecoveredCount() {
+        return fecRecoveredCounter.get();
+    }
+
+    public int getLiveBitrateKbps() {
+        return liveBitrateKbps;
     }
 
     public void setAudioEnabled(boolean enabled) {
         this.audioEnabled = enabled;
     }
 
-    public void start(
-            String host,
-            int tcpPort,
-            String auth,
-            String acctAuth,
+    /**
+     * Attaches the punched UltraLink v7 UDP session & starts background RX/pump loops so
+     * WAN RPC calls (e.g. prepare-display) can run BEFORE sending HELLO!
+     */
+    public void attachSession(WanDirectClient.UltraLinkSession udpSession, String auth) {
+        this.session = udpSession;
+        this.authToken = auth != null ? auth : "";
+        this.lastRttMs = Math.max(1, udpSession.initialRttMs);
+        this.lastRxMs = System.currentTimeMillis();
+
+        this.relChannel = new UltraLinkProtocol.ReliableUdpChannel(connId, udpSession::send, this::onReliableMessage);
+        this.relChannel.updateRtt((int) lastRttMs);
+
+        udpReadThread = new Thread(this::udpReceiveLoop, "MS7-UdpRx");
+        udpReadThread.setPriority(Thread.MAX_PRIORITY);
+        udpReadThread.start();
+
+        pumpThread = new Thread(this::pumpAndKeepaliveLoop, "MS7-Pump");
+        pumpThread.start();
+    }
+
+    public RpcResult callRpc(String path, JSONObject bodyObj, int timeoutMs) {
+        UltraLinkProtocol.ReliableUdpChannel rel = this.relChannel;
+        if (rel == null || closed.get()) return null;
+        int id = nextRpcId.getAndIncrement();
+        CountDownLatch latch = new CountDownLatch(1);
+        rpcLatches.put(id, latch);
+        try {
+            JSONObject req = new JSONObject();
+            req.put("path", path);
+            req.put("auth", authToken);
+            req.put("body", bodyObj != null ? bodyObj.toString() : "");
+            byte[] utf8 = req.toString().getBytes(StandardCharsets.UTF_8);
+            byte[] wire = new byte[4 + utf8.length];
+            UltraLinkProtocol.writeInt32(wire, 0, id);
+            System.arraycopy(utf8, 0, wire, 4, utf8.length);
+            rel.sendMessage(UltraLinkProtocol.MSG_RPC_REQ, wire);
+
+            if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                return rpcResults.remove(id);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            rpcLatches.remove(id);
+            rpcResults.remove(id);
+        }
+        return null;
+    }
+
+    public void startStream(
             String clientName,
             int width,
             int height,
@@ -117,80 +210,77 @@ public final class NativeStreamClient {
 
         this.listener = listener;
         this.audioEnabled = audio;
-        int port = tcpPort > 0 ? tcpPort : DEFAULT_TCP_PORT;
+        WanDirectClient.UltraLinkSession sess = this.session;
+        UltraLinkProtocol.ReliableUdpChannel rel = this.relChannel;
+        if (sess == null || rel == null) {
+            throw new IllegalStateException("UltraLink v7 会话未初始化");
+        }
 
-        if (listener != null) listener.onStatus("正在握手内置串流引擎 (" + host + ":" + port + ")...");
-        Socket sock = new Socket();
-        sock.setTcpNoDelay(true);
-        sock.setReceiveBufferSize(4 * 1024 * 1024);
-        sock.connect(new InetSocketAddress(host, port), 6500);
-        this.tcpSocket = sock;
-        this.remoteAddr = sock.getInetAddress();
-        DataInputStream in = new DataInputStream(new BufferedInputStream(sock.getInputStream(), 262144));
-        DataOutputStream out = new DataOutputStream(sock.getOutputStream());
-        this.tcpOut = out;
+        if (listener != null) {
+            listener.onStatus("正在握手 UltraLink v7 (" + sess.routeTag + " · " + width + "×" + height + " @" + fps + "Hz)...");
+        }
 
         JSONObject hello = new JSONObject();
-        hello.put("auth", auth != null ? auth : "");
-        hello.put("acctAuth", acctAuth != null ? acctAuth : "");
+        hello.put("auth", authToken);
         hello.put("clientName", clientName != null ? clientName : Build.MODEL);
         hello.put("width", width);
         hello.put("height", height);
         hello.put("fps", fps);
         hello.put("bitrateKbps", bitrateKbps);
         hello.put("codec", preferHevc ? "hevc" : "h264");
+        hello.put("isWan", sess.isWan);
         hello.put("audio", audio);
-        writeTcpPacket(PKT_HELLO, hello.toString().getBytes(StandardCharsets.UTF_8));
+        rel.sendMessage(UltraLinkProtocol.MSG_HELLO, hello.toString().getBytes(StandardCharsets.UTF_8));
 
-        // Wait for WELCOME response
-        sock.setSoTimeout(8000);
-        byte respType = in.readByte();
-        int respLen = in.readInt();
-        if (respType != PKT_WELCOME || respLen <= 0 || respLen > 262144) {
-            throw new IOException("主机返回异常握手包 (type=" + respType + ")");
+        if (!welcomeLatch.await(7000, TimeUnit.MILLISECONDS) || welcomeRef.get() == null) {
+            throw new IOException("握手超时，请检查电脑端防火墙是否放行 UDP 47996");
         }
-        byte[] respBuf = new byte[respLen];
-        in.readFully(respBuf);
-        sock.setSoTimeout(0);
-
-        JSONObject welcome = new JSONObject(new String(respBuf, StandardCharsets.UTF_8));
+        JSONObject welcome = welcomeRef.get();
         if (!welcome.optBoolean("ok", false)) {
             throw new IOException(welcome.optString("error", "身份认证失败"));
         }
 
-        this.sessionToken = (int) welcome.optLong("sessionToken", 0L);
         int negW = welcome.optInt("width", width);
         int negH = welcome.optInt("height", height);
         int negFps = welcome.optInt("fps", fps);
         String negCodec = welcome.optString("codec", preferHevc ? "hevc" : "h264");
         String encoder = welcome.optString("encoder", "硬件编码");
-        this.remoteUdpPort = welcome.optInt("udpPort", DEFAULT_UDP_PORT);
 
         initVideoDecoder(negCodec, negW, negH, negFps, surface);
         if (audio) initAudioTrack();
 
-        // Open UDP socket for ultra-low-latency video & mouse punches
-        DatagramSocket udp = new DatagramSocket();
-        try { udp.setReceiveBufferSize(4 * 1024 * 1024); } catch (Throwable ignored) {}
-        this.udpSocket = udp;
-        sendUdpHelloPunch();
-
         connected.set(true);
         if (listener != null) listener.onConnected(negW, negH, negFps, negCodec, encoder);
+    }
 
-        // 1. UDP Video Receiver Thread (reassembles "MSV1" fragmented Annex-B frames)
-        udpReadThread = new Thread(this::udpReceiveLoop, "MoonShine-UdpVideo");
-        udpReadThread.setPriority(Thread.MAX_PRIORITY);
-        udpReadThread.start();
+    public void sendReconfig(int width, int height, int fps, int bitrateKbps) {
+        UltraLinkProtocol.ReliableUdpChannel rel = this.relChannel;
+        if (rel == null || closed.get()) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("width", width);
+            j.put("height", height);
+            j.put("fps", fps);
+            j.put("bitrateKbps", bitrateKbps);
+            rel.sendMessage(UltraLinkProtocol.MSG_RECONFIG, j.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
 
-        // 2. TCP Lossless Ordered Video / Audio / Control Thread (MAX_PRIORITY for 120Hz zero-blur motion!)
-        tcpReadThread = new Thread(() -> tcpReceiveLoop(in), "MoonShine-TcpStream");
-        tcpReadThread.setPriority(Thread.MAX_PRIORITY);
-        tcpReadThread.start();
-
-        // 3. UDP Keepalive + RTT Ping Thread
-        keepaliveThread = new Thread(this::keepaliveLoop, "MoonShine-Keepalive");
-        keepaliveThread.start();
+    private void onReliableMessage(byte msgType, byte[] data) {
+        if (msgType == UltraLinkProtocol.MSG_WELCOME) {
+            try {
+                welcomeRef.set(new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                welcomeLatch.countDown();
+            } catch (Throwable ignored) {}
+        } else if (msgType == UltraLinkProtocol.MSG_RPC_RESP && data.length >= 7) {
+            int reqId = UltraLinkProtocol.readInt32(data, 0);
+            int status = UltraLinkProtocol.readUInt16(data, 4);
+            byte[] body = new byte[data.length - 7];
+            System.arraycopy(data, 7, body, 0, body.length);
+            rpcResults.put(reqId, new RpcResult(status, body));
+            CountDownLatch l = rpcLatches.get(reqId);
+            if (l != null) l.countDown();
+        }
     }
 
     private void initVideoDecoder(String codecName, int width, int height, int fps, Surface surface) throws IOException {
@@ -199,16 +289,26 @@ public final class NativeStreamClient {
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 120));
-        fmt.setInteger(MediaFormat.KEY_PRIORITY, 0); // Real-time hardware decode priority
-        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 4 * 1024 * 1024));
+        fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height * 2, 4 * 1024 * 1024));
         if (Build.VERSION.SDK_INT >= 30) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
+        // Vendor instant-output low-latency decoder hints (Qualcomm Snapdragon / MediaTek Dimensity / Exynos)
+        fmt.setInteger("vendor.qti-ext-dec-low-latency.enable", 1);
+        fmt.setInteger("vendor.low-latency.enable", 1);
+        fmt.setInteger("low-latency", 1);
         try {
             dec.configure(fmt, surface, null, 0);
         } catch (Throwable fallbackErr) {
-            // Retry without optional low-latency keys on strict OEM MediaCodec builds
             MediaFormat safeFmt = MediaFormat.createVideoFormat(mime, width, height);
+            safeFmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+            safeFmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            safeFmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 2 * 1024 * 1024));
+            if (Build.VERSION.SDK_INT >= 30) {
+                safeFmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+            }
+            dec.reset();
             dec.configure(safeFmt, surface, null, 0);
         }
         dec.start();
@@ -216,24 +316,44 @@ public final class NativeStreamClient {
             this.videoDecoder = dec;
         }
 
-        // Dedicated output drain thread so MediaCodec renders straight to Surface at full 120Hz+!
+        // Smooth Low-Latency Surface Drain: render 1-2 burst frames smoothly (5G TDD bursts), only drop stale frames if >=3 queued!
         decoderDrainThread = new Thread(() -> {
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int[] readyIdx = new int[16];
             while (!closed.get()) {
                 MediaCodec d;
                 synchronized (codecLock) { d = this.videoDecoder; }
                 if (d == null) break;
                 try {
-                    int outIdx = d.dequeueOutputBuffer(info, 15000);
-                    if (outIdx >= 0) {
-                        d.releaseOutputBuffer(outIdx, true);
-                        if (listener != null) listener.onFrameDecoded();
+                    int first = d.dequeueOutputBuffer(info, 2000);
+                    if (first >= 0) {
+                        int count = 0;
+                        readyIdx[count++] = first;
+                        int next;
+                        while (count < readyIdx.length && (next = d.dequeueOutputBuffer(info, 0)) >= 0) {
+                            readyIdx[count++] = next;
+                        }
+                        if (count <= 2) {
+                            // Normal 1-2 frame 5G TDD slot burst: render smoothly without halving 120Hz cadence!
+                            for (int i = 0; i < count; i++) {
+                                d.releaseOutputBuffer(readyIdx[i], System.nanoTime());
+                                if (listener != null) listener.onFrameDecoded();
+                            }
+                        } else {
+                            // True decoder backlog (>=3 frames): drop stale intermediate frames, keep freshest!
+                            for (int i = 0; i < count - 1; i++) {
+                                d.releaseOutputBuffer(readyIdx[i], false);
+                            }
+                            d.releaseOutputBuffer(readyIdx[count - 1], System.nanoTime());
+                            if (listener != null) listener.onFrameDecoded();
+                        }
                     }
                 } catch (Throwable ignored) {
                     if (closed.get()) break;
                 }
             }
-        }, "MoonShine-CodecOut");
+        }, "MS7-CodecOut");
         decoderDrainThread.setPriority(Thread.MAX_PRIORITY);
         decoderDrainThread.start();
     }
@@ -243,8 +363,8 @@ public final class NativeStreamClient {
             int minBuf = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
             AudioTrack.Builder b = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build())
                     .setAudioFormat(new AudioFormat.Builder()
                             .setSampleRate(48000)
@@ -252,26 +372,120 @@ public final class NativeStreamClient {
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .build())
                     .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(Math.max(minBuf, 4800));
+                    .setBufferSizeInBytes(Math.max(minBuf * 2, 19200));
             if (Build.VERSION.SDK_INT >= 26) {
                 b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
             }
             audioTrack = b.build();
             audioTrack.play();
+
+            audioOutThread = new Thread(this::audioJitterPlaybackLoop, "MS7-AudioOut");
+            audioOutThread.setPriority(Thread.MAX_PRIORITY);
+            audioOutThread.start();
         } catch (Throwable t) {
             LimeLog.warning("AudioTrack init failed: " + t.getMessage());
         }
     }
 
-    private void feedVideoFrame(long frameId, byte[] annexB, int offset, int length, long ptsUs, boolean isKeyFrame) {
+    private void audioJitterPlaybackLoop() {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO); } catch (Throwable ignored) {}
+        boolean primed = false;
+        long expectedSeq = -1L;
+        byte[] lastPcm = null;
+        byte[] plcBuf = new byte[960];
+
+        while (!closed.get()) {
+            byte[] nextPcm = null;
+            synchronized (audioLock) {
+                try {
+                    if (!primed) {
+                        while (!closed.get() && audioJitterQueue.size() < 3) {
+                            audioLock.wait(25);
+                        }
+                        if (closed.get()) break;
+                        if (audioJitterQueue.isEmpty()) continue;
+                        primed = true;
+                        Map.Entry<Long, byte[]> first = audioJitterQueue.pollFirstEntry();
+                        expectedSeq = first.getKey() + 1L;
+                        nextPcm = first.getValue();
+                    } else {
+                        // Trim excess backlog (>60ms = 12 packets) to keep tight A/V sync
+                        while (audioJitterQueue.size() > 12) {
+                            Map.Entry<Long, byte[]> drop = audioJitterQueue.pollFirstEntry();
+                            if (drop != null) expectedSeq = drop.getKey() + 1L;
+                        }
+                        if (audioJitterQueue.isEmpty()) {
+                            audioLock.wait(8);
+                        }
+                        if (closed.get()) break;
+                        if (!audioJitterQueue.isEmpty()) {
+                            long firstKey = audioJitterQueue.firstKey();
+                            if (firstKey <= expectedSeq) {
+                                Map.Entry<Long, byte[]> e = audioJitterQueue.pollFirstEntry();
+                                expectedSeq = e.getKey() + 1L;
+                                nextPcm = e.getValue();
+                            } else if (firstKey - expectedSeq <= 2 && audioJitterQueue.size() >= 2) {
+                                // Missing 1-2 packets: emit smooth 5ms fade-out PLC frame (zero clicks/pops!)
+                                expectedSeq++;
+                                nextPcm = buildFadePlcFrame(lastPcm, plcBuf);
+                            } else if (firstKey - expectedSeq > 2) {
+                                Map.Entry<Long, byte[]> e = audioJitterQueue.pollFirstEntry();
+                                expectedSeq = e.getKey() + 1L;
+                                nextPcm = e.getValue();
+                            } else {
+                                // Wait briefly (up to 6ms) for out-of-order packet
+                                audioLock.wait(6);
+                                if (!audioJitterQueue.isEmpty()) {
+                                    Map.Entry<Long, byte[]> e = audioJitterQueue.pollFirstEntry();
+                                    expectedSeq = e.getKey() + 1L;
+                                    nextPcm = e.getValue();
+                                }
+                            }
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+
+            if (nextPcm != null && nextPcm.length > 0 && audioEnabled && audioTrack != null) {
+                lastPcm = nextPcm;
+                try {
+                    audioTrack.write(nextPcm, 0, nextPcm.length, AudioTrack.WRITE_BLOCKING);
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static byte[] buildFadePlcFrame(byte[] prev, byte[] out) {
+        if (prev == null || prev.length < 4) {
+            java.util.Arrays.fill(out, (byte) 0);
+            return out;
+        }
+        int pairs = out.length / 4;
+        int lastOff = prev.length - 4;
+        int l = (short) ((prev[lastOff] & 0xFF) | ((prev[lastOff + 1] & 0xFF) << 8));
+        int r = (short) ((prev[lastOff + 2] & 0xFF) | ((prev[lastOff + 3] & 0xFF) << 8));
+        for (int i = 0; i < pairs; i++) {
+            float g = 1f - ((float) i / pairs);
+            short sl = (short) Math.round(l * g);
+            short sr = (short) Math.round(r * g);
+            int o = i * 4;
+            out[o] = (byte) (sl & 0xFF);
+            out[o + 1] = (byte) ((sl >>> 8) & 0xFF);
+            out[o + 2] = (byte) (sr & 0xFF);
+            out[o + 3] = (byte) ((sr >>> 8) & 0xFF);
+        }
+        return out;
+    }
+
+    private void feedVideoFrame(long frameId, byte[] annexB, int length, long ptsUs, boolean isKeyFrame) {
         if (closed.get() || length <= 0) return;
         synchronized (feedLock) {
-            if (frameId >= 0 && frameId <= lastFedFrameId && !isKeyFrame) {
-                return;
-            }
+            if (frameId >= 0 && frameId <= lastFedFrameId && !isKeyFrame) return;
             if (!gotFirstKeyFrame) {
                 if (!isKeyFrame) {
-                    requestKeyFrameThrottled();
+                    requestFastIdrThrottled();
                     return;
                 }
                 gotFirstKeyFrame = true;
@@ -280,16 +494,16 @@ public final class NativeStreamClient {
             synchronized (codecLock) { dec = this.videoDecoder; }
             if (dec == null) return;
             try {
-                int inIdx = dec.dequeueInputBuffer(12000);
+                int inIdx = dec.dequeueInputBuffer(8000);
                 if (inIdx >= 0) {
                     ByteBuffer buf = dec.getInputBuffer(inIdx);
                     if (buf != null) {
                         buf.clear();
                         if (buf.capacity() < length) {
-                            requestKeyFrameThrottled();
+                            requestFastIdrThrottled();
                             return;
                         }
-                        buf.put(annexB, offset, length);
+                        buf.put(annexB, 0, length);
                         int codecFlags = isKeyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                         dec.queueInputBuffer(inIdx, 0, length, ptsUs, codecFlags);
                         if (isKeyFrame || frameId > lastFedFrameId) lastFedFrameId = frameId;
@@ -300,74 +514,160 @@ public final class NativeStreamClient {
     }
 
     private void udpReceiveLoop() {
-        byte[] rx = new byte[1500];
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
+        byte[] rx = new byte[4096];
         DatagramPacket dp = new DatagramPacket(rx, rx.length);
-
-        long curFrameId = -1;
-        int curTotal = 0;
-        int curGot = 0;
-        boolean curKey = false;
-        long curPtsUs = 0;
-        byte[][] chunks = null;
-        long lastCompletedFrameId = -1;
+        final TreeMap<Long, FrameAssembly> pending = new TreeMap<>();
+        boolean[] awaitingKeyRef = new boolean[]{ false };
 
         while (!closed.get()) {
-            DatagramSocket s = this.udpSocket;
-            if (s == null || s.isClosed()) break;
+            WanDirectClient.UltraLinkSession sess = this.session;
+            if (sess == null || sess.socket.isClosed()) break;
             try {
-                s.receive(dp);
-                int len = dp.getLength();
-                if (len <= 24) continue;
-                if (rx[0] != 'M' || rx[1] != 'S' || rx[2] != 'V' || rx[3] != '1') continue;
-
-                int flags = ((rx[4] & 0xFF) << 8) | (rx[5] & 0xFF);
-                int pktIdx = ((rx[6] & 0xFF) << 8) | (rx[7] & 0xFF);
-                int pktTotal = ((rx[8] & 0xFF) << 8) | (rx[9] & 0xFF);
-                long fid = ((rx[12] & 0xFFL) << 24) | ((rx[13] & 0xFFL) << 16) | ((rx[14] & 0xFFL) << 8) | (rx[15] & 0xFFL);
-                long ptsUs = 0;
-                for (int k = 0; k < 8; k++) ptsUs = (ptsUs << 8) | (rx[16 + k] & 0xFFL);
-
-                if (pktTotal <= 0 || pktIdx >= pktTotal || pktTotal > 600) continue;
-
-                if (fid > curFrameId) {
-                    // Previous frame incomplete -> request fast IDR recovery if a non-key frame broke decoder chain!
-                    if (curFrameId >= 0 && curGot < curTotal) {
-                        requestKeyFrameThrottled();
-                    }
-                    curFrameId = fid;
-                    curTotal = pktTotal;
-                    curGot = 0;
-                    curKey = (flags & 1) != 0;
-                    curPtsUs = ptsUs;
-                    chunks = new byte[pktTotal][];
-                } else if (fid < curFrameId) {
-                    continue;
+                sess.socket.setSoTimeout(60);
+                sess.socket.receive(dp);
+                int off = 0, len = dp.getLength();
+                if (len >= 24 && UltraLinkProtocol.readInt32(rx, 0) == UltraLinkProtocol.MAGIC_RELAY) {
+                    off = 20; len -= 20;
                 }
+                if (len < 8) continue;
 
-                if (chunks != null && pktIdx < chunks.length && chunks[pktIdx] == null) {
-                    int payloadLen = len - 24;
-                    byte[] part = new byte[payloadLen];
-                    System.arraycopy(rx, 24, part, 0, payloadLen);
-                    chunks[pktIdx] = part;
-                    curGot++;
+                long nowMs = System.currentTimeMillis();
+                lastRxMs = nowMs;
+                int magic = UltraLinkProtocol.readInt32(rx, off);
+                int cid = UltraLinkProtocol.readInt32(rx, off + 4);
+                if (cid != connId) continue;
 
-                    if (curGot == curTotal) {
-                        if (lastCompletedFrameId >= 0 && fid > lastCompletedFrameId + 1 && !curKey) {
-                            requestKeyFrameThrottled();
+                switch (magic) {
+                    case UltraLinkProtocol.MAGIC_REL_CTRL:
+                        if (relChannel != null) relChannel.handleIncomingCtrl(rx, off, len);
+                        break;
+
+                    case UltraLinkProtocol.MAGIC_REL_ACK:
+                        if (relChannel != null) relChannel.handleIncomingAck(rx, off, len);
+                        break;
+
+                    case UltraLinkProtocol.MAGIC_KA_ACK:
+                        if (len >= 16) {
+                            long sent = UltraLinkProtocol.readInt64(rx, off + 8);
+                            long rtt = Math.max(1L, nowMs - sent);
+                            lastRttMs = rtt;
+                            if (relChannel != null) relChannel.updateRtt((int) rtt);
+                            if (listener != null) listener.onRttMeasured(rtt);
                         }
-                        lastCompletedFrameId = fid;
+                        break;
 
-                        int totalBytes = 0;
-                        for (int i = 0; i < curTotal; i++) totalBytes += chunks[i].length;
-                        byte[] full = new byte[totalBytes];
-                        int pos = 0;
-                        for (int i = 0; i < curTotal; i++) {
-                            System.arraycopy(chunks[i], 0, full, pos, chunks[i].length);
-                            pos += chunks[i].length;
+                    case UltraLinkProtocol.MAGIC_AUDIO:
+                        if (audioEnabled && audioTrack != null && len > 21) {
+                            long aSeq = UltraLinkProtocol.readUInt32(rx, off + 8);
+                            byte[] pcmBytes;
+                            if (rx[off + 20] == 0x01) {
+                                // Hi-Fi 48kHz 16-bit LE stereo lossless PCM
+                                int pLen = len - 21;
+                                pcmBytes = new byte[pLen];
+                                System.arraycopy(rx, off + 21, pcmBytes, 0, pLen);
+                            } else {
+                                // Legacy IMA-ADPCM fallback
+                                short[] pcm = ImaAdpcmCodec.decodeStereoBlock(rx, off + 20, len - 20);
+                                pcmBytes = new byte[pcm.length * 2];
+                                for (int i = 0; i < pcm.length; i++) {
+                                    pcmBytes[i * 2] = (byte) (pcm[i] & 0xFF);
+                                    pcmBytes[i * 2 + 1] = (byte) ((pcm[i] >>> 8) & 0xFF);
+                                }
+                            }
+                            if (pcmBytes.length > 0) {
+                                synchronized (audioLock) {
+                                    audioJitterQueue.put(aSeq, pcmBytes);
+                                    audioLock.notifyAll();
+                                }
+                            }
                         }
-                        feedVideoFrame(fid, full, 0, full.length, curPtsUs, curKey);
-                        chunks = null;
+                        break;
+
+                    case UltraLinkProtocol.MAGIC_VIDEO:
+                        if (len >= 29) {
+                            rxVideoBytes.addAndGet(len);
+                            long fid = UltraLinkProtocol.readUInt32(rx, off + 8);
+                            long ptsUs = UltraLinkProtocol.readInt64(rx, off + 12);
+                            int flags = rx[off + 20] & 0xFF;
+                            int pktIdx = UltraLinkProtocol.readUInt16(rx, off + 21);
+                            int pktTotal = UltraLinkProtocol.readUInt16(rx, off + 23);
+                            int pLen = UltraLinkProtocol.readUInt16(rx, off + 27);
+                            if (pktTotal <= 0 || pktIdx >= pktTotal || pktTotal > 1200 || 29 + pLen > len) break;
+                            if (lastFedFrameId >= 0 && fid <= lastFedFrameId) break;
+
+                            FrameAssembly fa = pending.get(fid);
+                            if (fa == null) {
+                                // Wait fecGraceMs (6ms) before first NACK so trailing 0-RTT XOR-FEC parity heals single drops with ZERO false NACKs!
+                                long nackInterval = Math.max(14L, lastRttMs / 2L);
+                                for (FrameAssembly older : pending.values()) {
+                                    if (older.frameId < fid && older.gotCount < older.pktTotal
+                                            && (nowMs - older.firstSeenMs) >= 6L
+                                            && (nowMs - older.lastNackMs) >= nackInterval) {
+                                        older.lastNackMs = nowMs;
+                                        sendSelectiveNack(older);
+                                    }
+                                }
+                                fa = new FrameAssembly();
+                                fa.frameId = fid;
+                                fa.ptsUs = ptsUs;
+                                fa.isKey = (flags & 1) != 0;
+                                fa.pktTotal = pktTotal;
+                                fa.chunks = new byte[pktTotal][];
+                                fa.firstSeenMs = nowMs;
+                                pending.put(fid, fa);
+                            }
+
+                            if (fa.chunks[pktIdx] == null) {
+                                byte[] slice = new byte[pLen];
+                                System.arraycopy(rx, off + 29, slice, 0, pLen);
+                                fa.chunks[pktIdx] = slice;
+                                fa.gotCount++;
+                                if (pktIdx > fa.maxPktIdx) fa.maxPktIdx = pktIdx;
+
+                                if (!fa.fecMap.isEmpty()) tryFecRecover(fa);
+
+                                if (fa.gotCount < fa.pktTotal && (nowMs - fa.firstSeenMs) >= 6L) {
+                                    long nackInterval = Math.max(14L, lastRttMs / 2L);
+                                    boolean gap = (fa.maxPktIdx + 1 - fa.gotCount) >= 2;
+                                    boolean atEnd = pktIdx == fa.pktTotal - 1;
+                                    if ((atEnd || gap) && (nowMs - fa.lastNackMs) >= nackInterval) {
+                                        fa.lastNackMs = nowMs;
+                                        sendSelectiveNack(fa);
+                                    }
+                                }
+                            }
+                            drainPendingFrames(pending, awaitingKeyRef, nowMs);
+                        }
+                        break;
+
+                    case UltraLinkProtocol.MAGIC_FEC:
+                        if (len >= 22) {
+                            long fid = UltraLinkProtocol.readUInt32(rx, off + 8);
+                            int gStart = UltraLinkProtocol.readUInt16(rx, off + 12);
+                            int gCount = UltraLinkProtocol.readUInt16(rx, off + 14);
+                            int pLen = UltraLinkProtocol.readUInt16(rx, off + 20);
+                            FrameAssembly fa = pending.get(fid);
+                            if (fa != null && 22 + pLen <= len) {
+                                byte[] parity = new byte[pLen];
+                                System.arraycopy(rx, off + 22, parity, 0, pLen);
+                                fa.fecMap.put(gStart, new FecEntry(gCount, parity));
+                                tryFecRecover(fa);
+                                drainPendingFrames(pending, awaitingKeyRef, nowMs);
+                            }
+                        }
+                        break;
+                }
+            } catch (java.net.SocketTimeoutException ignored) {
+                long nowMs = System.currentTimeMillis();
+                if (!pending.isEmpty()) {
+                    drainPendingFrames(pending, awaitingKeyRef, nowMs);
+                }
+                if (connected.get() && (nowMs - lastRxMs) > 12000) {
+                    if (!closed.get() && listener != null) {
+                        listener.onDisconnected(1, "远端主机心跳超时");
                     }
+                    break;
                 }
             } catch (Throwable t) {
                 if (closed.get()) break;
@@ -375,207 +675,251 @@ public final class NativeStreamClient {
         }
     }
 
-    private void tcpReceiveLoop(DataInputStream in) {
-        try {
-            while (!closed.get()) {
-                byte type = in.readByte();
-                int len = in.readInt();
-                if (len < 0 || len > 16 * 1024 * 1024) break;
-                byte[] data = len > 0 ? new byte[len] : new byte[0];
-                if (len > 0) in.readFully(data);
+    private void drainPendingFrames(TreeMap<Long, FrameAssembly> pending, boolean[] awaitingKeyRef, long nowMs) {
+        if (pending.isEmpty()) return;
 
-                switch (type) {
-                    case PKT_VIDEO_TCP:
-                        if (len > 13) {
-                            boolean isKey = (data[0] & 1) != 0;
-                            long fid = ((data[1] & 0xFFL) << 24) | ((data[2] & 0xFFL) << 16)
-                                    | ((data[3] & 0xFFL) << 8) | (data[4] & 0xFFL);
-                            long ptsUs = 0;
-                            for (int k = 0; k < 8; k++) ptsUs = (ptsUs << 8) | (data[5 + k] & 0xFFL);
-                            feedVideoFrame(fid, data, 13, len - 13, ptsUs, isKey);
-                        }
-                        break;
-                    case PKT_AUDIO:
-                        if (audioEnabled && audioTrack != null && len > 8) {
-                            short[] pcm = ImaAdpcmCodec.decodeStereoBlock(data, 8, len - 8);
-                            if (pcm.length > 0) {
-                                audioTrack.write(pcm, 0, pcm.length, AudioTrack.WRITE_NON_BLOCKING);
-                            }
-                        }
-                        break;
-                    case PKT_PONG:
-                        if (len >= 8) {
-                            long sent = 0;
-                            for (int k = 0; k < 8; k++) sent = (sent << 8) | (data[k] & 0xFFL);
-                            long rtt = Math.max(1L, System.currentTimeMillis() - sent);
-                            if (listener != null) listener.onRttMeasured(rtt);
-                        }
-                        break;
-                }
+        // 1. Keyframe fast-jump: if a newer complete IDR is ready, jump directly to it!
+        Long bestKeyFid = null;
+        FrameAssembly bestKey = null;
+        for (Map.Entry<Long, FrameAssembly> e : pending.entrySet()) {
+            FrameAssembly f = e.getValue();
+            if (f.isKey && f.gotCount == f.pktTotal) {
+                bestKeyFid = e.getKey();
+                bestKey = f;
             }
-        } catch (Throwable t) {
-            if (!closed.get() && listener != null) {
-                listener.onDisconnected(1, t.getMessage() != null ? t.getMessage() : "连接已断开");
-            }
-            return;
         }
-        if (!closed.get() && listener != null) {
-            listener.onDisconnected(0, "会话已结束");
+        if (bestKey != null && bestKeyFid != null) {
+            Iterator<Long> it = pending.keySet().iterator();
+            while (it.hasNext()) {
+                if (it.next() <= bestKeyFid) it.remove();
+            }
+            awaitingKeyRef[0] = false;
+            deliverCompletedFrame(bestKey);
+        }
+
+        // 2. Strictly ordered delivery of consecutive completed frames (zero reference corruption!)
+        if (!awaitingKeyRef[0]) {
+            while (!pending.isEmpty()) {
+                Map.Entry<Long, FrameAssembly> first = pending.firstEntry();
+                if (first == null) break;
+                long fid = first.getKey();
+                FrameAssembly fa = first.getValue();
+                if (lastFedFrameId >= 0 && fid != lastFedFrameId + 1) break;
+                if (fa.gotCount != fa.pktTotal) break;
+                pending.pollFirstEntry();
+                deliverCompletedFrame(fa);
+            }
+        }
+
+        // 3. Bounded jitter budget: give 1-RTT NACK full time to complete at 120Hz before requesting IDR!
+        if (!pending.isEmpty()) {
+            Map.Entry<Long, FrameAssembly> oldest = pending.firstEntry();
+            long maxWaitMs = Math.min(80L, Math.max(32L, lastRttMs + 28L));
+            if (oldest != null && ((nowMs - oldest.getValue().firstSeenMs) > maxWaitMs || pending.size() > 10)) {
+                pending.clear();
+                awaitingKeyRef[0] = true;
+                requestFastIdrThrottled();
+            }
         }
     }
 
-    private void keepaliveLoop() {
-        byte[] pingBuf = new byte[8];
+    private void tryFecRecover(FrameAssembly fa) {
+        for (Map.Entry<Integer, FecEntry> e : fa.fecMap.entrySet()) {
+            int gStart = e.getKey();
+            int gCount = e.getValue().groupCount;
+            if (gStart + gCount > fa.pktTotal) continue;
+            int missing = -1, missCount = 0;
+            for (int k = 0; k < gCount; k++) {
+                if (fa.chunks[gStart + k] == null) {
+                    missing = gStart + k;
+                    missCount++;
+                }
+            }
+            if (missCount == 1 && missing >= 0) {
+                byte[][] slice = new byte[gCount][];
+                for (int k = 0; k < gCount; k++) slice[k] = fa.chunks[gStart + k];
+                byte[] rec = UltraLinkProtocol.XorFecCodec.recoverMissing(slice, e.getValue().parity);
+                if (rec != null) {
+                    fa.chunks[missing] = rec;
+                    fa.gotCount++;
+                    fecRecoveredCounter.incrementAndGet();
+                }
+            }
+        }
+    }
+
+    private void deliverCompletedFrame(FrameAssembly fa) {
+        int total = 0;
+        for (int i = 0; i < fa.pktTotal; i++) total += fa.chunks[i].length;
+        byte[] full = new byte[total];
+        int pos = 0;
+        for (int i = 0; i < fa.pktTotal; i++) {
+            System.arraycopy(fa.chunks[i], 0, full, pos, fa.chunks[i].length);
+            pos += fa.chunks[i].length;
+        }
+        feedVideoFrame(fa.frameId, full, full.length, fa.ptsUs, fa.isKey);
+    }
+
+    private void sendSelectiveNack(FrameAssembly fa) {
+        WanDirectClient.UltraLinkSession sess = this.session;
+        if (sess == null || closed.get()) return;
+        List<Integer> missing = new ArrayList<>();
+        for (int i = 0; i < fa.pktTotal && missing.size() < 24; i++) {
+            if (fa.chunks[i] == null) missing.add(i);
+        }
+        if (missing.isEmpty()) return;
+        byte[] pkt = new byte[14 + missing.size() * 2];
+        UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_NACK);
+        UltraLinkProtocol.writeInt32(pkt, 4, connId);
+        UltraLinkProtocol.writeInt32(pkt, 8, (int) fa.frameId);
+        UltraLinkProtocol.writeUInt16(pkt, 12, missing.size());
+        for (int i = 0; i < missing.size(); i++) {
+            UltraLinkProtocol.writeUInt16(pkt, 14 + i * 2, missing.get(i));
+        }
+        sess.send(pkt);
+    }
+
+    private void requestFastIdrThrottled() {
+        long now = System.currentTimeMillis();
+        if (now - lastIdrRequestMs < 350) return;
+        lastIdrRequestMs = now;
+        WanDirectClient.UltraLinkSession sess = this.session;
+        if (sess != null && !closed.get()) {
+            byte[] pkt = new byte[8];
+            UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_IDR);
+            UltraLinkProtocol.writeInt32(pkt, 4, connId);
+            sess.send(pkt);
+        }
+    }
+
+    private void pumpAndKeepaliveLoop() {
+        long lastKa = 0L;
+        long lastBw = System.currentTimeMillis();
         while (!closed.get()) {
             try {
-                sendUdpHelloPunch();
+                Thread.sleep(12);
+                if (relChannel != null) relChannel.pumpRetransmits();
                 long now = System.currentTimeMillis();
-                for (int i = 7; i >= 0; i--) { pingBuf[i] = (byte) (now & 0xFF); now >>>= 8; }
-                writeTcpPacket(PKT_PING, pingBuf);
-                Thread.sleep(1500);
+                if (now - lastKa >= 500 && session != null) {
+                    lastKa = now;
+                    session.send(UltraLinkProtocol.buildKeepalivePacket(false, connId, now, (int) lastRttMs));
+                }
+                if (now - lastBw >= 1000) {
+                    long dt = Math.max(1L, now - lastBw);
+                    long bytes = rxVideoBytes.getAndSet(0L);
+                    liveBitrateKbps = (int) ((bytes * 8L) / dt);
+                    lastBw = now;
+                }
             } catch (InterruptedException e) {
                 break;
             } catch (Throwable ignored) {}
         }
     }
 
-    private void sendUdpHelloPunch() {
-        DatagramSocket s = this.udpSocket;
-        InetAddress addr = this.remoteAddr;
-        if (s == null || s.isClosed() || addr == null) return;
-        try {
-            byte[] p = new byte[8];
-            p[0] = 'M'; p[1] = 'S'; p[2] = 'U'; p[3] = '1';
-            p[4] = (byte) ((sessionToken >>> 24) & 0xFF);
-            p[5] = (byte) ((sessionToken >>> 16) & 0xFF);
-            p[6] = (byte) ((sessionToken >>> 8) & 0xFF);
-            p[7] = (byte) (sessionToken & 0xFF);
-            s.send(new DatagramPacket(p, p.length, addr, remoteUdpPort));
-        } catch (Throwable ignored) {}
+    // ==================== SPLIT INPUT API (UNRELIABLE MOVE + RELIABLE CLICK/KEY) ====================
+
+    private void sendUnreliableInput(final byte[] payload) {
+        if (closed.get() || session == null) return;
+        inputExec.execute(() -> {
+            WanDirectClient.UltraLinkSession s = this.session;
+            if (s == null || closed.get()) return;
+            byte[] pkt = new byte[12 + payload.length];
+            UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_INPUT);
+            UltraLinkProtocol.writeInt32(pkt, 4, connId);
+            UltraLinkProtocol.writeInt32(pkt, 8, inputSeq.getAndIncrement());
+            System.arraycopy(payload, 0, pkt, 12, payload.length);
+            s.send(pkt);
+        });
     }
 
-    private void requestKeyFrameThrottled() {
-        long now = System.currentTimeMillis();
-        if (now - lastIdrRequestMs < 150) return;
-        lastIdrRequestMs = now;
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_REQ_IDR, new byte[0]));
+    private void sendReliableInput(final byte[] payload) {
+        if (closed.get() || relChannel == null) return;
+        inputExec.execute(() -> {
+            if (relChannel != null && !closed.get()) {
+                relChannel.sendMessage(UltraLinkProtocol.MSG_INPUT_REL, payload);
+            }
+        });
     }
-
-    private void sendUdpInputOrControl(byte[] payload) {
-        DatagramSocket s = this.udpSocket;
-        InetAddress addr = this.remoteAddr;
-        if (s == null || s.isClosed() || addr == null || closed.get()) return;
-        try {
-            byte[] p = new byte[8 + payload.length];
-            p[0] = 'M'; p[1] = 'S'; p[2] = 'I'; p[3] = '1';
-            p[4] = (byte) ((sessionToken >>> 24) & 0xFF);
-            p[5] = (byte) ((sessionToken >>> 16) & 0xFF);
-            p[6] = (byte) ((sessionToken >>> 8) & 0xFF);
-            p[7] = (byte) (sessionToken & 0xFF);
-            System.arraycopy(payload, 0, p, 8, payload.length);
-            s.send(new DatagramPacket(p, p.length, addr, remoteUdpPort));
-        } catch (Throwable ignored) {}
-    }
-
-    private void writeTcpPacket(byte type, byte[] payload) {
-        DataOutputStream out = this.tcpOut;
-        if (out == null || closed.get()) return;
-        synchronized (tcpWriteLock) {
-            try {
-                out.writeByte(type);
-                out.writeInt(payload.length);
-                if (payload.length > 0) out.write(payload);
-                out.flush();
-            } catch (Throwable ignored) {}
-        }
-    }
-
-    // ==================== INPUT API (ALL OFF UI THREAD OVER TCP NODELAY FOR STRICT FIFO ORDER!) ====================
 
     public void sendMousePosition(short x, short y, short refW, short refH) {
-        final byte[] p = new byte[9];
+        byte[] p = new byte[9];
         p[0] = IN_ABS_MOUSE;
         p[1] = (byte) ((x >>> 8) & 0xFF); p[2] = (byte) (x & 0xFF);
         p[3] = (byte) ((y >>> 8) & 0xFF); p[4] = (byte) (y & 0xFF);
         p[5] = (byte) ((refW >>> 8) & 0xFF); p[6] = (byte) (refW & 0xFF);
         p[7] = (byte) ((refH >>> 8) & 0xFF); p[8] = (byte) (refH & 0xFF);
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        sendUnreliableInput(p);
     }
 
     public void sendMouseMove(short dx, short dy) {
-        final byte[] p = new byte[5];
+        byte[] p = new byte[5];
         p[0] = IN_REL_MOUSE;
         p[1] = (byte) ((dx >>> 8) & 0xFF); p[2] = (byte) (dx & 0xFF);
         p[3] = (byte) ((dy >>> 8) & 0xFF); p[4] = (byte) (dy & 0xFF);
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        sendUnreliableInput(p);
     }
 
     public void sendMouseButton(boolean down, byte button) {
-        final byte[] p = new byte[]{ IN_MOUSE_BTN, button, (byte) (down ? 1 : 0) };
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        sendReliableInput(new byte[]{ IN_MOUSE_BTN, button, (byte) (down ? 1 : 0) });
     }
 
     public void sendMouseScroll(short dy) {
-        final byte[] p = new byte[5];
+        byte[] p = new byte[5];
         p[0] = IN_MOUSE_SCROLL;
         p[1] = (byte) ((dy >>> 8) & 0xFF); p[2] = (byte) (dy & 0xFF);
         p[3] = 0; p[4] = 0;
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        sendUnreliableInput(p);
     }
 
     public void sendKeyboard(short vkCode, boolean down) {
-        final byte[] p = new byte[]{
+        sendReliableInput(new byte[]{
                 IN_KEY,
                 (byte) ((vkCode >>> 8) & 0xFF),
                 (byte) (vkCode & 0xFF),
                 (byte) (down ? 1 : 0)
-        };
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        });
     }
 
     public void sendUnicodeText(String text) {
         if (text == null || text.isEmpty()) return;
         byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
-        final byte[] p = new byte[1 + utf8.length];
+        byte[] p = new byte[1 + utf8.length];
         p[0] = IN_UNICODE;
         System.arraycopy(utf8, 0, p, 1, utf8.length);
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        sendReliableInput(p);
     }
 
     public void sendTouchEvent(byte eventType, int pointerId, float nx, float ny, float pressure) {
         int ux = Math.max(0, Math.min(65535, Math.round(nx * 65535f)));
         int uy = Math.max(0, Math.min(65535, Math.round(ny * 65535f)));
         int up = Math.max(1, Math.min(1024, Math.round((pressure > 0.01f ? pressure : 0.7f) * 1024f)));
-        final byte[] p = new byte[12];
+        byte[] p = new byte[12];
         p[0] = IN_TOUCH;
         p[1] = eventType;
-        p[2] = (byte) ((pointerId >>> 24) & 0xFF);
-        p[3] = (byte) ((pointerId >>> 16) & 0xFF);
-        p[4] = (byte) ((pointerId >>> 8) & 0xFF);
-        p[5] = (byte) (pointerId & 0xFF);
-        p[6] = (byte) ((ux >>> 8) & 0xFF);
-        p[7] = (byte) (ux & 0xFF);
-        p[8] = (byte) ((uy >>> 8) & 0xFF);
-        p[9] = (byte) (uy & 0xFF);
-        p[10] = (byte) ((up >>> 8) & 0xFF);
-        p[11] = (byte) (up & 0xFF);
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, p));
+        UltraLinkProtocol.writeInt32(p, 2, pointerId);
+        UltraLinkProtocol.writeUInt16(p, 6, ux);
+        UltraLinkProtocol.writeUInt16(p, 8, uy);
+        UltraLinkProtocol.writeUInt16(p, 10, up);
+        if (eventType == 0x02 /* MOVE */) sendUnreliableInput(p);
+        else sendReliableInput(p);
     }
 
     public void sendReleaseAll() {
-        if (!closed.get()) tcpInputExec.execute(() -> writeTcpPacket(PKT_INPUT, new byte[]{ IN_RELEASE_ALL }));
+        sendReliableInput(new byte[]{ IN_RELEASE_ALL });
     }
 
     public void stop() {
         if (!closed.compareAndSet(false, true)) return;
         connected.set(false);
-        try { tcpInputExec.shutdownNow(); } catch (Throwable ignored) {}
         try {
-            if (tcpSocket != null) tcpSocket.close();
+            if (relChannel != null) relChannel.sendMessage(UltraLinkProtocol.MSG_CLOSE, new byte[0]);
         } catch (Throwable ignored) {}
-        try {
-            if (udpSocket != null) udpSocket.close();
-        } catch (Throwable ignored) {}
+        try { inputExec.shutdownNow(); } catch (Throwable ignored) {}
+        synchronized (audioLock) {
+            audioJitterQueue.clear();
+            audioLock.notifyAll();
+        }
+        try { if (session != null) session.close(); } catch (Throwable ignored) {}
         synchronized (codecLock) {
             if (videoDecoder != null) {
                 try { videoDecoder.stop(); } catch (Throwable ignored) {}

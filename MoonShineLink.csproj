@@ -13,10 +13,10 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>MoonShineLink</AssemblyName>
     <RootNamespace>MoonShineLink</RootNamespace>
-    <Version>6.0.5</Version>
-    <AssemblyVersion>6.0.5.0</AssemblyVersion>
-    <FileVersion>6.0.5.0</FileVersion>
-    <Product>MoonShineLink</Product>
+    <Version>1.0.07</Version>
+    <AssemblyVersion>1.0.0.7</AssemblyVersion>
+    <FileVersion>1.0.0.7</FileVersion>
+    <Product>星驰远控 NovaLink</Product>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;dist\**;.cache\**;android\**</DefaultItemExcludes>
   </PropertyGroup>
 
@@ -34,7 +34,6 @@
   <ItemGroup>
     <Resource Include="Assets\app_logo.png" />
     <EmbeddedResource Include="Assets\app.ico" />
-    <EmbeddedResource Include="payload\easytier-win64.zip" Condition="Exists('payload\easytier-win64.zip')" />
     <EmbeddedResource Include="payload\vdd-win64.zip" Condition="Exists('payload\vdd-win64.zip')" />
     <EmbeddedResource Include="payload\MoonShineLink-Android.apk" Condition="Exists('payload\MoonShineLink-Android.apk')" />
   </ItemGroup>

@@ -27,6 +27,15 @@ public sealed class WolDeviceItem
     public string Note { get; set; } = "";
 }
 
+public sealed class QuickLaunchAppItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    public string Args { get; set; } = "";
+    public string IconEmoji { get; set; } = "🚀";
+}
+
 public sealed class KnownDeviceRecord
 {
     public string Id { get; set; } = "";
@@ -42,21 +51,9 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "6.0.5";
-    // Verified ultra-low-latency domestic relays: Shanghai (6ms) -> Nanjing (12ms) -> Beijing (37ms) -> Weiai backup (25ms)
-    public const string RelayShanghai = "udp://1.117.47.174:11010,tcp://1.117.47.174:11010";
-    public const string RelayNanjing  = "udp://1.13.173.155:11010,tcp://1.13.173.155:11010,tcp://1.13.18.126:11010";
-    public const string RelayBeijing  = "udp://1.14.63.143:11010,tcp://1.14.63.143:11010";
-    public const string DefaultP2pRelays = "udp://1.117.47.174:11010,tcp://1.117.47.174:11010,udp://1.13.173.155:11010,tcp://1.13.173.155:11010,udp://1.14.63.143:11010,tcp://1.14.63.143:11010,tcp://easytier.weiai.org.cn:11010";
+    public const string AppVersionString = "1.0.07";
+    public const string DefaultSignalingBrokers = "broker.emqx.io:1883,test.mosquitto.org:1883";
     public int ConfigSchemaVersion { get; set; } = 0;
-
-    // Account Login (Zero-Server Encrypted Account Mesh: same account auto-discovers & 1-tap connects!)
-    public bool AccountLoggedIn { get; set; } = false;
-    public string AccountName { get; set; } = "";
-    public string AccountSecretHash { get; set; } = "";
-
-    // Relay region selector: auto | shanghai | nanjing | beijing | custom
-    public string RelayRegionPreset { get; set; } = "auto";
 
     // Core identity & ports
     public string DeviceId { get; set; } = "";
@@ -125,40 +122,23 @@ public sealed class AppSettings
     public bool PreventSleep { get; set; } = true;
     public bool PreventSleepOnLidClose { get; set; } = false;
 
-    // Dual-End Virtual NIC VPN Engine (vpn | disabled)
-    public string TunnelMode { get; set; } = "vpn";
-    public bool EnableIpv6Direct { get; set; } = false;
-    public bool AutoEnableUpnp { get; set; } = false;
-
-    // Built-in FRP v0.72 client settings (支持自建 VPS frps / SakuraFrp / OpenFrp / ChmlFrp)
-    public string FrpServerAddr { get; set; } = "";
-    public int FrpServerPort { get; set; } = 7000;
-    public string FrpAuthToken { get; set; } = "";
-    public string FrpTransportProtocol { get; set; } = "quic"; // quic | kcp | tcp
-    public int FrpRemotePortOffset { get; set; } = 0;
-    public string FrpPublicHost { get; set; } = "";
-    public bool FrpUseRawConfig { get; set; } = false;
-    public string FrpRawConfigText { get; set; } = "";
-
-    // Custom DDNS / External Public Tunnel Address
-    public string CustomPublicHost { get; set; } = "";
-    public int CustomHttpPort { get; set; } = 47989;
-    public int CustomHttpsPort { get; set; } = 47984;
-    public int CustomCoordPort { get; set; } = 47991;
-    public int CustomRtspPort { get; set; } = 48010;
-
-    // Primary Zero-Config Cross-Network P2P Engine (Anti-Proxy Direct UDP Hole-Punching, ON by default in v4.0)
-    public bool EnableP2pHost { get; set; } = true;
-    public bool UseCustomRelay { get; set; } = false;
-    public string CustomRelayAddress { get; set; } = "";
-    public string CustomRelayProtocol { get; set; } = "mixed"; // mixed | tcp | udp
-    public string P2pRelayServers { get; set; } = DefaultP2pRelays;
+    // UltraLink v7 Zero-VPN Direct P2P Cross-Network Engine (IPv6 + IPv4 STUN/ICE + Optional Custom UDP Relay)
+    public bool EnableWanDirect { get; set; } = true;
+    public bool EnableIpv6P2p { get; set; } = true;
+    public bool EnableUpnpMapping { get; set; } = true;
+    public string SignalingBrokers { get; set; } = DefaultSignalingBrokers;
+    public bool UseCustomUdpRelay { get; set; } = false;
+    public string CustomUdpRelayAddr { get; set; } = "";
+    public string CustomUdpRelayToken { get; set; } = "";
 
     // Saved Wake-on-LAN targets (远程开机)
     public List<WolDeviceItem> SavedWolDevices { get; set; } = new();
 
     // Port forwarding rules (端口映射)
     public List<PortForwardRule> PortForwardRules { get; set; } = new();
+
+    // Quick launch apps (快速启动)
+    public List<QuickLaunchAppItem> QuickLaunchApps { get; set; } = new();
 
     // Persisted known devices & remembered remote passwords
     public List<KnownDeviceRecord> KnownDevices { get; set; } = new();
@@ -182,105 +162,22 @@ public sealed class AppSettings
         }
     }
 
-    public static string ComputeAccountSecretHash(string account, string password)
-    {
-        string normAcct = (account ?? "").Trim().ToLowerInvariant();
-        string raw = $"moonshine-acct-v6:{normAcct}:{password ?? ""}";
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
-    }
-
-    public string AccountNetworkName =>
-        AccountLoggedIn && AccountSecretHash.Length >= 60 ? $"msacc-{AccountSecretHash[..12]}" : "";
-
-    public string AccountNetworkSecret =>
-        AccountLoggedIn && AccountSecretHash.Length >= 60 ? AccountSecretHash[12..36] : "";
-
-    public string AccountAuthToken =>
-        AccountLoggedIn && AccountSecretHash.Length >= 60 ? AccountSecretHash[36..60] : "";
-
-    /// <summary>
-    /// Deterministic virtual IP on 10.144.0.0/16 when logged into an account (allows multiple PCs + phones
-    /// under the same account with zero IP collision!), or 10.144.88.1 in guest DeviceId mode.
-    /// </summary>
-    public string EffectiveVpnIp
-    {
-        get
-        {
-            if (!AccountLoggedIn || string.IsNullOrWhiteSpace(AccountSecretHash))
-                return "10.144.88.1";
-            string clean = new string(DeviceId.Where(char.IsDigit).ToArray());
-            byte[] h = SHA256.HashData(Encoding.UTF8.GetBytes($"ms-pc-ip-v6:{clean}"));
-            int oct3 = 1 + (h[0] % 180);  // 1..180 reserved for PCs
-            int oct4 = 2 + (h[1] % 250);  // 2..251
-            return $"10.144.{oct3}.{oct4}";
-        }
-    }
-
-    public List<string> GetRelayServerList()
+    public List<string> GetSignalingBrokerList()
     {
         var list = new List<string>();
-
-        if (UseCustomRelay && !string.IsNullOrWhiteSpace(CustomRelayAddress))
-        {
-            foreach (string rawPart in CustomRelayAddress.Split(new[] { ',', ';', '\r', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string addr = rawPart.Trim();
-                if (addr.Length < 4) continue;
-                if (addr.Contains("://"))
-                {
-                    if (!list.Contains(addr, StringComparer.OrdinalIgnoreCase)) list.Add(addr);
-                }
-                else
-                {
-                    string hostPort = addr.Contains(':') ? addr : $"{addr}:11010";
-                    if (CustomRelayProtocol == "tcp")
-                    {
-                        list.Add("tcp://" + hostPort);
-                    }
-                    else if (CustomRelayProtocol == "udp")
-                    {
-                        list.Add("udp://" + hostPort);
-                    }
-                    else
-                    {
-                        list.Add("udp://" + hostPort);
-                        list.Add("tcp://" + hostPort);
-                    }
-                }
-            }
-        }
-
-        string presetRaw = (RelayRegionPreset ?? "auto").ToLowerInvariant() switch
-        {
-            "shanghai" => $"{RelayShanghai},{RelayNanjing}",
-            "nanjing" => $"{RelayNanjing},{RelayShanghai}",
-            "beijing" => $"{RelayBeijing},{RelayShanghai}",
-            _ => string.IsNullOrWhiteSpace(P2pRelayServers) ? DefaultP2pRelays : P2pRelayServers
-        };
-
-        foreach (string part in presetRaw.Split(new[] { ',', ';', '\r', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        string raw = string.IsNullOrWhiteSpace(SignalingBrokers) ? DefaultSignalingBrokers : SignalingBrokers;
+        foreach (string part in raw.Split(new[] { ',', ';', '\r', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries))
         {
             string u = part.Trim();
-            if (u.Length < 8) continue;
-            if (!u.Contains("://")) u = "tcp://" + u;
-            if (u.Contains("public.easytier.top", StringComparison.OrdinalIgnoreCase)
-                || u.Contains("public.easytier.cn", StringComparison.OrdinalIgnoreCase)
-                || u.Contains("225284.xyz", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            if (!list.Contains(u, StringComparer.OrdinalIgnoreCase))
+            if (u.Length >= 4 && !list.Contains(u, StringComparer.OrdinalIgnoreCase))
             {
                 list.Add(u);
             }
         }
-
         if (list.Count == 0)
         {
-            foreach (string def in DefaultP2pRelays.Split(','))
-            {
-                list.Add(def);
-            }
+            list.Add("broker.emqx.io:1883");
+            list.Add("test.mosquitto.org:1883");
         }
         return list;
     }
@@ -376,25 +273,21 @@ public sealed class SettingsStore
                 loaded.QrAuthToken = GenerateSecretToken(16);
                 dirty = true;
             }
-            if (string.IsNullOrWhiteSpace(loaded.P2pRelayServers)
-                || loaded.P2pRelayServers.Contains("public.easytier.top", StringComparison.OrdinalIgnoreCase)
-                || loaded.P2pRelayServers.Contains("public.easytier.cn", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(loaded.P2pRelayServers.Trim(), "tcp://easytier.weiai.org.cn:11010,udp://easytier.weiai.org.cn:11010", StringComparison.OrdinalIgnoreCase))
+            if (loaded.ConfigSchemaVersion < 7)
             {
-                loaded.P2pRelayServers = AppSettings.DefaultP2pRelays;
-                dirty = true;
-            }
-            if (loaded.ConfigSchemaVersion < 6)
-            {
-                // Upgrade to v6.0: Beijing/Shanghai/Nanjing ultra-low-latency relays + in-process NativeStreamHost
-                loaded.TunnelMode = "vpn";
-                loaded.EnableP2pHost = true;
+                // Upgrade to v7.0: UltraLink v7 Zero-VPN Direct P2P + 2K 120Hz UDP Streaming
+                loaded.EnableWanDirect = true;
+                loaded.EnableIpv6P2p = true;
+                loaded.EnableUpnpMapping = true;
                 loaded.UseVirtualDisplay = true;
                 loaded.AutoMatchClientResolution = true;
                 loaded.AutoCloseVirtualDisplayOnDisconnect = true;
-                loaded.P2pRelayServers = AppSettings.DefaultP2pRelays;
-                if (string.IsNullOrWhiteSpace(loaded.RelayRegionPreset)) loaded.RelayRegionPreset = "auto";
-                loaded.ConfigSchemaVersion = 6;
+                loaded.DefaultQualityIndex = 0; // 2K 120Hz
+                loaded.DefaultFps = 120;
+                loaded.PreferHevc = true;
+                if (string.IsNullOrWhiteSpace(loaded.SignalingBrokers))
+                    loaded.SignalingBrokers = AppSettings.DefaultSignalingBrokers;
+                loaded.ConfigSchemaVersion = 7;
                 dirty = true;
             }
             // Migrate legacy virtual_only / virtual_active to virtual_primary (origin 0,0 avoids multi-monitor mixed-DPI fullscreen game touch offset!)
@@ -408,6 +301,7 @@ public sealed class SettingsStore
             loaded.KnownDevices ??= new();
             loaded.RememberedPasswords ??= new();
             loaded.SavedWolDevices ??= new();
+            loaded.QuickLaunchApps ??= new();
 
             if (dirty || !File.Exists(SettingsFilePath))
             {

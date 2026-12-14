@@ -16,11 +16,9 @@ public partial class MainWindow : Window
     private readonly SettingsStore _settings;
     private readonly EmbeddedRuntimeExtractor _extractor;
     private readonly SunshineHostManager _sunshine;
-    private readonly EasyTierManager _easyTier;
-    private readonly IntranetTunnelService _tunnel;
+    private readonly WanDirectEngine _wan;
     private readonly PairingCoordinatorService _coordinator;
     private readonly LanDiscoveryService _discovery;
-    private readonly MoonlightDesktopClient _client;
     private readonly FileTransferService _transfers;
     private readonly Action _exitAction;
 
@@ -30,13 +28,13 @@ public partial class MainWindow : Window
     private readonly HttpClient _previewHttp = new() { Timeout = TimeSpan.FromMilliseconds(1600) };
     private readonly Dictionary<string, System.Windows.Controls.Image> _screenWallImgMap = new();
     private readonly Dictionary<string, TextBlock> _screenWallMetaMap = new();
-    private readonly List<CommunityRelayNode> _communityRelays;
     private bool _screenWallEnabled = true;
     private bool _screenWallBusy = false;
 
     private List<DiscoveredLanHost> _lanHosts = new();
     private List<PairedSunshineClient> _pairedClients = new();
     private DeviceCardModel? _selectedDevice;
+    private DeviceCardModel? _heroDevice;
     private string _deviceFilter = "all";
     private int _currentPage = 0;
     private int _currentSettingsTab = 0;
@@ -72,25 +70,20 @@ public partial class MainWindow : Window
         SettingsStore settings,
         EmbeddedRuntimeExtractor extractor,
         SunshineHostManager sunshine,
-        EasyTierManager easyTier,
-        IntranetTunnelService tunnel,
+        WanDirectEngine wan,
         PairingCoordinatorService coordinator,
         LanDiscoveryService discovery,
-        MoonlightDesktopClient client,
         FileTransferService transfers,
         Action exitAction)
     {
         _settings = settings;
         _extractor = extractor;
         _sunshine = sunshine;
-        _easyTier = easyTier;
-        _tunnel = tunnel;
+        _wan = wan;
         _coordinator = coordinator;
         _discovery = discovery;
-        _client = client;
         _transfers = transfers;
         _exitAction = exitAction;
-        _communityRelays = SystemIntegrationService.GetCommunityRelayNodes();
 
         InitializeComponent();
 
@@ -112,14 +105,10 @@ public partial class MainWindow : Window
         _coordinator.PasscodeAutoRotated += () => Dispatcher.BeginInvoke(RefreshAssistPasscodeDisplay);
         _coordinator.VirtualDisplayStateChanged += () => Dispatcher.BeginInvoke(RefreshDisplayUi);
         _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); });
-        _easyTier.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); });
-        _easyTier.AccountPeersUpdated += () => Dispatcher.BeginInvoke(() => { RenderDevicesAndHomeUi(); _ = RefreshScreenWallAsync(); });
-        _tunnel.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
+        _wan.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
 
         ApplyTheme(string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase));
         LoadAllSettingsToUi();
-        RefreshAccountUi();
-        HighlightRelayRegionPills();
         SwitchPage(0);
         SwitchSettingsTab(0);
         _initializing = false;
@@ -128,8 +117,8 @@ public partial class MainWindow : Window
         _statusTimer.Tick += (_, _) => { UpdateStatusPills(); UpdateControlledHeroUi(); };
         _statusTimer.Start();
 
-        _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        _p2pPollTimer.Tick += async (_, _) => await PollEasyTierStatusAsync();
+        _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+        _p2pPollTimer.Tick += async (_, _) => await PollWanStatusAsync();
         _p2pPollTimer.Start();
 
         _screenWallTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
@@ -140,24 +129,27 @@ public partial class MainWindow : Window
         UpdateControlledHeroUi();
         RefreshDisplayUi();
         RefreshTransfersUi();
-        RenderCommunityRelaysUi();
         RenderPortForwardRulesUi();
         RenderWolDevicesUi();
+        RenderQuickLaunchUi();
         _ = RefreshAllDevicesAsync();
-        _ = PollEasyTierStatusAsync();
-        _ = RefreshScreenWallAsync();
+        _ = PollWanStatusAsync();
+        _ = RefreshHeroPreviewAsync();
     }
 
-    // ==================== THEME ENGINE (NETEASE UU BLUE-WHITE <-> OBSIDIAN BLUE DARK) ====================
+    // ==================== THEME ENGINE (UU COOL-GRAY + WHITE <-> OBSIDIAN DARK) ====================
 
     private void ApplyTheme(bool dark)
     {
         if (dark)
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 17, 30));
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 24, 39));
+            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 17, 30));
             Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 29, 47));
             Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 38));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 24, 40));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 24, 39));
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(26, 36, 54));
             Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 33, 54));
             Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(38, 53, 82));
             Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 42, 66));
@@ -170,17 +162,20 @@ public partial class MainWindow : Window
             Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 179, 255));
             Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(69, 24, 28));
             Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(252, 165, 165));
-            BtnTopTheme.Content = "☀";
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = "☀ 切换浅色极简外观";
         }
         else
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 247, 250));
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 245, 248));
+            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
             Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 249, 252));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
+            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 248, 250));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 245, 248));
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(230, 234, 240));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 239, 244));
             Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(229, 233, 242));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 241, 246));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 236, 239));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 238, 243));
             Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 33, 41));
             Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
             Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 248, 250));
@@ -190,11 +185,12 @@ public partial class MainWindow : Window
             Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
             Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 241, 240));
             Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 63, 63));
-            BtnTopTheme.Content = "🌙";
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = "🌙 切换深色暗夜外观";
         }
         HighlightThemePills();
         HighlightRailButtons();
         HighlightSettingsTabButtons();
+        RenderSidebarMyDevices();
     }
 
     // ==================== INITIALIZATION & SETTINGS SYNC ====================
@@ -202,11 +198,6 @@ public partial class MainWindow : Window
     private void LoadAllSettingsToUi()
     {
         var c = _settings.Current;
-
-        // Sidebar + Hero identity
-        LblSidebarHostName.Text = c.EffectiveDeviceName;
-        LblSidebarDeviceId.Text = $"识别码 {c.FormattedDeviceId}";
-        LblHomeDeviceId.Text = c.FormattedDeviceId;
 
         // Assist page
         SwAllowIncoming.IsChecked = c.AllowIncomingRemote;
@@ -243,11 +234,14 @@ public partial class MainWindow : Window
         SwTermAllowMobile.IsChecked = c.AllowRemoteTerminal;
 
         // Settings -> Tab 0 (常规)
+        SwGenPreventSleep.IsChecked = c.PreventSleep;
+        SwGenLanNoPass.IsChecked = c.AllowLanPasswordless;
         TxtSetDeviceName.Text = c.EffectiveDeviceName;
         SwLaunchOnStartup.IsChecked = SystemIntegrationService.IsLaunchOnStartupEnabled();
         LblSetReceiveFolder.Text = c.EffectiveReceiveFolder;
         LblTransferFolderHint.Text = $"接收文件夹：{c.EffectiveReceiveFolder}";
         SwMinimizeToTray.IsChecked = c.MinimizeToTrayOnClose;
+        CmbCloseBehavior.SelectedIndex = c.MinimizeToTrayOnClose ? 0 : 1;
 
         // Settings -> Tab 1 (外观画面)
         HighlightFpsPills();
@@ -274,17 +268,17 @@ public partial class MainWindow : Window
 
         // Settings -> Tab 4 (网络)
         SwNetLanDiscover.IsChecked = c.EnableLanDiscovery;
-        SwNetP2pHost.IsChecked = c.EnableP2pHost;
+        SwNetP2pHost.IsChecked = c.EnableWanDirect;
         HighlightProtoPills();
         SwNetPreventSleep.IsChecked = c.PreventSleep;
         SwNetLidClose.IsChecked = c.PreventSleepOnLidClose;
 
-        // Settings -> Tab 5 (内置双端虚拟网卡 VPN 中心)
+        // Settings -> Tab 5 (UltraLink v7 异地直连)
         RefreshTunnelUi();
 
-        SwUseCustomRelay.IsChecked = c.UseCustomRelay;
-        TxtCustomRelayAddr.Text = c.CustomRelayAddress;
-        TxtRelayServers.Text = c.P2pRelayServers;
+        SwUseCustomRelay.IsChecked = c.UseCustomUdpRelay;
+        TxtCustomRelayAddr.Text = c.CustomUdpRelayAddr;
+        TxtRelayServers.Text = c.SignalingBrokers;
     }
 
     public void AppendLog(string line)
@@ -306,7 +300,6 @@ public partial class MainWindow : Window
     {
         string txt = _passcodeVisible ? _settings.Current.ConnectPasscode : "••••••";
         TxtPasscode.Text = txt;
-        if (LblHomePasscode != null) LblHomePasscode.Text = txt;
     }
 
     private void RefreshQrVisual()
@@ -316,7 +309,6 @@ public partial class MainWindow : Window
             string url = _coordinator.BuildConnectUrl();
             var bmp = QrMatrixGenerator.RenderWpfBitmap(url, pixelsPerModule: 8, quietModules: 4);
             QrImage.Source = bmp;
-            if (HomeQrImage != null) HomeQrImage.Source = bmp;
         }
         catch (Exception ex)
         {
@@ -324,7 +316,77 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== NAVIGATION ====================
+    // ==================== NAVIGATION & COLLAPSIBLE SIDEBAR ====================
+
+    private void ToggleGroupMyDevices_Click(object sender, RoutedEventArgs e)
+    {
+        bool vis = GroupMyDevicesBody.Visibility == Visibility.Visible;
+        GroupMyDevicesBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
+        ChevMyDevices.Text = vis ? "˅" : "˄";
+    }
+
+    private void ToggleGroupCloud_Click(object sender, RoutedEventArgs e)
+    {
+        bool vis = GroupCloudBody.Visibility == Visibility.Visible;
+        GroupCloudBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
+        ChevCloud.Text = vis ? "˅" : "˄";
+    }
+
+    private void ToggleGroupAssist_Click(object sender, RoutedEventArgs e)
+    {
+        bool vis = GroupAssistBody.Visibility == Visibility.Visible;
+        GroupAssistBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
+        ChevAssist.Text = vis ? "˅" : "˄";
+    }
+
+    private void TopMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (BtnTopMenu.ContextMenu != null)
+        {
+            BtnTopMenu.ContextMenu.PlacementTarget = BtnTopMenu;
+            BtnTopMenu.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void TopStatusBell_Click(object sender, RoutedEventArgs e)
+    {
+        SwitchPage(7);
+        SwitchSettingsTab(7);
+    }
+
+    private void HeroMoreMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (BtnHeroMore.ContextMenu != null)
+        {
+            BtnHeroMore.ContextMenu.PlacementTarget = BtnHeroMore;
+            BtnHeroMore.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void HeroGridMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (BtnHeroGridMore.ContextMenu != null)
+        {
+            BtnHeroGridMore.ContextMenu.PlacementTarget = BtnHeroGridMore;
+            BtnHeroGridMore.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e) => CopyInviteToClipboard();
+
+    private async void HeroPreview_Click(object sender, MouseButtonEventArgs e)
+    {
+        var dev = _heroDevice;
+        if (dev != null && !dev.IsSelf && dev.IsPc)
+        {
+            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, "");
+        }
+        else
+        {
+            SwitchPage(2);
+            QrAssistCard.Visibility = Visibility.Visible;
+        }
+    }
 
     private void SwitchPage(int idx)
     {
@@ -338,13 +400,11 @@ public partial class MainWindow : Window
         PageTerminal.Visibility = idx == 6 ? Visibility.Visible : Visibility.Collapsed;
         PageSettings.Visibility = idx == 7 ? Visibility.Visible : Visibility.Collapsed;
 
-        // Top center shows live status pill normally, or 8-tab Settings bar on Settings page
-        TopStatusPill.Visibility = idx == 7 ? Visibility.Collapsed : Visibility.Visible;
-        TopSettingsBar.Visibility = idx == 7 ? Visibility.Visible : Visibility.Collapsed;
-
         HighlightRailButtons();
+        RenderSidebarMyDevices();
 
         if (idx == 0 || idx == 1) _ = RefreshAllDevicesAsync();
+        if (idx == 0) _ = RefreshHeroPreviewAsync();
         if (idx == 4 || idx == 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
         if (idx == 5) RenderWolDevicesUi();
@@ -352,17 +412,26 @@ public partial class MainWindow : Window
 
     private void HighlightRailButtons()
     {
-        var softBg = (System.Windows.Media.Brush)Resources["AccentSoftBrush"];
-        var activeFg = (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"];
-        var idleFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
-        System.Windows.Controls.Button[] btns = { RailBtn0, RailBtn1, RailBtn2, RailBtn3, RailBtn4, RailBtn5, RailBtn6, RailBtn7 };
-        for (int i = 0; i < btns.Length; i++)
+        var activeBg = (System.Windows.Media.Brush)Resources["SidebarActiveBrush"];
+        var primaryFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+
+        void StyleNav(System.Windows.Controls.Button? btn, Border? bar, bool active)
         {
-            bool active = i == _currentPage;
-            btns[i].Background = active ? softBg : System.Windows.Media.Brushes.Transparent;
-            btns[i].Foreground = active ? activeFg : idleFg;
-            btns[i].FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+            if (btn != null)
+            {
+                btn.Background = active ? activeBg : System.Windows.Media.Brushes.Transparent;
+                btn.Foreground = primaryFg;
+                btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+            if (bar != null) bar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        StyleNav(RailBtn1, AccentBarDevices, _currentPage == 1);
+        StyleNav(RailBtn2, AccentBarAssist, _currentPage == 2);
+        StyleNav(RailBtn3, AccentBarTransfer, _currentPage == 3);
+        StyleNav(RailBtn4, AccentBarVdd, _currentPage == 4);
+        StyleNav(RailBtn5, AccentBarWol, _currentPage == 5);
+        StyleNav(RailBtn7, AccentBarSettings, _currentPage == 7);
     }
 
     private void SwitchSettingsTab(int tabIdx)
@@ -373,18 +442,6 @@ public partial class MainWindow : Window
         {
             panels[i].Visibility = i == tabIdx ? Visibility.Visible : Visibility.Collapsed;
         }
-        string[] subs =
-        {
-            "常规基础配置：设备名、开机自启与接收目录",
-            "画质帧率、主题外观、显卡硬编与虚拟屏隐私策略",
-            "虚拟按键盘、鼠标灵敏度与快捷键映射",
-            "访问密码、自动锁屏、传输权限与已配对设备安全管控",
-            "局域网发现、传输协议、远程开机 WoL 与防休眠",
-            "内置双端同网段虚拟网卡 VPN（电脑 Wintun + 手机 VpnService 10.144.88.0/24 直连）",
-            "自定义 TCP / UDP 端口转发规则",
-            "月光闪连内核版本信息与实时运行日志"
-        };
-        LblSettingsSubtitle.Text = subs[Math.Clamp(tabIdx, 0, subs.Length - 1)];
         HighlightSettingsTabButtons();
 
         if (tabIdx == 1) RefreshDisplayUi();
@@ -396,13 +453,14 @@ public partial class MainWindow : Window
     private void HighlightSettingsTabButtons()
     {
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
+        var activeFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
         var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
         System.Windows.Controls.Button[] btns = { BtnSetTab0, BtnSetTab1, BtnSetTab2, BtnSetTab3, BtnSetTab4, BtnSetTab5, BtnSetTab6, BtnSetTab7 };
         for (int i = 0; i < btns.Length; i++)
         {
             bool active = i == _currentSettingsTab;
-            btns[i].Background = active ? accent : System.Windows.Media.Brushes.Transparent;
-            btns[i].Foreground = active ? System.Windows.Media.Brushes.White : idleFg;
+            btns[i].Foreground = active ? activeFg : idleFg;
+            btns[i].BorderBrush = active ? accent : System.Windows.Media.Brushes.Transparent;
             btns[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
@@ -427,63 +485,59 @@ public partial class MainWindow : Window
     private void QuickGoWol_Click(object sender, RoutedEventArgs e) => SwitchPage(5);
     private void QuickGoTerminal_Click(object sender, RoutedEventArgs e) => SwitchPage(6);
     private void QuickGoTunnel_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(5); }
+    private void QuickGoPortForward_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(6); }
     private void SidebarQuickP2p_Click(object sender, MouseButtonEventArgs e) { SwitchPage(7); SwitchSettingsTab(5); }
     private void QuickGoSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(7);
     private void QuickGoSecurity_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(3); }
 
-    // ==================== LIVE STATUS & EASYTIER POLLING ====================
+    // ==================== LIVE STATUS & ULTRALINK v7 POLLING ====================
 
-    private async Task PollEasyTierStatusAsync()
+    private Task PollWanStatusAsync()
     {
-        if (_pollingP2p) return;
+        if (_pollingP2p) return Task.CompletedTask;
         _pollingP2p = true;
         try
         {
-            if (_easyTier.IsHostRunning)
-            {
-                await _easyTier.QueryHostPeersSummaryAsync();
-                Dispatcher.Invoke(UpdateStatusPills);
-            }
+            Dispatcher.Invoke(() => { UpdateStatusPills(); RefreshTunnelUi(); });
         }
         catch { }
         finally { _pollingP2p = false; }
+        return Task.CompletedTask;
     }
 
     private void UpdateStatusPills()
     {
         if (_sunshine.IsReady)
         {
-            TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 185, 129));
-            string privTag = SystemIntegrationService.IsRunningAsAdministrator() ? " · 🛡高权限" : " · ⚠普通权限";
-            LblTopStatus.Text = _sunshine.IsSessionActive ? $"远程串流中{privTag}" : $"在线 · {_settings.Current.EffectiveDeviceName}{privTag}";
+            TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
+            string privTag = SystemIntegrationService.IsRunningAsAdministrator() ? "高权限" : "普通权限";
+            BtnTopStatusBell.ToolTip = $"UltraLink v7 就绪 ({privTag}) · {_wan.StatusBadgeText} · 点击查看日志";
         }
         else if (_sunshine.IsRunning)
         {
             TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-            LblTopStatus.Text = "串流内核初始化中...";
+            BtnTopStatusBell.ToolTip = "串流内核初始化中...";
         }
         else
         {
             TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68));
-            LblTopStatus.Text = "串流内核未运行";
+            BtnTopStatusBell.ToolTip = "串流内核未运行";
         }
 
-        if (_easyTier.IsVirtualNicReady && _easyTier.IsHostRunning)
+        if (_wan.IsHostRunning && _settings.Current.EnableWanDirect && (!string.IsNullOrEmpty(_wan.PublicIpv6) || !string.IsNullOrEmpty(_wan.StunPublicIpv4)))
         {
-            TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 185, 129));
-            LblTopP2p.Text = _easyTier.HasDirectP2pClient
-                ? $"VPN 同网段 P2P ({_easyTier.BestRelayLatency})"
-                : $"VPN 就绪 (10.144.88.1)";
+            TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
+            LblSidebarP2pBadge.Text = _wan.StatusBadgeText;
         }
-        else if (_easyTier.IsHostRunning)
+        else if (_wan.IsHostRunning && _settings.Current.EnableWanDirect)
         {
             TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
-            LblTopP2p.Text = "VPN 虚拟网卡初始化中...";
+            LblSidebarP2pBadge.Text = "直连探测中...";
         }
         else
         {
             TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            LblTopP2p.Text = _tunnel.GetTopStatusBadgeText();
+            LblSidebarP2pBadge.Text = "仅局域网";
         }
 
         LblSetEncoderBadge.Text = $"● {_sunshine.DetectedEncoderSummary}";
@@ -496,8 +550,6 @@ public partial class MainWindow : Window
         if (HeroControlledBanner == null) return;
         bool controlled = _sunshine.IsClientStreaming;
         HeroControlledBanner.Visibility = controlled ? Visibility.Visible : Visibility.Collapsed;
-        ActiveControlledCard.Visibility = controlled ? Visibility.Visible : Visibility.Collapsed;
-        HeroStandbyBanner.Visibility = controlled ? Visibility.Collapsed : Visibility.Visible;
 
         if (controlled)
         {
@@ -508,57 +560,48 @@ public partial class MainWindow : Window
             string ts = elapsed.ToString(@"hh\:mm\:ss");
             LblControlledTimer.Text = ts;
             string client = string.IsNullOrWhiteSpace(_sunshine.ActiveClientLabel) ? "远程控制端" : _sunshine.ActiveClientLabel;
-            LblActiveClientName.Text = client;
-            LblActiveClientDuration.Text = $"远程控制 · 连接时长 {ts}";
 
             var vdd = VirtualDisplayManager.InspectStatus();
             LblControlledSub.Text = vdd.HasActiveMttVdd
                 ? $"当前设备 {client} 正在远控 · 虚拟屏 {vdd.ActiveVirtualDisplayName} ({vdd.ActiveVirtualMode})"
-                : $"当前有 1 台设备 ({client}) 正在控制此电脑";
+                : $"当前设备 {client} 正在控制此电脑";
         }
     }
 
     private void UpdateHomeP2pSummaryUi()
     {
-        if (LblHomeP2pSummary == null) return;
-        string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "物理网卡直连";
-        string nat = string.IsNullOrWhiteSpace(_easyTier.DetectedNatType) ? "探测中" : _easyTier.DetectedNatType;
-        string lat = string.IsNullOrWhiteSpace(_easyTier.BestRelayLatency) ? "" : $" · 信令 {_easyTier.BestRelayLatency}";
-        string nicTag = _easyTier.IsVirtualNicReady ? "MoonShineVPN 10.144.88.1 已就绪" : _easyTier.VirtualNicStatusText;
-
-        LblHomeP2pSummary.Text = _easyTier.IsHostRunning
-            ? $"🛡 {nicTag} · NAT={nat}{lat} · {bypass}"
-            : _tunnel.GetTopStatusBadgeText();
-
-        LblHomeQuickP2p.Text = _easyTier.IsVirtualNicReady
-            ? $"10.144.88.1{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " · " + _easyTier.BestRelayLatency)}"
-            : (_easyTier.IsHostRunning ? "初始化虚拟网卡..." : "点击开启 VPN");
-
-        if (LblSidebarP2pBadge != null)
+        if (LblHeroQuickCode != null)
         {
-            LblSidebarP2pBadge.Text = _easyTier.IsVirtualNicReady
-                ? $"10.144.88.1 · {nat}{(string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : " " + _easyTier.BestRelayLatency)}"
-                : (_easyTier.IsHostRunning ? "虚拟网卡启动中..." : _tunnel.GetTopStatusBadgeText());
+            var dev = _heroDevice;
+            string code = dev != null && !string.IsNullOrEmpty(dev.DeviceCode)
+                ? (dev.DeviceCode.Length == 9 ? $"{dev.DeviceCode[..3]} {dev.DeviceCode[3..6]} {dev.DeviceCode[6..9]}" : dev.DeviceCode)
+                : _settings.Current.FormattedDeviceId;
+            LblHeroQuickCode.Text = $"识别码 {code}";
+        }
+        if (LblHeroVpnTag != null)
+        {
+            LblHeroVpnTag.Text = $" · {_wan.StatusBadgeText}";
         }
     }
 
     private void UpdateHomeFeatureCardsUi()
     {
-        if (LblHomeQuickPrivacy != null)
+        if (MenuHeroPrivacy != null)
         {
-            LblHomeQuickPrivacy.Text = _settings.Current.PrivacyBlackScreen ? "● 已开启防窥黑屏" : "未开启 · 点击切换";
+            MenuHeroPrivacy.Header = _settings.Current.PrivacyBlackScreen ? "🙈 关闭防窥黑屏（当前已开启）" : "🙈 开启防窥黑屏";
         }
-        if (LblHomeQuickMute != null)
+        if (MenuHeroMute != null)
         {
-            LblHomeQuickMute.Text = _hostMutedUi ? "● 本机已静音" : "点击静音电脑";
+            MenuHeroMute.Header = _hostMutedUi ? "🔊 恢复本机声音（当前已静音）" : "🔇 被控端静音";
         }
-        if (LblHomeQuickVdd != null)
+        if (LblHeroVddPill != null)
         {
-            LblHomeQuickVdd.Text = _settings.Current.AutoCloseVirtualDisplayOnDisconnect
-                ? "● 连接自启 / 断开自关"
-                : "常驻手动模式";
+            LblHeroVddPill.Text = _settings.Current.AutoCloseVirtualDisplayOnDisconnect ? "自动" : "手动";
         }
     }
+
+    private void QuickTogglePrivacyMenu_Click(object sender, RoutedEventArgs e) => QuickTogglePrivacy_Click(sender, null!);
+    private void QuickToggleMuteMenu_Click(object sender, RoutedEventArgs e) => QuickToggleMute_Click(sender, null!);
 
     private async void DisconnectAllRemote_Click(object sender, RoutedEventArgs e)
     {
@@ -646,28 +689,7 @@ public partial class MainWindow : Window
             LastSeenUtc = DateTime.UtcNow
         });
 
-        // 2. Same-Account Online PCs discovered via Encrypted Account Mesh VPN
-        foreach (var peer in _easyTier.AccountPeers)
-        {
-            if (list.Any(x => !string.IsNullOrEmpty(peer.DeviceId) && x.DeviceCode == peer.DeviceId)) continue;
-            string routeNote = peer.IsDirectP2p
-                ? $"同账号 P2P{(peer.LatencyMs > 0 ? $" · {peer.LatencyMs}ms" : "")}"
-                : $"同账号中继{(peer.LatencyMs > 0 ? $" · {peer.LatencyMs}ms" : "")}";
-            list.Add(new DeviceCardModel
-            {
-                Id = "acct_" + peer.DeviceId,
-                Name = string.IsNullOrWhiteSpace(peer.HostName) ? $"同账号电脑 {peer.DeviceId}" : peer.HostName,
-                Remark = routeNote,
-                OsType = "Windows",
-                Version = "同账号直连",
-                Address = peer.VpnIp,
-                DeviceCode = peer.DeviceId,
-                IsOnline = true,
-                LastSeenUtc = DateTime.UtcNow
-            });
-        }
-
-        // 3. Other discovered LAN PCs
+        // 2. Other discovered LAN PCs
         foreach (var h in _lanHosts.Where(x => !x.IsSelf))
         {
             if (list.Any(x => !string.IsNullOrEmpty(h.DeviceId) && x.DeviceCode == h.DeviceId)) continue;
@@ -745,83 +767,14 @@ public partial class MainWindow : Window
         KpiOnlineDevices.Text = online.ToString();
         KpiPcDevices.Text = pcs.ToString();
         KpiMobileDevices.Text = mobiles.ToString();
-        LblConsoleOnlineCount.Text = $"{online} 台在线 · 共 {total} 台设备";
-        LblTileOnline.Text = online.ToString();
-        LblHomeSummaryPill.Text = $"{total} 台设备 · {online} 台在线 · 识别码 {_settings.Current.FormattedDeviceId}";
 
-        // Home Console mini list
-        ConsoleDeviceListPanel.Children.Clear();
-        foreach (var dev in all.Take(6))
+        var pcList = all.Where(d => d.IsPc).ToList();
+        if (_heroDevice == null || !pcList.Any(d => d.Id == _heroDevice.Id))
         {
-            var rowBorder = new Border
-            {
-                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
-                BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(0, 0, 0, 7),
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var sp = new StackPanel();
-            sp.Children.Add(new TextBlock
-            {
-                Text = $"{(dev.IsPc ? "🖥" : "📱")} {dev.Name}" + (dev.IsSelf ? " (本机)" : ""),
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            sp.Children.Add(new TextBlock
-            {
-                Text = $"{(dev.IsOnline ? "● 在线" : "○ 离线")} · {dev.OsType}" + (string.IsNullOrEmpty(dev.Address) ? "" : $" · {dev.Address}"),
-                FontSize = 11,
-                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-            grid.Children.Add(sp);
-
-            if (!dev.IsSelf && dev.IsPc)
-            {
-                var btnGo = new System.Windows.Controls.Button
-                {
-                    Content = "远控",
-                    Style = (Style)FindResource("GtPrimaryBtn"),
-                    Padding = new Thickness(10, 4, 10, 4),
-                    FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                btnGo.Click += async (_, _) => await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, "");
-                Grid.SetColumn(btnGo, 1);
-                grid.Children.Add(btnGo);
-            }
-
-            rowBorder.Child = grid;
-            rowBorder.MouseLeftButtonUp += (_, _) => { _selectedDevice = dev; SwitchPage(1); RenderDeviceDetailDrawer(); };
-            ConsoleDeviceListPanel.Children.Add(rowBorder);
+            _heroDevice = pcList.FirstOrDefault();
         }
-
-        // Home Main Canvas (show other devices if present, else clean GT empty state)
-        var others = all.Where(d => !d.IsSelf).ToList();
-        HomeDevicesWrap.Children.Clear();
-        if (others.Count == 0)
-        {
-            HomeEmptyCanvas.Visibility = Visibility.Visible;
-            HomeDeviceScroll.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            HomeEmptyCanvas.Visibility = Visibility.Collapsed;
-            HomeDeviceScroll.Visibility = Visibility.Visible;
-            foreach (var dev in others)
-            {
-                HomeDevicesWrap.Children.Add(BuildDeviceCardElement(dev, width: 250));
-            }
-        }
+        RenderSidebarMyDevices(pcList);
+        RenderSelectedDeviceHero();
 
         // Device Management filtered list
         string q = (TxtDevSearch.Text ?? "").Trim();
@@ -840,7 +793,7 @@ public partial class MainWindow : Window
         DeviceCardsWrap.Children.Clear();
         foreach (var dev in filtered)
         {
-            DeviceCardsWrap.Children.Add(BuildDeviceCardElement(dev, width: 256));
+            DeviceCardsWrap.Children.Add(BuildDeviceCardElement(dev, width: 242));
         }
 
         if (_selectedDevice == null || !all.Any(d => d.Id == _selectedDevice.Id))
@@ -849,6 +802,246 @@ public partial class MainWindow : Window
         }
         HighlightFilterPills();
         RenderDeviceDetailDrawer();
+    }
+
+    private void RenderSidebarMyDevices(List<DeviceCardModel>? pcs = null)
+    {
+        if (SidebarMyDevicesPanel == null) return;
+        pcs ??= BuildUnifiedDeviceList().Where(d => d.IsPc).ToList();
+        if (_heroDevice == null || !pcs.Any(d => d.Id == _heroDevice.Id))
+        {
+            _heroDevice = pcs.FirstOrDefault();
+        }
+
+        SidebarMyDevicesPanel.Children.Clear();
+        var activeBg = (System.Windows.Media.Brush)Resources["SidebarActiveBrush"];
+        var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
+        var textPrimary = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+        var onlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
+        var offlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 178, 193));
+
+        foreach (var pc in pcs)
+        {
+            bool isSelected = _currentPage == 0 && _heroDevice != null && _heroDevice.Id == pc.Id;
+            var wrapper = new Grid { Margin = new Thickness(0, 1.5, 0, 1.5) };
+
+            if (isSelected)
+            {
+                wrapper.Children.Add(new Border
+                {
+                    Width = 3,
+                    Height = 18,
+                    CornerRadius = new CornerRadius(1.5),
+                    Background = accent,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(-10, 0, 0, 0)
+                });
+            }
+
+            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            // Windows 4-pane square icon
+            var winBadge = new Border
+            {
+                Width = 15,
+                Height = 15,
+                CornerRadius = new CornerRadius(3),
+                Background = pc.IsOnline ? onlineIconBrush : offlineIconBrush,
+                Margin = new Thickness(0, 0, 10, 0),
+                Child = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M3,3 L7,3 L7,7 L3,7 Z M9,3 L13,3 L13,7 L9,7 Z M3,9 L7,9 L7,13 L3,13 Z M9,9 L13,9 L13,13 L9,13 Z"),
+                    Fill = System.Windows.Media.Brushes.White,
+                    Width = 9,
+                    Height = 9,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            row.Children.Add(winBadge);
+            row.Children.Add(new TextBlock
+            {
+                Text = pc.Name,
+                FontSize = 13,
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = textPrimary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 130,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var btn = new System.Windows.Controls.Button
+            {
+                Style = (Style)FindResource("UuNavBtn"),
+                Background = isSelected ? activeBg : System.Windows.Media.Brushes.Transparent,
+                Content = row
+            };
+            var captured = pc;
+            btn.Click += (_, _) =>
+            {
+                _heroDevice = captured;
+                SwitchPage(0);
+                RenderSelectedDeviceHero();
+                _ = RefreshHeroPreviewAsync();
+            };
+            wrapper.Children.Add(btn);
+            SidebarMyDevicesPanel.Children.Add(wrapper);
+        }
+    }
+
+    private void RenderSelectedDeviceHero()
+    {
+        var dev = _heroDevice;
+        if (dev == null || LblHeroDeviceName == null) return;
+
+        LblHeroDeviceName.Text = dev.Name;
+        if (dev.IsOnline)
+        {
+            BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 255, 234));
+            LblHeroStatus.Text = "在线";
+            LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
+        }
+        else
+        {
+            BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 239, 243));
+            LblHeroStatus.Text = "离线";
+            LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
+        }
+
+        BtnHeroEnterDesktop.Visibility = !dev.IsSelf && dev.IsPc ? Visibility.Visible : Visibility.Collapsed;
+        LblHeroPreviewHint.Text = dev.IsSelf
+            ? $"本机实时桌面 · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接"
+            : $"{dev.Address} · {(string.IsNullOrEmpty(dev.Remark) ? "点击画面进入 120Hz 远控" : dev.Remark)}";
+        UpdateHomeP2pSummaryUi();
+    }
+
+    private void RenderQuickLaunchUi()
+    {
+        if (QuickLaunchEmptyState == null || QuickLaunchWrapPanel == null) return;
+        var apps = _settings.Current.QuickLaunchApps;
+        if (apps.Count == 0)
+        {
+            QuickLaunchEmptyState.Visibility = Visibility.Visible;
+            QuickLaunchWrapPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        QuickLaunchEmptyState.Visibility = Visibility.Collapsed;
+        QuickLaunchWrapPanel.Visibility = Visibility.Visible;
+        QuickLaunchWrapPanel.Children.Clear();
+
+        var cardBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
+        var border = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
+        var textPrimary = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+        var textSub = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
+
+        foreach (var app in apps.ToList())
+        {
+            var tile = new Border
+            {
+                Width = 96,
+                Height = 96,
+                Background = cardBg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Margin = new Thickness(0, 0, 12, 12),
+                Padding = new Thickness(8),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = $"{app.Name}\n左键启动 · 右键移除"
+            };
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+            sp.Children.Add(new Border
+            {
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(10),
+                Background = (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(app.IconEmoji) ? "🚀" : app.IconEmoji,
+                    FontSize = 18,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+            sp.Children.Add(new TextBlock
+            {
+                Text = app.Name,
+                FontSize = 11.5,
+                Foreground = textPrimary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 80,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 8, 0, 0)
+            });
+            tile.Child = sp;
+
+            var captured = app;
+            tile.MouseLeftButtonUp += (_, _) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = captured.ExePath, Arguments = captured.Args ?? "", UseShellExecute = true });
+                    AppendLog($"[快速启动] 已启动 {captured.Name}");
+                }
+                catch (Exception ex)
+                {
+                    System.Windows.MessageBox.Show($"启动 {captured.Name} 失败：{ex.Message}", "快速启动", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
+            var ctx = new ContextMenu();
+            var delItem = new MenuItem { Header = $"移除「{captured.Name}」" };
+            delItem.Click += (_, _) =>
+            {
+                _settings.Current.QuickLaunchApps.RemoveAll(x => x.Id == captured.Id);
+                _settings.Save();
+                RenderQuickLaunchUi();
+            };
+            ctx.Items.Add(delItem);
+            tile.ContextMenu = ctx;
+            QuickLaunchWrapPanel.Children.Add(tile);
+        }
+
+        // Trailing compact "+ 添加" tile
+        var addTile = new Border
+        {
+            Width = 96,
+            Height = 96,
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderBrush = border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 0, 12, 12),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        var addSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+        addSp.Children.Add(new TextBlock { Text = "+", FontSize = 22, Foreground = textSub, HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
+        addSp.Children.Add(new TextBlock { Text = "添加", FontSize = 11.5, Foreground = textSub, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+        addTile.Child = addSp;
+        addTile.MouseLeftButtonUp += AddQuickLaunchApp_Click;
+        QuickLaunchWrapPanel.Children.Add(addTile);
+    }
+
+    private void AddQuickLaunchApp_Click(object sender, MouseButtonEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要添加到快速启动的程序或快捷方式",
+            Filter = "应用程序与快捷方式 (*.exe;*.lnk;*.bat;*.url)|*.exe;*.lnk;*.bat;*.url|所有文件 (*.*)|*.*"
+        };
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+            _settings.Current.QuickLaunchApps.Add(new QuickLaunchAppItem
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? "应用" : name,
+                ExePath = dlg.FileName,
+                IconEmoji = "🚀"
+            });
+            _settings.Save();
+            RenderQuickLaunchUi();
+        }
     }
 
     private Border BuildDeviceCardElement(DeviceCardModel dev, double width)
@@ -1030,7 +1223,7 @@ public partial class MainWindow : Window
         _settings.Save();
         await RefreshAllDevicesAsync();
         await RefreshPairedCountAsync();
-        System.Windows.MessageBox.Show("已清空所有历史配对证书！现在用手机直接点击连接即可重新秒连。", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+        System.Windows.MessageBox.Show("已清空所有历史配对证书！现在用手机直接点击连接即可重新秒连。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ==================== VIRTUAL DISPLAY ====================
@@ -1044,23 +1237,14 @@ public partial class MainWindow : Window
 
             if (st.HasActiveVirtualDisplay)
             {
-                LblTileVdd.Text = "已就绪";
-                LblHomeVddBadge.Text = st.Supports2k120 ? "2K 120Hz" : "已开启";
-                LblHomeVddDesc.Text = $"当前虚拟屏 {st.ActiveVirtualDisplayName} ({st.ActiveVirtualMode}) 已就绪并绑定至 Sunshine。";
                 LblSetVddBadge.Text = $"● 已开启 ({st.ActiveVirtualMode})";
             }
             else if (st.DriverNodeInstalled)
             {
-                LblTileVdd.Text = "自动待机";
-                LblHomeVddBadge.Text = "连接自启";
-                LblHomeVddDesc.Text = "虚拟屏驱动已就绪：手机连接时将自动开启并匹配手机全屏分辨率，断开连接后自动关闭恢复实体屏。";
                 LblSetVddBadge.Text = "○ 待机中 (连接自动开启)";
             }
             else
             {
-                LblTileVdd.Text = "未安装";
-                LblHomeVddBadge.Text = "推荐";
-                LblHomeVddDesc.Text = "完美适配手机原生满屏无黑边与 2K 120Hz 高刷，支持独立隐私黑屏，稳定不掉线。";
                 LblSetVddBadge.Text = "○ 未安装";
             }
 
@@ -1140,7 +1324,7 @@ public partial class MainWindow : Window
             }
             else if (ok)
             {
-                System.Windows.MessageBox.Show("虚拟屏驱动与 2K 120Hz 配置已写入，若未立即出现请在 Windows 显示设置中确认。", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+                System.Windows.MessageBox.Show("虚拟屏驱动与 2K 120Hz 配置已写入，若未立即出现请在 Windows 显示设置中确认。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
         catch (Exception ex)
@@ -1172,7 +1356,7 @@ public partial class MainWindow : Window
         if (ok)
         {
             AppendLog($"已将虚拟屏 {st.ActiveVirtualDisplayName} 切换为 {w}×{h} @ {hz}Hz");
-            System.Windows.MessageBox.Show($"已成功将虚拟屏切换为 {w}×{h} @ {hz}Hz！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show($"已成功将虚拟屏切换为 {w}×{h} @ {hz}Hz！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else
         {
@@ -1228,7 +1412,7 @@ public partial class MainWindow : Window
             RefreshDisplayUi();
             UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
-            System.Windows.MessageBox.Show("已恢复为本机单物理显示器模式！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("已恢复为本机单物理显示器模式！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { AppendLog("恢复单物理屏异常: " + ex.Message); }
     }
@@ -1255,7 +1439,7 @@ public partial class MainWindow : Window
             _settings.Save();
             await _sunshine.RestartAsync();
             RefreshDisplayUi();
-            System.Windows.MessageBox.Show("显示策略已保存，Sunshine 串流内核已重载生效！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("显示策略已保存，Sunshine 串流内核已重载生效！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -1270,7 +1454,6 @@ public partial class MainWindow : Window
     private void RefreshTransfersUi()
     {
         var recs = _transfers.GetRecordsSnapshot();
-        LblTileTransfers.Text = recs.Count.ToString();
         TransferListPanel.Children.Clear();
         if (recs.Count == 0)
         {
@@ -1443,11 +1626,11 @@ public partial class MainWindow : Window
 
     private void CopyInviteToClipboard()
     {
-        string text = $"【月光闪连 MoonShineLink v2.0】\n识别码: {_settings.Current.FormattedDeviceId}\n临时密码: {_settings.Current.ConnectPasscode}\n扫码链接: {_coordinator.BuildConnectUrl()}";
+        string text = $"【星驰远控 NovaLink v2.0】\n识别码: {_settings.Current.FormattedDeviceId}\n临时密码: {_settings.Current.ConnectPasscode}\n扫码链接: {_coordinator.BuildConnectUrl()}";
         try
         {
             System.Windows.Clipboard.SetText(text);
-            System.Windows.MessageBox.Show("已复制本机识别码、密码与连接链接到剪贴板！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("已复制本机识别码、密码与连接链接到剪贴板！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }
     }
@@ -1489,37 +1672,28 @@ public partial class MainWindow : Window
 
     private async Task StartDesktopStreamAsync(string? lanIp, string? deviceId, string? auth)
     {
-        _settings.Current.DefaultQualityIndex = CmbQuality.SelectedIndex;
+        int qualIdx = CmbQuality.SelectedIndex >= 0 ? CmbQuality.SelectedIndex : 0;
+        _settings.Current.DefaultQualityIndex = qualIdx;
         _settings.Save();
 
         try
         {
-            string targetHost = (lanIp ?? "").Trim();
+            string targetIp = (lanIp ?? "").Trim();
             string cleanDevId = new string((deviceId ?? "").Where(char.IsDigit).ToArray());
-            string acctAuth = _settings.Current.AccountLoggedIn ? _settings.Current.AccountAuthToken : "";
+            string? knownIpv6 = null;
+            int udpPort = UltraLinkProtocol.DefaultUdpPort;
 
-            // Resolve remote PC via Account Mesh or on-demand EasyTier VPN tunnel if IP isn't provided
-            if (string.IsNullOrWhiteSpace(targetHost) && cleanDevId.Length == 9)
-            {
-                var acctPeer = _easyTier.AccountPeers.FirstOrDefault(p => string.Equals(p.DeviceId, cleanDevId, StringComparison.Ordinal));
-                if (acctPeer != null && !string.IsNullOrWhiteSpace(acctPeer.VpnIp))
-                {
-                    targetHost = acctPeer.VpnIp;
-                }
-                else
-                {
-                    AppendLog($"正在通过内置 VPN 组网连接远端电脑 {cleanDevId}...");
-                    targetHost = await _easyTier.StartClientTunnelToRemoteAsync(cleanDevId);
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(targetHost))
+            if (string.IsNullOrWhiteSpace(targetIp) && cleanDevId.Length != 9)
             {
                 throw new InvalidOperationException("请先输入对方电脑 IP 或 9 位识别码");
             }
 
-            string title = !string.IsNullOrEmpty(cleanDevId) ? $"电脑 {cleanDevId}" : targetHost;
-            var viewer = new RemoteViewerWindow(targetHost, NativeStreamHost.ControlTcpPort, auth ?? "", acctAuth, title)
+            AppendLog($"[UltraLink v7] 正在建立直连通道 ({(cleanDevId.Length == 9 ? cleanDevId : targetIp)})...");
+            var transport = await _wan.PunchToRemoteDeviceAsync(cleanDevId, targetIp, knownIpv6, udpPort);
+            AppendLog($"[UltraLink v7] 直连成功 ({transport.RouteTag}, RTT={transport.InitialRttMs}ms)，启动 2K 120Hz 画面...");
+
+            string title = !string.IsNullOrEmpty(cleanDevId) ? $"电脑 {cleanDevId}" : targetIp;
+            var viewer = new RemoteViewerWindow(transport, auth ?? "", "", title, qualIdx)
             {
                 Owner = this
             };
@@ -1528,7 +1702,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             AppendLog("发起远控失败: " + ex.Message);
-            System.Windows.MessageBox.Show("连接失败：\n" + ex.Message, "月光闪连", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show("连接失败：\n" + ex.Message, "星驰远控", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1540,11 +1714,40 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(name)) return;
         _settings.Current.DeviceName = name;
         _settings.Save();
-        LblSidebarHostName.Text = name;
+        RenderDevicesAndHomeUi();
         RefreshQrVisual();
         UpdateStatusPills();
         AppendLog($"设备名已更新为：{name}");
-        System.Windows.MessageBox.Show($"设备名已保存为「{name}」！", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+        System.Windows.MessageBox.Show($"设备名已保存为「{name}」！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void SwGenPreventSleep_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool on = SwGenPreventSleep.IsChecked == true;
+        _settings.Current.PreventSleep = on;
+        SwNetPreventSleep.IsChecked = on;
+        SwWolPreventSleep.IsChecked = on;
+        _settings.Save();
+        SystemIntegrationService.ApplyPreventSleep(on);
+    }
+
+    private void SwGenLanNoPass_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool on = SwGenLanNoPass.IsChecked == true;
+        _settings.Current.AllowLanPasswordless = on;
+        SwSecLanNoPass.IsChecked = on;
+        _settings.Save();
+    }
+
+    private void CmbCloseBehavior_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || CmbCloseBehavior == null) return;
+        bool toTray = CmbCloseBehavior.SelectedIndex == 0;
+        _settings.Current.MinimizeToTrayOnClose = toTray;
+        SwMinimizeToTray.IsChecked = toTray;
+        _settings.Save();
     }
 
     private void SwLaunchOnStartup_Click(object sender, RoutedEventArgs e)
@@ -1585,12 +1788,13 @@ public partial class MainWindow : Window
         c.AllowIncomingRemote = SwSecAllowIncoming.IsChecked == true;
         SwAllowIncoming.IsChecked = c.AllowIncomingRemote;
         c.AllowLanPasswordless = SwSecLanNoPass.IsChecked == true;
+        SwGenLanNoPass.IsChecked = c.AllowLanPasswordless;
         c.AutoLockOnDisconnect = SwSecAutoLock.IsChecked == true;
         c.AllowFileTransfer = SwSecAllowFiles.IsChecked == true;
         c.AllowRemotePower = SwSecAllowPower.IsChecked == true;
         c.AllowRemoteTerminal = SwSecAllowTerm.IsChecked == true;
         SwTermAllowMobile.IsChecked = c.AllowRemoteTerminal;
-        c.UseCustomRelay = SwUseCustomRelay.IsChecked == true;
+        c.UseCustomUdpRelay = SwUseCustomRelay.IsChecked == true;
         c.RunAsAdminForGameInput = SwRunAsAdmin.IsChecked == true;
         _settings.Save();
     }
@@ -1614,7 +1818,7 @@ public partial class MainWindow : Window
     {
         if (SystemIntegrationService.IsRunningAsAdministrator())
         {
-            System.Windows.MessageBox.Show("当前已处于管理员高权限模式，可正常穿透所有全屏游戏输入。", "月光闪连", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("当前已处于管理员高权限模式，可正常穿透所有全屏游戏输入。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         _settings.Current.RunAsAdminForGameInput = true;
@@ -1729,11 +1933,11 @@ public partial class MainWindow : Window
     private void SwNetP2pHost_Click(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
-        _settings.Current.EnableP2pHost = SwNetP2pHost.IsChecked == true;
+        _settings.Current.EnableWanDirect = SwNetP2pHost.IsChecked == true;
         _settings.Save();
-        if (_settings.Current.EnableP2pHost) { _easyTier.StartHostNode(); _ = PollEasyTierStatusAsync(); }
-        else _easyTier.StopHostNode();
+        _wan.StartHost();
         UpdateStatusPills();
+        RefreshTunnelUi();
     }
 
     private void ProtoChoice_Click(object sender, RoutedEventArgs e)
@@ -1743,7 +1947,6 @@ public partial class MainWindow : Window
             _settings.Current.TransportProtocol = proto;
             _settings.Save();
             HighlightProtoPills();
-            if (_settings.Current.EnableP2pHost) _easyTier.StartHostNode();
         }
     }
 
@@ -1766,6 +1969,7 @@ public partial class MainWindow : Window
         bool on = SwNetPreventSleep.IsChecked == true;
         _settings.Current.PreventSleep = on;
         SwWolPreventSleep.IsChecked = on;
+        SwGenPreventSleep.IsChecked = on;
         _settings.Save();
         SystemIntegrationService.ApplyPreventSleep(on);
     }
@@ -1780,28 +1984,18 @@ public partial class MainWindow : Window
         SystemIntegrationService.ConfigureLidCloseNoSleep(on);
     }
 
-    // ==================== DUAL-END VIRTUAL NIC VPN CENTER ====================
+    // ==================== ULTRALINK v7 ZERO-VPN DIRECT WAN CENTER ====================
 
     private async void TunnelMode_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button b && b.Tag is string mode)
         {
-            _settings.Current.TunnelMode = mode;
-            if (string.Equals(mode, "vpn", StringComparison.OrdinalIgnoreCase))
-            {
-                _settings.Current.EnableP2pHost = true;
-                SwNetP2pHost.IsChecked = true;
-                if (!_easyTier.IsHostRunning) _easyTier.StartHostNode();
-            }
-            else
-            {
-                _settings.Current.EnableP2pHost = false;
-                SwNetP2pHost.IsChecked = false;
-                _easyTier.StopHostNode();
-            }
+            bool enableWan = !string.Equals(mode, "disabled", StringComparison.OrdinalIgnoreCase);
+            _settings.Current.EnableWanDirect = enableWan;
+            SwNetP2pHost.IsChecked = enableWan;
             _settings.Save();
-            await _tunnel.StartOrRefreshAsync();
-            await PollEasyTierStatusAsync();
+            _wan.StartHost();
+            if (enableWan) await _wan.ProbeHostStunAsync();
             RefreshTunnelUi();
             RefreshQrVisual();
             UpdateStatusPills();
@@ -1811,28 +2005,28 @@ public partial class MainWindow : Window
     private void RefreshTunnelUi()
     {
         if (LblTunnelHeroState == null) return;
-        var c = _settings.Current;
-        string mode = string.Equals(c.TunnelMode, "disabled", StringComparison.OrdinalIgnoreCase) || !c.EnableP2pHost
-            ? "disabled"
-            : "vpn";
+        bool wanOn = _settings.Current.EnableWanDirect;
+        LblTunnelHeroState.Text = _wan.StatusBadgeText;
 
-        LblTunnelHeroState.Text = _easyTier.IsVirtualNicReady ? "虚拟网卡 VPN 运行中" : _tunnel.GetTopStatusBadgeText();
         if (LblVpnNicInfo != null)
         {
-            LblVpnNicInfo.Text = $"电脑虚拟网卡：{_easyTier.VirtualNicStatusText}";
+            LblVpnNicInfo.Text = !string.IsNullOrWhiteSpace(_wan.PublicIpv6)
+                ? $"公网 IPv6 直连：[{_wan.PublicIpv6}]:{_wan.ListenUdpPort} (零NAT直通 ✅)"
+                : "公网 IPv6 直连：未分配（自动使用 IPv4 STUN 打洞直连）";
         }
-        string bypass = _easyTier.ProxyBypassActive ? $" · 已绕过 {_easyTier.ProxyAdapterName}" : "";
-        string pubIp = string.IsNullOrEmpty(_easyTier.DetectedPublicIpv4) ? "" : $" · 外网IP {_easyTier.DetectedPublicIpv4}";
-        string rtt = string.IsNullOrEmpty(_easyTier.BestRelayLatency) ? "" : $" · 国内信令 {_easyTier.BestRelayLatency}";
-        LblP2pNatInfo.Text = _easyTier.IsHostRunning
-            ? $"组网传输：物理网卡={_easyTier.BoundPhysicalIp}{bypass} · NAT={_easyTier.DetectedNatType}{pubIp}{rtt}"
-            : "组网传输：未启用（点击上方「开启内置双端 VPN 组网」立即启用）";
+        string bypass = _wan.ProxyBypassActive ? $" · 已自动绕过 {_wan.ProxyAdapterName}" : "";
+        string stunStr = !string.IsNullOrWhiteSpace(_wan.StunPublicIpv4)
+            ? $"{_wan.StunPublicIpv4}:{_wan.StunPublicPort} · NAT={_wan.DetectedNatType} · {_wan.StunLatencyMs}ms"
+            : "探测中...";
+        LblP2pNatInfo.Text = wanOn
+            ? $"STUN IPv4 打洞：物理网卡={_wan.BoundPhysicalIpv4}{bypass} · {stunStr}"
+            : "异地直连引擎已关闭（当前仅局域网 UDP 47996 直连）";
 
         if (LblVpnClientCountInfo != null)
         {
-            LblVpnClientCountInfo.Text = _easyTier.ConnectedPeerCount > 0
-                ? $"同网段互连：已在线 {_easyTier.ConnectedPeerCount} 个节点 ({(_easyTier.HasDirectP2pClient ? "⚡已建立 P2P 直连" : "☁经国内低延迟中继")})"
-                : "同网段互连：手机端接入后将自动分配 10.144.88.x 并直连本机 10.144.88.1";
+            LblVpnClientCountInfo.Text = wanOn
+                ? $"加密信令节点：{_wan.SignalingSummary} · 输入 9 位识别码或扫码即可 2K 120Hz 直连"
+                : "点击上方「开启 UltraLink v7 异地直连」即可免 VPN 跨网 2K 120Hz 直连";
         }
 
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
@@ -1840,14 +2034,13 @@ public partial class MainWindow : Window
         var subFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
         var border = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
 
-        (System.Windows.Controls.Button Btn, string Tag)[] modeBtns =
+        (System.Windows.Controls.Button Btn, bool On)[] modeBtns =
         {
-            (BtnTunModeP2p, "vpn"),
-            (BtnTunModeOff, "disabled")
+            (BtnTunModeP2p, wanOn),
+            (BtnTunModeOff, !wanOn)
         };
-        foreach (var (btn, tag) in modeBtns)
+        foreach (var (btn, on) in modeBtns)
         {
-            bool on = string.Equals(mode, tag, StringComparison.OrdinalIgnoreCase);
             btn.Background = on ? accent : subBg;
             btn.Foreground = on ? System.Windows.Media.Brushes.White : subFg;
             btn.BorderBrush = on ? accent : border;
@@ -1857,8 +2050,7 @@ public partial class MainWindow : Window
 
     private async void RefreshTunnelDiag_Click(object sender, RoutedEventArgs e)
     {
-        await _tunnel.StartOrRefreshAsync();
-        await PollEasyTierStatusAsync();
+        await _wan.ProbeHostStunAsync();
         RefreshTunnelUi();
         RefreshQrVisual();
         UpdateStatusPills();
@@ -1866,164 +2058,64 @@ public partial class MainWindow : Window
 
     private async void RestartVpn_Click(object sender, RoutedEventArgs e)
     {
-        _settings.Current.TunnelMode = "vpn";
-        _settings.Current.EnableP2pHost = true;
+        _settings.Current.EnableWanDirect = true;
         SwNetP2pHost.IsChecked = true;
         _settings.Save();
-        _easyTier.StartHostNode();
-        await Task.Delay(1800);
-        await PollEasyTierStatusAsync();
+        _wan.StartHost();
+        await _wan.ProbeHostStunAsync();
         RefreshTunnelUi();
         UpdateStatusPills();
-        AppendLog("[VPN 引擎] 已重建 Wintun 虚拟网卡 MoonShineVPN (10.144.88.1/24)");
-    }
-
-    // ==================== COMMUNITY RELAYS & PORT FORWARDING ====================
-
-    private void RenderCommunityRelaysUi()
-    {
-        CommunityRelaysPanel.Children.Clear();
-        var activeRelays = _settings.Current.GetRelayServerList();
-
-        foreach (var node in _communityRelays)
-        {
-            bool isUsed = activeRelays.Contains(node.Uri, StringComparer.OrdinalIgnoreCase);
-            var card = new Border
-            {
-                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
-                BorderBrush = (System.Windows.Media.Brush)Resources[isUsed ? "AccentBrush" : "BorderSubtleBrush"],
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(14, 10, 14, 10),
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var left = new StackPanel();
-            var titleRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-            titleRow.Children.Add(new TextBlock
-            {
-                Text = node.Name, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
-                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"]
-            });
-            titleRow.Children.Add(MakeChip(node.Region));
-            titleRow.Children.Add(MakeChip(node.ProtocolTag));
-
-            string latStr = node.LatencyMs == -1 ? "待测速" : (node.LatencyMs == -2 ? "超时" : $"{node.LatencyMs}ms");
-            var latChip = new Border
-            {
-                Background = node.LatencyMs > 0 && node.LatencyMs < 80
-                    ? (System.Windows.Media.Brush)Resources["AccentSoftBrush"]
-                    : (System.Windows.Media.Brush)Resources["BgCardBrush"],
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(4, 0, 0, 0),
-                Child = new TextBlock
-                {
-                    Text = latStr, FontSize = 11, FontWeight = FontWeights.Bold,
-                    Foreground = node.LatencyMs == -2
-                        ? (System.Windows.Media.Brush)Resources["DangerTextBrush"]
-                        : (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"]
-                }
-            };
-            titleRow.Children.Add(latChip);
-            left.Children.Add(titleRow);
-            left.Children.Add(new TextBlock
-            {
-                Text = node.Uri, FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 11.5,
-                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-                Margin = new Thickness(0, 3, 0, 0)
-            });
-            g.Children.Add(left);
-
-            var btnUse = new System.Windows.Controls.Button
-            {
-                Content = isUsed ? "✓ 已启用" : "选用",
-                Style = (Style)FindResource(isUsed ? "GtGhostBtn" : "GtPrimaryBtn"),
-                Padding = new Thickness(14, 6, 14, 6),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            btnUse.Click += async (_, _) =>
-            {
-                var list = _settings.Current.GetRelayServerList();
-                list.RemoveAll(u => string.Equals(u, node.Uri, StringComparison.OrdinalIgnoreCase));
-                list.Insert(0, node.Uri);
-                _settings.Current.P2pRelayServers = string.Join(",", list);
-                _settings.Save();
-                TxtRelayServers.Text = _settings.Current.P2pRelayServers;
-                RefreshQrVisual();
-                RenderCommunityRelaysUi();
-                if (_settings.Current.EnableP2pHost)
-                {
-                    _easyTier.StartHostNode();
-                    await Task.Delay(2000);
-                    await PollEasyTierStatusAsync();
-                }
-            };
-            Grid.SetColumn(btnUse, 1);
-            g.Children.Add(btnUse);
-            card.Child = g;
-            CommunityRelaysPanel.Children.Add(card);
-        }
+        AppendLog("[UltraLink v7] 已重建零VPN双栈直连套接字并刷新 STUN 映射");
     }
 
     private async void BenchmarkRelays_Click(object sender, RoutedEventArgs e)
     {
         BtnPingRelays.IsEnabled = false;
-        BtnPingRelays.Content = "测速中...";
+        BtnPingRelays.Content = "诊断中...";
         try
         {
-            var tasks = _communityRelays.Select(async n =>
-            {
-                n.LatencyMs = await SystemIntegrationService.MeasureTcpLatencyMsAsync(n.Host, n.Port);
-            });
-            await Task.WhenAll(tasks);
-            RenderCommunityRelaysUi();
+            string report = await _wan.RunNetworkDiagnosticAsync();
+            RefreshTunnelUi();
+            AppendLog("[UltraLink v7 网络诊断]\n" + report);
+            System.Windows.MessageBox.Show(report, "UltraLink v7 异地直连网络诊断", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         finally
         {
-            BtnPingRelays.Content = "↻ 测速";
+            BtnPingRelays.Content = "↻ 网络诊断测速";
             BtnPingRelays.IsEnabled = true;
         }
     }
 
     private async void SaveRelays_Click(object sender, RoutedEventArgs e)
     {
-        _settings.Current.UseCustomRelay = SwUseCustomRelay.IsChecked == true;
-        _settings.Current.CustomRelayAddress = (TxtCustomRelayAddr.Text ?? "").Trim();
+        _settings.Current.UseCustomUdpRelay = SwUseCustomRelay.IsChecked == true;
+        _settings.Current.CustomUdpRelayAddr = (TxtCustomRelayAddr.Text ?? "").Trim();
         string raw = (TxtRelayServers.Text ?? "").Trim();
-        _settings.Current.P2pRelayServers = string.IsNullOrWhiteSpace(raw) ? AppSettings.DefaultP2pRelays : raw;
+        _settings.Current.SignalingBrokers = string.IsNullOrWhiteSpace(raw) ? AppSettings.DefaultSignalingBrokers : raw;
         _settings.Save();
-        TxtRelayServers.Text = _settings.Current.P2pRelayServers;
+        TxtRelayServers.Text = _settings.Current.SignalingBrokers;
+        _wan.StartHost();
+        await _wan.ProbeHostStunAsync();
         RefreshQrVisual();
-        RenderCommunityRelaysUi();
-        if (_settings.Current.EnableP2pHost)
-        {
-            _easyTier.StartHostNode();
-            await Task.Delay(2200);
-            await PollEasyTierStatusAsync();
-        }
-        AppendLog("已保存中继服务器配置并重新建立 P2P 隧道");
+        RefreshTunnelUi();
+        AppendLog("[UltraLink v7] 已保存信令与中继配置并重载直连引擎");
     }
 
     private void ResetRelays_Click(object sender, RoutedEventArgs e)
     {
         SwUseCustomRelay.IsChecked = false;
         TxtCustomRelayAddr.Text = "";
-        TxtRelayServers.Text = AppSettings.DefaultP2pRelays;
+        TxtRelayServers.Text = AppSettings.DefaultSignalingBrokers;
         SaveRelays_Click(sender, e);
     }
 
     private void CopySelfHostDocker_Click(object sender, RoutedEventArgs e)
     {
-        const string cmd = "docker run -d --name easytier-relay --restart always --network host easytier/easytier:latest --listeners tcp://0.0.0.0:11010 udp://0.0.0.0:11010";
+        string script = WanDirectEngine.BuildOneClickRelayScript();
         try
         {
-            System.Windows.Clipboard.SetText(cmd);
-            System.Windows.MessageBox.Show($"已复制一键自建 EasyTier 中继 Docker 部署命令：\n\n{cmd}", "自建中继指引", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.Clipboard.SetText(script);
+            System.Windows.MessageBox.Show("已复制 UltraRelay v7 极速纯 UDP 中继部署脚本到剪贴板！\n\n（95% 场景走 IPv6/IPv4 直连打洞无需中继，仅双方严格对称内网时使用）", "自建 UDP 中继指引", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }
     }
@@ -2053,7 +2145,6 @@ public partial class MainWindow : Window
         _settings.Save();
         AddPortRuleBox.Visibility = Visibility.Collapsed;
         RenderPortForwardRulesUi();
-        if (_settings.Current.EnableP2pHost) _easyTier.StartHostNode();
     }
 
     private void RenderPortForwardRulesUi()
@@ -2112,7 +2203,6 @@ public partial class MainWindow : Window
                 _settings.Current.PortForwardRules.RemoveAll(x => x.Id == rule.Id);
                 _settings.Save();
                 RenderPortForwardRulesUi();
-                if (_settings.Current.EnableP2pHost) _easyTier.StartHostNode();
             };
             Grid.SetColumn(btnDel, 1);
             g.Children.Add(btnDel);
@@ -2321,6 +2411,7 @@ public partial class MainWindow : Window
         bool on = SwWolPreventSleep.IsChecked == true;
         _settings.Current.PreventSleep = on;
         SwNetPreventSleep.IsChecked = on;
+        SwGenPreventSleep.IsChecked = on;
         _settings.Save();
         SystemIntegrationService.ApplyPreventSleep(on);
     }
@@ -2364,7 +2455,7 @@ public partial class MainWindow : Window
         string cmd = preset switch
         {
             "net" => "Get-NetConnectionProfile | Select-Object InterfaceAlias,NetworkCategory,IPv4Connectivity,IPv6Connectivity | Format-Table -AutoSize; Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '127*'} | Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize",
-            "p2p" => "& \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 node; & \"$env:LOCALAPPDATA\\MoonShineLink\\runtime\\easytier\\easytier-cli.exe\" -p 127.0.0.1:15889 peer",
+            "p2p" => "Get-NetUDPEndpoint -LocalPort 47996 -ErrorAction SilentlyContinue | Format-Table -AutoSize; Get-NetIPAddress -AddressFamily IPv6 | Where-Object { $_.IPAddress -like '2*' } | Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize",
             "ports" => "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @(11015,47984,47989,47990,47991,48010) } | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize; Get-PnpDevice -Class Display | Select-Object Status,FriendlyName,InstanceId | Format-Table -AutoSize",
             "ping" => "Test-NetConnection -ComputerName 101.251.179.30 -Port 11010 | Select-Object ComputerName,RemoteAddress,RemotePort,TcpTestSucceeded,PingSucceeded,PingReplyDetails",
             _ => "Get-Date"
@@ -2417,19 +2508,15 @@ public partial class MainWindow : Window
     private async void DiagCheck_Click(object sender, RoutedEventArgs e)
     {
         bool sunOk = await _sunshine.CheckServerInfoAsync();
-        await _tunnel.StartOrRefreshAsync();
-        if (_easyTier.IsHostRunning) await _easyTier.QueryHostPeersSummaryAsync();
+        string wanReport = await _wan.RunNetworkDiagnosticAsync();
         var vdd = VirtualDisplayManager.InspectStatus();
         UpdateStatusPills();
         RefreshDisplayUi();
         RefreshTunnelUi();
-        string bypass = _easyTier.ProxyBypassActive ? $"已绕过 {_easyTier.ProxyAdapterName}" : "未检测到 TUN 代理";
         string msg =
-            $"Sunshine 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
+            $"UltraLink v7 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
             $"硬件编码器：{_sunshine.DetectedEncoderSummary}\n" +
-            $"电脑虚拟网卡 VPN：{_easyTier.VirtualNicStatusText}\n" +
-            $"VPN 组网引擎：{(_easyTier.IsHostRunning ? $"✅ 运行中 (物理网卡={_easyTier.BoundPhysicalIp} · NAT={_easyTier.DetectedNatType} · 信令={_easyTier.BestRelayLatency})" : "未运行")}\n" +
-            $"代理旁路保护：{bypass}\n" +
+            $"{wanReport}\n" +
             $"虚拟显示器：{vdd.StatusSummary}";
         AppendLog($"[自检 v{AppSettings.AppVersionString}]\n{msg}");
         System.Windows.MessageBox.Show(msg, "网络与引擎自检", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2461,341 +2548,11 @@ public partial class MainWindow : Window
         return win.ShowDialog() == true ? tb.Text : null;
     }
 
-    // ==================== ACCOUNT LOGIN (SAME-ACCOUNT AUTO MESH) ====================
+    // ==================== REAL-TIME HERO DESKTOP PREVIEW ====================
 
-    private void RefreshAccountUi()
-    {
-        var c = _settings.Current;
-        if (BtnTopAccount == null) return;
-        if (c.AccountLoggedIn && !string.IsNullOrWhiteSpace(c.AccountName))
-        {
-            BtnTopAccount.Content = $"👤 {c.AccountName} · 已登录";
-            BtnTopAccount.Background = (System.Windows.Media.Brush)Resources["AccentSoftBrush"];
-            BtnTopAccount.Foreground = (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"];
-        }
-        else
-        {
-            BtnTopAccount.Content = "👤 登录账号";
-            BtnTopAccount.Background = (System.Windows.Media.Brush)Resources["BgCardBrush"];
-            BtnTopAccount.Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
-        }
-    }
+    private Task RefreshScreenWallAsync() => RefreshHeroPreviewAsync();
 
-    private void AccountPill_Click(object sender, RoutedEventArgs e)
-    {
-        var c = _settings.Current;
-        if (c.AccountLoggedIn)
-        {
-            var r = System.Windows.MessageBox.Show(
-                $"当前已登录账号：{c.AccountName}\n" +
-                $"专属虚拟网 IP：{c.EffectiveVpnIp}/16\n" +
-                $"同账号在线远端电脑：{_easyTier.AccountPeers.Count} 台\n\n" +
-                "在手机端或其他电脑登录同一个账号与密码，即可自动发现并免密一键直连。\n\n是否退出当前账号？",
-                "账号中心 · 月光闪连",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Information);
-            if (r == MessageBoxResult.Yes)
-            {
-                c.AccountLoggedIn = false;
-                c.AccountName = "";
-                c.AccountSecretHash = "";
-                _settings.Save();
-                RefreshAccountUi();
-                _easyTier.StartHostNode();
-                RefreshQrVisual();
-                RenderDevicesAndHomeUi();
-                AppendLog("[账号中心] 已退出账号，切回单机设备识别码模式");
-            }
-            return;
-        }
-
-        // Clean modal login/register dialog (same Account + Password auto-joins the same encrypted VPN mesh!)
-        var dlg = new Window
-        {
-            Title = "登录 / 注册月光闪连账号",
-            Width = 410,
-            Height = 290,
-            Owner = this,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize,
-            Background = System.Windows.Media.Brushes.White
-        };
-        var sp = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
-        sp.Children.Add(new TextBlock
-        {
-            Text = "账号一键免密异地直连",
-            FontSize = 16,
-            FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 33, 41))
-        });
-        sp.Children.Add(new TextBlock
-        {
-            Text = "首次输入任意账号与密码即自动创建专属加密组网；手机和其他电脑登录相同账号密码后自动发现、免输识别码直连。",
-            FontSize = 11.5,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139)),
-            Margin = new Thickness(0, 4, 0, 14)
-        });
-        sp.Children.Add(new TextBlock { Text = "账号（手机号 / 用户名）", FontSize = 12, Margin = new Thickness(0, 0, 0, 4) });
-        var tbAcct = new System.Windows.Controls.TextBox { Padding = new Thickness(9, 6, 9, 6), FontSize = 13, Text = c.AccountName };
-        sp.Children.Add(tbAcct);
-        sp.Children.Add(new TextBlock { Text = "密码（至少 4 位，双端需一致）", FontSize = 12, Margin = new Thickness(0, 10, 0, 4) });
-        var tbPass = new PasswordBox { Padding = new Thickness(9, 6, 9, 6), FontSize = 13 };
-        sp.Children.Add(tbPass);
-
-        var btnRow = new StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-            Margin = new Thickness(0, 16, 0, 0)
-        };
-        var btnCancel = new System.Windows.Controls.Button { Content = "取消", Width = 78, Height = 32, IsCancel = true };
-        var btnOk = new System.Windows.Controls.Button
-        {
-            Content = "登录并组网",
-            Width = 108,
-            Height = 32,
-            Margin = new Thickness(8, 0, 0, 0),
-            IsDefault = true,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255)),
-            Foreground = System.Windows.Media.Brushes.White,
-            BorderThickness = new Thickness(0)
-        };
-        btnOk.Click += (_, _) =>
-        {
-            string acct = (tbAcct.Text ?? "").Trim();
-            string pass = tbPass.Password ?? "";
-            if (acct.Length < 2 || pass.Length < 4)
-            {
-                System.Windows.MessageBox.Show("请输入至少 2 位账号和至少 4 位密码", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            c.AccountName = acct;
-            c.AccountSecretHash = AppSettings.ComputeAccountSecretHash(acct, pass);
-            c.AccountLoggedIn = true;
-            _settings.Save();
-            dlg.DialogResult = true;
-            dlg.Close();
-        };
-        btnRow.Children.Add(btnCancel);
-        btnRow.Children.Add(btnOk);
-        sp.Children.Add(btnRow);
-        dlg.Content = sp;
-
-        if (dlg.ShowDialog() == true)
-        {
-            RefreshAccountUi();
-            _easyTier.StartHostNode();
-            RefreshQrVisual();
-            AppendLog($"[账号中心] 已登录账号「{c.AccountName}」，正在加入专属账号加密网 ({c.EffectiveVpnIp}/16)...");
-            _ = PollEasyTierStatusAsync();
-        }
-    }
-
-    // ==================== REGIONAL RELAY PRESETS (上海/南京/北京) ====================
-
-    private void RelayRegion_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not string region) return;
-        _settings.Current.RelayRegionPreset = region;
-        _settings.Current.P2pRelayServers = region switch
-        {
-            "shanghai" => $"{AppSettings.RelayShanghai},{AppSettings.RelayNanjing}",
-            "nanjing" => $"{AppSettings.RelayNanjing},{AppSettings.RelayShanghai}",
-            "beijing" => $"{AppSettings.RelayBeijing},{AppSettings.RelayShanghai}",
-            _ => AppSettings.DefaultP2pRelays
-        };
-        _settings.Save();
-        TxtRelayServers.Text = _settings.Current.P2pRelayServers;
-        HighlightRelayRegionPills();
-        _easyTier.StartHostNode();
-        AppendLog($"[中继优化] 已切换国内中继地域策略为: {region}，正在重连低延迟节点...");
-    }
-
-    private void HighlightRelayRegionPills()
-    {
-        string cur = (_settings.Current.RelayRegionPreset ?? "auto").ToLowerInvariant();
-        var map = new (System.Windows.Controls.Button? Btn, string Tag)[]
-        {
-            (BtnRegionAuto, "auto"),
-            (BtnRegionSh, "shanghai"),
-            (BtnRegionNj, "nanjing"),
-            (BtnRegionBj, "beijing")
-        };
-        foreach (var (btn, tag) in map)
-        {
-            if (btn == null) continue;
-            bool active = cur == tag;
-            btn.Background = (System.Windows.Media.Brush)Resources[active ? "AccentSoftBrush" : "BgSubCardBrush"];
-            btn.Foreground = (System.Windows.Media.Brush)Resources[active ? "AccentSoftTextBrush" : "TextSecondaryBrush"];
-            btn.BorderBrush = (System.Windows.Media.Brush)Resources[active ? "AccentBrush" : "BorderSubtleBrush"];
-        }
-    }
-
-    // ==================== REAL-TIME SCREEN WALL (屏幕墙) ====================
-
-    private void ToggleScreenWall_Click(object sender, RoutedEventArgs e)
-    {
-        _screenWallEnabled = !_screenWallEnabled;
-        BtnToggleScreenWall.Content = _screenWallEnabled ? "⏸ 暂停预览" : "▶ 开启实时墙";
-        LblScreenWallBadge.Text = _screenWallEnabled ? "实时刷新中" : "已暂停";
-        if (_screenWallEnabled) _ = RefreshScreenWallAsync();
-    }
-
-    private void RefreshScreenWallNow_Click(object sender, RoutedEventArgs e) => _ = RefreshScreenWallAsync();
-
-    private sealed class ScreenWallTarget
-    {
-        public string Key { get; set; } = "";
-        public string Title { get; set; } = "";
-        public string Subtitle { get; set; } = "";
-        public string HostIp { get; set; } = "";
-        public int CoordPort { get; set; } = 47991;
-        public string DeviceId { get; set; } = "";
-        public bool IsSelf { get; set; }
-    }
-
-    private List<ScreenWallTarget> CollectScreenWallTargets()
-    {
-        var list = new List<ScreenWallTarget>
-        {
-            new()
-            {
-                Key = "self",
-                Title = $"{_settings.Current.EffectiveDeviceName} (本机)",
-                Subtitle = $"● 实时画面 · {_sunshine.DetectedEncoderSummary}",
-                IsSelf = true
-            }
-        };
-
-        foreach (var peer in _easyTier.AccountPeers)
-        {
-            string lat = peer.LatencyMs > 0 ? $" · {peer.LatencyMs}ms" : "";
-            list.Add(new ScreenWallTarget
-            {
-                Key = "acct_" + peer.DeviceId,
-                Title = string.IsNullOrWhiteSpace(peer.HostName) ? $"同账号电脑 {peer.DeviceId}" : peer.HostName,
-                Subtitle = (peer.IsDirectP2p ? "⚡ 同账号 P2P" : "☁ 同账号中继") + lat + $" · {peer.VpnIp}",
-                HostIp = peer.VpnIp,
-                CoordPort = peer.CoordPort,
-                DeviceId = peer.DeviceId,
-                IsSelf = false
-            });
-        }
-
-        foreach (var lan in _lanHosts.Where(h => !h.IsSelf && h.SunshineReady))
-        {
-            if (list.Any(x => !string.IsNullOrEmpty(lan.DeviceId) && x.DeviceId == lan.DeviceId)) continue;
-            list.Add(new ScreenWallTarget
-            {
-                Key = "lan_" + lan.DeviceId,
-                Title = lan.HostName,
-                Subtitle = $"● 局域网实时 · {lan.LanIp}",
-                HostIp = lan.LanIp,
-                CoordPort = lan.CoordPort,
-                DeviceId = lan.DeviceId,
-                IsSelf = false
-            });
-        }
-        return list;
-    }
-
-    private void EnsureScreenWallCards(List<ScreenWallTarget> targets)
-    {
-        var currentKeys = new HashSet<string>(targets.Select(t => t.Key));
-        bool needRebuild = _screenWallImgMap.Count != targets.Count || !_screenWallImgMap.Keys.All(currentKeys.Contains);
-        if (!needRebuild)
-        {
-            foreach (var t in targets)
-            {
-                if (_screenWallMetaMap.TryGetValue(t.Key, out var tb)) tb.Text = t.Subtitle;
-            }
-            return;
-        }
-
-        ScreenWallWrap.Children.Clear();
-        _screenWallImgMap.Clear();
-        _screenWallMetaMap.Clear();
-
-        foreach (var t in targets)
-        {
-            var card = new Border
-            {
-                Width = 252,
-                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
-                BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(8),
-                Margin = new Thickness(0, 0, 10, 8),
-                Cursor = t.IsSelf ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand
-            };
-
-            var sp = new StackPanel();
-            var imgFrame = new Border
-            {
-                Height = 132,
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
-                ClipToBounds = true
-            };
-            var img = new System.Windows.Controls.Image
-            {
-                Stretch = Stretch.UniformToFill
-            };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);
-            imgFrame.Child = img;
-            sp.Children.Add(imgFrame);
-
-            var footer = new Grid { Margin = new Thickness(2, 7, 2, 0) };
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var textCol = new StackPanel();
-            textCol.Children.Add(new TextBlock
-            {
-                Text = t.Title,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            var metaTb = new TextBlock
-            {
-                Text = t.Subtitle,
-                FontSize = 10.5,
-                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 2, 0, 0)
-            };
-            textCol.Children.Add(metaTb);
-            footer.Children.Add(textCol);
-
-            if (!t.IsSelf)
-            {
-                var btnCtrl = new System.Windows.Controls.Button
-                {
-                    Content = "远控",
-                    Style = (Style)FindResource("GtPrimaryBtn"),
-                    Padding = new Thickness(9, 4, 9, 4),
-                    FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                btnCtrl.Click += async (_, _) => await StartDesktopStreamAsync(t.HostIp, t.DeviceId, "");
-                Grid.SetColumn(btnCtrl, 1);
-                footer.Children.Add(btnCtrl);
-                imgFrame.MouseLeftButtonUp += async (_, _) => await StartDesktopStreamAsync(t.HostIp, t.DeviceId, "");
-            }
-
-            sp.Children.Add(footer);
-            card.Child = sp;
-            ScreenWallWrap.Children.Add(card);
-            _screenWallImgMap[t.Key] = img;
-            _screenWallMetaMap[t.Key] = metaTb;
-        }
-    }
-
-    private async Task RefreshScreenWallAsync()
+    private async Task RefreshHeroPreviewAsync()
     {
         if (!_screenWallEnabled || _screenWallBusy || _isExiting) return;
         if (_currentPage != 0 || !IsVisible || WindowState == WindowState.Minimized) return;
@@ -2803,32 +2560,26 @@ public partial class MainWindow : Window
         _screenWallBusy = true;
         try
         {
-            var targets = CollectScreenWallTargets();
-            EnsureScreenWallCards(targets);
-            string acctAuth = _settings.Current.AccountLoggedIn ? _settings.Current.AccountAuthToken : "";
-
-            foreach (var t in targets)
+            var dev = _heroDevice;
+            byte[]? jpeg = null;
+            if (dev == null || dev.IsSelf)
             {
-                byte[]? jpeg = null;
-                if (t.IsSelf)
+                jpeg = await Task.Run(() => _sunshine.CaptureScreenPreviewJpeg(720, 62).JpegBytes);
+            }
+            else if (!string.IsNullOrWhiteSpace(dev.Address))
+            {
+                try
                 {
-                    jpeg = await Task.Run(() => _sunshine.CaptureScreenPreviewJpeg(384, 52).JpegBytes);
+                    string url = $"http://{dev.Address}:{_settings.Current.CoordinatorPort}/api/v1/screen/preview?w=720&q=62";
+                    jpeg = await _previewHttp.GetByteArrayAsync(url);
                 }
-                else if (!string.IsNullOrWhiteSpace(t.HostIp))
-                {
-                    try
-                    {
-                        string url = $"http://{t.HostIp}:{t.CoordPort}/api/v1/screen/preview?w=384&q=52&acctAuth={Uri.EscapeDataString(acctAuth)}";
-                        jpeg = await _previewHttp.GetByteArrayAsync(url);
-                    }
-                    catch { }
-                }
+                catch { }
+            }
 
-                if (jpeg != null && jpeg.Length > 100 && _screenWallImgMap.TryGetValue(t.Key, out var imgCtrl))
-                {
-                    var bmp = DecodeFrozenBitmap(jpeg);
-                    if (bmp != null) imgCtrl.Source = bmp;
-                }
+            if (jpeg != null && jpeg.Length > 100 && HeroPreviewImage != null)
+            {
+                var bmp = DecodeFrozenBitmap(jpeg);
+                if (bmp != null) HeroPreviewImage.Source = bmp;
             }
         }
         catch { }
@@ -2856,7 +2607,6 @@ public partial class MainWindow : Window
     private void MaxWindow_Click(object sender, RoutedEventArgs e)
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-        BtnMaxRestore.Content = WindowState == WindowState.Maximized ? "❐" : "□";
     }
 
     private void CloseWindow_Click(object sender, RoutedEventArgs e)

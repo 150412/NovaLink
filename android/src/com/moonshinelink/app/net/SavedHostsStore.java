@@ -53,9 +53,9 @@ public final class SavedHostsStore {
                 existing.hostName = incoming.hostName;
             }
             if (incoming.lanIp != null && !incoming.lanIp.isEmpty()) existing.lanIp = incoming.lanIp;
-            if (incoming.overlayVpnIp != null && !incoming.overlayVpnIp.isEmpty()) existing.overlayVpnIp = incoming.overlayVpnIp;
             if (incoming.tunnelHost != null && !incoming.tunnelHost.isEmpty()) existing.tunnelHost = incoming.tunnelHost;
             if (incoming.publicIpv6 != null && !incoming.publicIpv6.isEmpty()) existing.publicIpv6 = incoming.publicIpv6;
+            if (incoming.stunIpv4 != null && !incoming.stunIpv4.isEmpty()) existing.stunIpv4 = incoming.stunIpv4;
             if (incoming.deviceId != null && !incoming.deviceId.isEmpty()) existing.deviceId = incoming.deviceId;
             if (incoming.macAddress != null && !incoming.macAddress.isEmpty()) existing.macAddress = incoming.macAddress;
             if (incoming.auth != null && !incoming.auth.isEmpty()) existing.auth = incoming.auth;
@@ -64,6 +64,8 @@ public final class SavedHostsStore {
             existing.httpsPort = incoming.httpsPort;
             existing.coordPort = incoming.coordPort;
             existing.rtspPort = incoming.rtspPort;
+            if (incoming.nativePort > 0) existing.nativePort = incoming.nativePort;
+            if (incoming.udpPort > 0) existing.udpPort = incoming.udpPort;
             existing.isP2p = incoming.isP2p;
             existing.p2pEnabled = incoming.p2pEnabled;
             existing.lastConnectedMs = System.currentTimeMillis();
@@ -72,14 +74,16 @@ public final class SavedHostsStore {
             copy.hostName = incoming.hostName;
             copy.deviceId = incoming.deviceId;
             copy.lanIp = incoming.lanIp;
-            copy.overlayVpnIp = incoming.overlayVpnIp;
             copy.tunnelHost = incoming.tunnelHost;
             copy.publicIpv6 = incoming.publicIpv6;
+            copy.stunIpv4 = incoming.stunIpv4;
             copy.macAddress = incoming.macAddress;
             copy.httpPort = incoming.httpPort;
             copy.httpsPort = incoming.httpsPort;
             copy.coordPort = incoming.coordPort;
             copy.rtspPort = incoming.rtspPort;
+            copy.nativePort = incoming.nativePort > 0 ? incoming.nativePort : NativeStreamClient.DEFAULT_TCP_PORT;
+            copy.udpPort = incoming.udpPort > 0 ? incoming.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT;
             copy.auth = incoming.auth;
             copy.customRelays = incoming.customRelays;
             copy.isP2p = incoming.isP2p;

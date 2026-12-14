@@ -7,61 +7,11 @@ using Microsoft.Win32;
 
 namespace MoonShineLink.Services;
 
-public sealed class CommunityRelayNode
-{
-    public string Name { get; set; } = "";
-    public string Region { get; set; } = "";
-    public string ProtocolTag { get; set; } = "TCP+UDP 混合";
-    public string Uri { get; set; } = "";
-    public string Host { get; set; } = "";
-    public int Port { get; set; } = 11010;
-    public int LatencyMs { get; set; } = -1; // -1 = 未测, -2 = 超时
-}
-
 public static class SystemIntegrationService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "MoonShineLink";
-
-    public static List<CommunityRelayNode> GetCommunityRelayNodes() => new()
-    {
-        new CommunityRelayNode
-        {
-            Name = "上海腾讯云 · 极速低延迟中继 (主力推荐)",
-            Region = "华东·上海",
-            ProtocolTag = "UDP+TCP · 约6ms",
-            Uri = "udp://1.117.47.174:11010",
-            Host = "1.117.47.174",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "南京腾讯云 · 华东高速中继",
-            Region = "华东·南京",
-            ProtocolTag = "UDP+TCP · 约12ms",
-            Uri = "udp://1.13.173.155:11010",
-            Host = "1.13.173.155",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "北京腾讯云 · 华北高速中继",
-            Region = "华北·北京",
-            ProtocolTag = "UDP+TCP · 约37ms",
-            Uri = "udp://1.14.63.143:11010",
-            Host = "1.14.63.143",
-            Port = 11010
-        },
-        new CommunityRelayNode
-        {
-            Name = "国内 BGP 备用中继 (weiai)",
-            Region = "国内多线",
-            ProtocolTag = "TCP 兜底",
-            Uri = "tcp://easytier.weiai.org.cn:11010",
-            Host = "easytier.weiai.org.cn",
-            Port = 11010
-        }
-    };
+    private const int IpUnicastIfOption = 31;
 
     private static bool IsProxyOrVirtualInterface(NetworkInterface ni)
     {
@@ -93,39 +43,32 @@ public static class SystemIntegrationService
         return false;
     }
 
-    public static bool IsMoonShineVpnAdapterUp(out string vpnIp)
-    {
-        vpnIp = "";
-        try
-        {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                bool nameMatch = ni.Name.Contains("MoonShine", StringComparison.OrdinalIgnoreCase)
-                                 || ni.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase);
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    string ip = ua.Address.ToString();
-                    if (string.Equals(ip, EasyTierManager.HostVirtualIp, StringComparison.Ordinal)
-                        || (nameMatch && ip.StartsWith("10.144.", StringComparison.Ordinal)))
-                    {
-                        vpnIp = ip;
-                        return true;
-                    }
-                }
-            }
-        }
-        catch { }
-        return false;
-    }
-
     /// <summary>
     /// Returns the real physical Ethernet/WLAN IPv4 (e.g. 192.168.1.10), completely ignoring Clash TUN / VPN / virtual NICs.
     /// </summary>
     public static string DetectPhysicalLanIPv4()
     {
-        var candidates = new List<(int Score, string Ip)>();
+        return DetectPhysicalNetworkInfo(out string localIp, out _, out _, out _) ? localIp : "";
+    }
+
+    /// <summary>
+    /// Detects the active physical Ethernet/WLAN adapter's local IPv4, IPv4 interface index,
+    /// Global Unicast IPv6 (2000::/3), and IPv6 interface index — ignoring Clash/FlClash TUN and virtual adapters.
+    /// </summary>
+    public static bool DetectPhysicalNetworkInfo(
+        out string localIpv4,
+        out int ipv4IfIndex,
+        out string publicIpv6,
+        out int ipv6IfIndex)
+    {
+        localIpv4 = "";
+        ipv4IfIndex = -1;
+        publicIpv6 = "";
+        ipv6IfIndex = -1;
+
+        var v4Candidates = new List<(int Score, string Ip, int IfIdx, NetworkInterface Nic)>();
+        var v6Candidates = new List<(int Score, string Ip, int IfIdx)>();
+
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -133,20 +76,83 @@ public static class SystemIntegrationService
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 if (IsProxyOrVirtualInterface(ni)) continue;
                 var props = ni.GetIPProperties();
-                bool hasGateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(g.Address));
+                bool hasV4Gw = props.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == AddressFamily.InterNetwork
+                    && !IPAddress.IsLoopback(g.Address)
+                    && !g.Address.Equals(IPAddress.Any));
                 bool isEth = ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet;
+
+                int if4 = -1;
+                try { if4 = props.GetIPv4Properties()?.Index ?? -1; } catch { }
+                int if6 = -1;
+                try { if6 = props.GetIPv6Properties()?.Index ?? -1; } catch { }
+
                 foreach (var ua in props.UnicastAddresses)
                 {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    byte[] b = ua.Address.GetAddressBytes();
-                    if (b[0] == 127 || (b[0] == 169 && b[1] == 254) || (b[0] == 198 && (b[1] == 18 || b[1] == 19))) continue;
-                    int score = (hasGateway ? 0 : 100) + (isEth ? 0 : 10);
-                    candidates.Add((score, ua.Address.ToString()));
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        byte[] b = ua.Address.GetAddressBytes();
+                        if (b[0] == 127 || (b[0] == 169 && b[1] == 254) || (b[0] == 198 && (b[1] == 18 || b[1] == 19)))
+                            continue;
+                        int score = (hasV4Gw ? 0 : 100) + (isEth ? 0 : 10);
+                        v4Candidates.Add((score, ua.Address.ToString(), if4, ni));
+                    }
+                    else if (ua.Address.AddressFamily == AddressFamily.InterNetworkV6)
+                    {
+                        var ip6 = ua.Address;
+                        if (ip6.IsIPv6LinkLocal || ip6.IsIPv6SiteLocal || ip6.IsIPv6Multicast || IPAddress.IsLoopback(ip6))
+                            continue;
+                        byte[] b = ip6.GetAddressBytes();
+                        // Global Unicast IPv6 is 2000::/3 (first byte 0x20..0x3F); excludes fc00::/7 (ULA / FlClash fdfe::)
+                        if ((b[0] & 0xE0) != 0x20) continue;
+                        string s = ip6.ToString();
+                        int zone = s.IndexOf('%');
+                        if (zone > 0) s = s[..zone];
+                        int score = (isEth ? 0 : 10) + (ua.SuffixOrigin == SuffixOrigin.Random ? 2 : 0);
+                        v6Candidates.Add((score, s, if6));
+                    }
                 }
             }
         }
         catch { }
-        return candidates.OrderBy(c => c.Score).Select(c => c.Ip).FirstOrDefault() ?? "";
+
+        var bestV4 = v4Candidates.OrderBy(c => c.Score).FirstOrDefault();
+        if (!string.IsNullOrEmpty(bestV4.Ip))
+        {
+            localIpv4 = bestV4.Ip;
+            ipv4IfIndex = bestV4.IfIdx;
+        }
+
+        var bestV6 = v6Candidates.OrderBy(c => c.Score).FirstOrDefault();
+        if (!string.IsNullOrEmpty(bestV6.Ip))
+        {
+            publicIpv6 = bestV6.Ip;
+            ipv6IfIndex = bestV6.IfIdx;
+        }
+
+        return !string.IsNullOrEmpty(localIpv4) || !string.IsNullOrEmpty(publicIpv6);
+    }
+
+    /// <summary>
+    /// Binds a socket directly to the physical Ethernet/WLAN interface using Windows IP_UNICAST_IF / IPV6_UNICAST_IF.
+    /// Completely bypasses FlClash / Clash / Mihomo / sing-box TUN split-CIDR routes WITHOUT touching the Windows routing table!
+    /// CRITICAL: IP_UNICAST_IF (IPv4) requires NETWORK byte order; IPV6_UNICAST_IF (IPv6) requires HOST byte order!
+    /// </summary>
+    public static void BindSocketToPhysicalInterface(Socket sock, bool isIpv6, int ifIndex)
+    {
+        if (ifIndex <= 0) return;
+        try
+        {
+            if (isIpv6)
+            {
+                sock.SetSocketOption(SocketOptionLevel.IPv6, (SocketOptionName)IpUnicastIfOption, ifIndex);
+            }
+            else
+            {
+                sock.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)IpUnicastIfOption, IPAddress.HostToNetworkOrder(ifIndex));
+            }
+        }
+        catch { }
     }
 
     public static bool IsProxyTunAdapterActive(out string proxyName)
@@ -186,80 +192,51 @@ public static class SystemIntegrationService
     }
 
     /// <summary>
-    /// Auto-detects active Tailscale (100.64.0.0/10) or ZeroTier managed virtual adapter IPv4 on this PC.
-    /// </summary>
-    public static (string Ip, string Provider) DetectOverlayVpnIPv4()
-    {
-        try
-        {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                string low = (ni.Name + " " + ni.Description).ToLowerInvariant();
-                bool isTs = low.Contains("tailscale");
-                bool isZt = low.Contains("zerotier");
-                if (!isTs && !isZt) continue;
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    string ip = ua.Address.ToString();
-                    if (!string.IsNullOrWhiteSpace(ip))
-                    {
-                        return (ip, isTs ? "Tailscale" : "ZeroTier");
-                    }
-                }
-            }
-            // Also check CGNAT 100.64.0.0/10 on non-proxy tunnel adapters (some Tailscale installs name NIC "Local Area Connection")
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                string low = (ni.Name + " " + ni.Description).ToLowerInvariant();
-                if (low.Contains("clash") || low.Contains("mihomo")) continue;
-                if (ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel && !low.Contains("wintun") && !low.Contains("wireguard")) continue;
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    byte[] b = ua.Address.GetAddressBytes();
-                    if (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
-                    {
-                        return (ua.Address.ToString(), "Tailscale");
-                    }
-                }
-            }
-        }
-        catch { }
-        return ("", "");
-    }
-
-    /// <summary>
-    /// Resolves host to real domestic IPv4 via raw UDP DNS query to 223.5.5.5 / 119.29.29.29 bound strictly to physical LAN IPv4,
-    /// completely bypassing Clash/FlClash Fake-IP (198.18.0.0/15) hijacking!
+    /// Resolves host to real domestic IPv4 via raw UDP DNS query to 223.5.5.5 / 119.29.29.29 bound strictly to physical NIC via IP_UNICAST_IF,
+    /// completely bypassing Clash/FlClash Fake-IP (198.18.0.0/15) and TUN split-CIDR hijacking!
     /// </summary>
     public static string ResolveIPv4DirectViaPhysicalNic(string hostOrIp, string? localPhysicalIp = null, int timeoutMs = 1600)
+    {
+        return ResolveDnsDirectViaPhysicalNic(hostOrIp, queryAaaa: false, localPhysicalIp, timeoutMs);
+    }
+
+    public static string ResolveIPv6DirectViaPhysicalNic(string hostOrIp, string? localPhysicalIp = null, int timeoutMs = 1600)
+    {
+        return ResolveDnsDirectViaPhysicalNic(hostOrIp, queryAaaa: true, localPhysicalIp, timeoutMs);
+    }
+
+    private static string ResolveDnsDirectViaPhysicalNic(string hostOrIp, bool queryAaaa, string? localPhysicalIp, int timeoutMs)
     {
         if (string.IsNullOrWhiteSpace(hostOrIp)) return "";
         string target = hostOrIp.Trim().Trim('[', ']');
         if (IPAddress.TryParse(target, out var literal))
         {
-            if (literal.AddressFamily == AddressFamily.InterNetwork)
+            if (!queryAaaa && literal.AddressFamily == AddressFamily.InterNetwork)
             {
                 byte[] b = literal.GetAddressBytes();
                 if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return "";
                 return literal.ToString();
             }
+            if (queryAaaa && literal.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                return literal.ToString();
+            }
             return "";
         }
 
-        string? bindIp = !string.IsNullOrWhiteSpace(localPhysicalIp) ? localPhysicalIp : DetectPhysicalLanIPv4();
+        DetectPhysicalNetworkInfo(out string detectedV4, out int if4, out _, out _);
+        string bindIp = !string.IsNullOrWhiteSpace(localPhysicalIp) ? localPhysicalIp : detectedV4;
         IPAddress bindAddr = IPAddress.TryParse(bindIp, out var parsed) ? parsed : IPAddress.Any;
 
         foreach (string dnsServer in new[] { "223.5.5.5", "119.29.29.29" })
         {
             try
             {
-                using var udp = new UdpClient(new IPEndPoint(bindAddr, 0));
-                udp.Client.ReceiveTimeout = timeoutMs;
-                var pkt = new List<byte> { 0x4D, 0x53, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+                using var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                BindSocketToPhysicalInterface(sock, isIpv6: false, if4);
+                sock.Bind(new IPEndPoint(bindAddr, 0));
+                sock.ReceiveTimeout = timeoutMs;
+                var pkt = new List<byte> { 0x4D, 0x57, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
                 foreach (string lbl in target.Split('.', StringSplitOptions.RemoveEmptyEntries))
                 {
                     byte[] lblBytes = System.Text.Encoding.ASCII.GetBytes(lbl);
@@ -267,32 +244,39 @@ public static class SystemIntegrationService
                     pkt.AddRange(lblBytes);
                 }
                 pkt.Add(0x00);
-                pkt.Add(0x00); pkt.Add(0x01); // Type A
+                pkt.Add(0x00); pkt.Add(queryAaaa ? (byte)0x1C : (byte)0x01); // Type AAAA(28) or A(1)
                 pkt.Add(0x00); pkt.Add(0x01); // Class IN
                 byte[] req = pkt.ToArray();
-                udp.Send(req, req.Length, new IPEndPoint(IPAddress.Parse(dnsServer), 53));
-                var remoteEp = new IPEndPoint(IPAddress.Any, 0);
-                byte[] resp = udp.Receive(ref remoteEp);
+                sock.SendTo(req, new IPEndPoint(IPAddress.Parse(dnsServer), 53));
+                byte[] resp = new byte[512];
+                EndPoint remoteEp = new IPEndPoint(IPAddress.Any, 0);
+                int respLen = sock.ReceiveFrom(resp, ref remoteEp);
                 int idx = req.Length;
-                int anCount = resp.Length >= 8 ? ((resp[6] << 8) | resp[7]) : 0;
-                for (int a = 0; a < anCount && idx + 12 <= resp.Length; a++)
+                int anCount = respLen >= 8 ? ((resp[6] << 8) | resp[7]) : 0;
+                for (int a = 0; a < anCount && idx + 12 <= respLen; a++)
                 {
                     if ((resp[idx] & 0xC0) == 0xC0) idx += 2;
                     else
                     {
-                        while (idx < resp.Length && resp[idx] != 0) idx += resp[idx] + 1;
+                        while (idx < respLen && resp[idx] != 0) idx += resp[idx] + 1;
                         idx++;
                     }
-                    if (idx + 10 > resp.Length) break;
+                    if (idx + 10 > respLen) break;
                     int rType = (resp[idx] << 8) | resp[idx + 1];
                     int rdLen = (resp[idx + 8] << 8) | resp[idx + 9];
                     idx += 10;
-                    if (rType == 1 && rdLen == 4 && idx + 4 <= resp.Length)
+                    if (!queryAaaa && rType == 1 && rdLen == 4 && idx + 4 <= respLen)
                     {
                         if (!(resp[idx] == 198 && (resp[idx + 1] == 18 || resp[idx + 1] == 19)))
                         {
                             return $"{resp[idx]}.{resp[idx + 1]}.{resp[idx + 2]}.{resp[idx + 3]}";
                         }
+                    }
+                    else if (queryAaaa && rType == 28 && rdLen == 16 && idx + 16 <= respLen)
+                    {
+                        byte[] b16 = new byte[16];
+                        Buffer.BlockCopy(resp, idx, b16, 0, 16);
+                        return new IPAddress(b16).ToString();
                     }
                     idx += rdLen;
                 }
@@ -306,12 +290,13 @@ public static class SystemIntegrationService
     {
         try
         {
-            string physIp = DetectPhysicalLanIPv4();
+            DetectPhysicalNetworkInfo(out string physIp, out int if4, out _, out _);
             string target = ResolveIPv4DirectViaPhysicalNic(host, physIp, Math.Min(1500, timeoutMs));
             if (string.IsNullOrWhiteSpace(target)) target = host;
 
             var sw = Stopwatch.StartNew();
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            BindSocketToPhysicalInterface(socket, isIpv6: false, if4);
             if (IPAddress.TryParse(physIp, out var localAddr))
             {
                 socket.Bind(new IPEndPoint(localAddr, 0));
@@ -568,7 +553,7 @@ public static class SystemIntegrationService
         {
             try
             {
-                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-Native-v6-UDP\"";
+                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-UltraLink-v7-UDP\"";
                 using var chk = Process.Start(new ProcessStartInfo
                 {
                     FileName = "netsh",
@@ -583,9 +568,8 @@ public static class SystemIntegrationService
 
                 string[] cmds =
                 {
-                    "advfirewall firewall add rule name=\"MoonShineLink-Native-v6-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47996,47998-48010 profile=any",
-                    "advfirewall firewall add rule name=\"MoonShineLink-Native-v6-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,47995,48010 profile=any",
-                    "advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any"
+                    "advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-UDP\" dir=in action=allow protocol=UDP localport=47992,47996,47997 profile=any",
+                    "advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-TCP\" dir=in action=allow protocol=TCP localport=47991,47995 profile=any"
                 };
                 foreach (string c in cmds)
                 {
@@ -610,12 +594,10 @@ public static class SystemIntegrationService
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-UDP\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-UDP\" 2>$null; " +
             "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-TCP\" 2>$null; " +
-            "netsh advfirewall firewall delete rule name=\"MoonShineLink-Native-v6-UDP\" 2>$null; " +
-            "netsh advfirewall firewall delete rule name=\"MoonShineLink-Native-v6-TCP\" 2>$null; " +
-            "netsh advfirewall firewall delete rule name=\"MoonShineLink-VPN-ICMP\" 2>$null; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-Native-v6-TCP\" dir=in action=allow protocol=TCP localport=11015,47984,47989,47990,47991,47995,48010 profile=any; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-Native-v6-UDP\" dir=in action=allow protocol=UDP localport=11015,47992,47996,47998-48010 profile=any; " +
-            "netsh advfirewall firewall add rule name=\"MoonShineLink-VPN-ICMP\" dir=in action=allow protocol=icmpv4:8,any profile=any";
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-UltraLink-v7-UDP\" 2>$null; " +
+            "netsh advfirewall firewall delete rule name=\"MoonShineLink-UltraLink-v7-TCP\" 2>$null; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-TCP\" dir=in action=allow protocol=TCP localport=47991,47995 profile=any; " +
+            "netsh advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-UDP\" dir=in action=allow protocol=UDP localport=47992,47996,47997 profile=any";
 
         Process.Start(new ProcessStartInfo
         {

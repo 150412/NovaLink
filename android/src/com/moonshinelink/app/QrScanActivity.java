@@ -163,7 +163,7 @@ public class QrScanActivity extends Activity {
         centerGuide.addView(frame, new LinearLayout.LayoutParams(dp(248), dp(248)));
 
         TextView tip = new TextView(this);
-        tip.setText("将电脑端「月光闪连」二维码放入框内即可自动配对秒连");
+        tip.setText("将电脑端「星驰远控」二维码放入框内即可自动配对秒连");
         tip.setTextColor(0xFFE2E8F0);
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         tip.setBackground(roundedBg(0x9907171B, 10, 0));

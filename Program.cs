@@ -1,11 +1,10 @@
-using System.Formats.Asn1;
-using System.Net.Http;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
-using System.Xml.Linq;
 using MoonShineLink.Config;
 using MoonShineLink.Services;
 using MoonShineLink.UI;
@@ -14,9 +13,9 @@ namespace MoonShineLink;
 
 public static class Program
 {
-    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v6_0_5";
-    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v6_0_5";
-    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v6_0_5";
+    private const string SingleInstanceMutexName = "Local\\MoonShineLink_SingleInstance_v7_0_0";
+    private const string ShowWindowEventName = "Local\\MoonShineLink_ShowWindow_v7_0_0";
+    private const string ShowWindowAckEventName = "Local\\MoonShineLink_ShowWindowAck_v7_0_0";
 
     [STAThread]
     public static int Main(string[] args)
@@ -46,14 +45,28 @@ public static class Program
             return VirtualDisplayManager.RunElevatedDisable(Console.WriteLine, restoreInternal: true);
         }
 
+        if (args.Any(a => string.Equals(a, "--relay-server", StringComparison.OrdinalIgnoreCase)))
+        {
+            int port = UltraLinkProtocol.DefaultRelayPort;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--port", StringComparison.OrdinalIgnoreCase) && int.TryParse(args[i + 1], out int p))
+                    port = p;
+            }
+            using var cts = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+            WanDirectEngine.RunRelayServerAsync(port, cts.Token).GetAwaiter().GetResult();
+            return 0;
+        }
+
+        if (args.Any(a => string.Equals(a, "--self-test-v7", StringComparison.OrdinalIgnoreCase)))
+        {
+            return RunSelfTestV7Async().GetAwaiter().GetResult();
+        }
+
         if (args.Length >= 2 && string.Equals(args[0], "--export-qr", StringComparison.OrdinalIgnoreCase))
         {
             return RunExportQr(args[1]);
-        }
-
-        if (args.Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)))
-        {
-            return RunSelfTestAsync().GetAwaiter().GetResult();
         }
 
         if (args.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase)))
@@ -71,10 +84,9 @@ public static class Program
         var extractor = new EmbeddedRuntimeExtractor(settings, _ => { });
         using var job = new ChildProcessJobObject();
         using var sunshine = new SunshineHostManager(settings, extractor, job, _ => { });
-        using var easyTier = new EasyTierManager(settings, extractor, job, _ => { });
-        using var tunnel = new IntranetTunnelService(settings, extractor, job, _ => { });
+        using var wan = new WanDirectEngine(settings, _ => { });
         var transfers = new FileTransferService(settings, _ => { });
-        using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, _ => { });
+        using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, _ => { });
 
         string url = coordinator.BuildConnectUrl("192.168.1.88");
         QrMatrixGenerator.SavePng(url, outPath, pixelsPerModule: 10, quietModules: 4);
@@ -93,27 +105,22 @@ public static class Program
         extractor.EnsureExtracted();
 
         using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
-        using var easyTier = new EasyTierManager(settings, extractor, job, Log);
-        using var tunnel = new IntranetTunnelService(settings, extractor, job, Log);
+        using var wan = new WanDirectEngine(settings, Log);
+        sunshine.NativeHost.AttachUdpTransport(wan);
         using var discovery = new LanDiscoveryService(settings, sunshine, Log);
         var transfers = new FileTransferService(settings, Log);
-        await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, Log);
+        await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log);
 
         await sunshine.StartAsync();
-        easyTier.StartHostNode();
+        wan.StartHost();
         discovery.Start();
         await coordinator.StartAsync();
-        await tunnel.StartOrRefreshAsync();
 
         Log($"无头模式运行中: 设备码={settings.Current.FormattedDeviceId}, 密码={settings.Current.ConnectPasscode}");
         Console.WriteLine("HEADLESS_READY");
 
         var stopTcs = new TaskCompletionSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            stopTcs.TrySetResult();
-        };
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopTcs.TrySetResult(); };
         await stopTcs.Task;
         return 0;
     }
@@ -122,15 +129,12 @@ public static class Program
     {
         var settings = new SettingsStore();
 
-        // Auto-elevate GUI + Sunshine to Administrator (High Integrity) so Windows UIPI NEVER blocks
-        // touch/mouse/keyboard input inside Administrator-elevated fullscreen PC games!
         if (!noElevate && settings.Current.RunAsAdminForGameInput && !SystemIntegrationService.IsRunningAsAdministrator())
         {
             if (SystemIntegrationService.TryRelaunchAsAdministrator("--elevated"))
             {
                 return 0;
             }
-            // User declined UAC — continue gracefully in standard mode and show elevation button in UI
         }
 
         bool waitMutex = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
@@ -148,7 +152,6 @@ public static class Program
 
         if (!isFirstInstance)
         {
-            // Verify whether the existing v3 instance is alive & responsive via a 900ms ACK handshake.
             bool existingResponded = false;
             try
             {
@@ -160,12 +163,8 @@ public static class Program
             }
             catch { }
 
-            if (existingResponded)
-            {
-                return 0;
-            }
+            if (existingResponded) return 0;
 
-            // Existing instance did not respond (hung/zombie process): terminate stale instances and take over cleanly!
             CleanupOtherMoonShineInstances();
             for (int i = 0; i < 15; i++)
             {
@@ -175,14 +174,10 @@ public static class Program
                 mutex = null;
                 Thread.Sleep(150);
             }
-            if (!isFirstInstance)
-            {
-                return 0;
-            }
+            if (!isFirstInstance) return 0;
         }
         using var ownedMutex = mutex;
 
-        // Also clear any leftover older v2.x zombie MoonShineLink processes holding ports 47989/47991
         CleanupOtherMoonShineInstances();
 
         using var showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
@@ -193,39 +188,40 @@ public static class Program
         using var job = new ChildProcessJobObject();
         MainWindow? window = null;
         var pendingLogs = new List<string>();
+        var logFileLock = new object();
+        string runtimeLogPath = Path.Combine(settings.DataDirectory, "runtime.log");
+        try
+        {
+            Directory.CreateDirectory(settings.DataDirectory);
+            if (File.Exists(runtimeLogPath) && new FileInfo(runtimeLogPath).Length > 512 * 1024)
+            {
+                File.WriteAllText(runtimeLogPath, "", Encoding.UTF8);
+            }
+        }
+        catch { }
+
         void Log(string msg)
         {
             string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
-            if (window != null)
+            try
             {
-                window.AppendLog(line);
+                lock (logFileLock)
+                {
+                    File.AppendAllText(runtimeLogPath, line + Environment.NewLine, Encoding.UTF8);
+                }
             }
-            else
-            {
-                lock (pendingLogs) pendingLogs.Add(line);
-            }
+            catch { }
+            if (window != null) window.AppendLog(line);
+            else { lock (pendingLogs) pendingLogs.Add(line); }
         }
 
         var extractor = new EmbeddedRuntimeExtractor(settings, Log);
         using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
-        using var easyTier = new EasyTierManager(settings, extractor, job, Log);
-        using var tunnel = new IntranetTunnelService(settings, extractor, job, Log);
+        using var wan = new WanDirectEngine(settings, Log);
+        sunshine.NativeHost.AttachUdpTransport(wan);
         using var discovery = new LanDiscoveryService(settings, sunshine, Log);
         var transfers = new FileTransferService(settings, Log);
-        var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, Log);
-        var client = new MoonlightDesktopClient(extractor, easyTier, sunshine, Log);
-        client.AttachLocalHostLifecycleHooks(
-            pauseLocalHostAsync: async () =>
-            {
-                await coordinator.DisposeAsync();
-                sunshine.Stop();
-                await Task.Delay(400);
-            },
-            resumeLocalHostAsync: async () =>
-            {
-                await sunshine.StartAsync();
-                await coordinator.StartAsync();
-            });
+        var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log);
 
         var cts = new CancellationTokenSource();
         var app = new System.Windows.Application();
@@ -250,11 +246,9 @@ public static class Program
             try { cts.Cancel(); } catch { }
             try { SystemIntegrationService.ApplyPreventSleep(false); } catch { }
             try { showWindowEvent.Set(); } catch { }
-            // Never block WPF UI thread on async Kestrel shutdown (avoids DispatcherSynchronizationContext deadlock!)
             try { Task.Run(() => coordinator.DisposeAsync().AsTask()).Wait(1200); } catch { }
             try { discovery.Dispose(); } catch { }
-            try { tunnel.Dispose(); } catch { }
-            try { easyTier.Dispose(); } catch { }
+            try { wan.Dispose(); } catch { }
             try { sunshine.Dispose(); } catch { }
             try
             {
@@ -270,7 +264,7 @@ public static class Program
             try { ownedMutex?.ReleaseMutex(); } catch { }
         }
 
-        window = new MainWindow(settings, extractor, sunshine, easyTier, tunnel, coordinator, discovery, client, transfers, ShutdownServicesFast);
+        window = new MainWindow(settings, extractor, sunshine, wan, coordinator, discovery, transfers, ShutdownServicesFast);
 
         lock (pendingLogs)
         {
@@ -278,7 +272,6 @@ public static class Program
             pendingLogs.Clear();
         }
 
-        // Listen for second-launch signal to bring window to front & immediately ACK responsiveness
         _ = Task.Run(() =>
         {
             while (!cts.IsCancellationRequested)
@@ -300,8 +293,6 @@ public static class Program
 
         _ = Task.Run(async () =>
         {
-            // Step 1: Start in-process Native Stream Host, LAN Discovery (UDP 47992), and HTTP Coordinator (TCP 47991) FIRST!
-            // They have ZERO dependency on external zips, so LAN discovery & streaming are ready in <0.2s even during upgrades!
             try { await sunshine.StartAsync(cts.Token); }
             catch (Exception ex) { Log($"[串流引擎] 初始化异常: {ex.Message}"); }
 
@@ -311,11 +302,9 @@ public static class Program
             try { await coordinator.StartAsync(cts.Token); }
             catch (Exception ex) { Log($"[协同服务] 端口 47991 启动异常: {ex.Message}"); }
 
-            // Step 2: Non-destructive runtime asset extraction (EasyTier VPN + MttVDD + APK)
             try { extractor.EnsureExtracted(); }
             catch (Exception ex) { Log($"[内置组件] 校验提示: {ex.Message}"); }
 
-            // Step 3: Clean up idle virtual display on standby startup
             try
             {
                 if (settings.Current.AutoCloseVirtualDisplayOnDisconnect && SystemIntegrationService.IsRunningAsAdministrator())
@@ -324,20 +313,16 @@ public static class Program
                     if (vddInit.DriverNodeInstalled && (vddInit.HasActiveMttVdd || !vddInit.DriverNodeDisabled || vddInit.DriverProblemCode != 0))
                     {
                         await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(Log, restoreInternal: false, cts.Token);
-                        Log("[自动虚拟屏] 待机状态已自动关闭虚拟屏（手机连接时自动开启匹配满屏，断开后自动关闭）");
+                        Log("[自动虚拟屏] 待机状态已自动关闭虚拟屏（远程连接时自动开启 2K 120Hz，断开后自动关闭）");
                     }
                 }
             }
             catch (Exception ex) { Log($"[自动虚拟屏] 启动检查异常: {ex.Message}"); }
 
-            // Step 4: Start EasyTier Virtual NIC VPN & Tunnel status
-            try { easyTier.StartHostNode(); }
-            catch (Exception ex) { Log($"[内置 VPN] 启动异常: {ex.Message}"); }
+            try { wan.StartHost(); }
+            catch (Exception ex) { Log($"[UltraLink v7] 启动异常: {ex.Message}"); }
 
-            try { await tunnel.StartOrRefreshAsync(cts.Token); }
-            catch (Exception ex) { Log($"[状态刷新] 异常: {ex.Message}"); }
-
-            Log($"月光闪连 MoonShineLink v{AppSettings.AppVersionString} 就绪！{tunnel.GetTopStatusBadgeText()}");
+            Log($"星驰远控 NovaLink v{AppSettings.AppVersionString} 就绪！{wan.StatusBadgeText}");
         });
 
         window.Show();
@@ -351,15 +336,16 @@ public static class Program
         int myPid = Environment.ProcessId;
         try
         {
-            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("MoonShineLink"))
+            foreach (var proc in Process.GetProcessesByName("MoonShineLink"))
             {
                 if (proc.Id == myPid) continue;
                 try { proc.Kill(entireProcessTree: true); proc.WaitForExit(1500); } catch { }
                 proc.Dispose();
             }
+            // Terminate any leftover legacy v6 easytier-core / sunshine / frpc processes
             foreach (string childName in new[] { "sunshine", "easytier-core", "frpc" })
             {
-                foreach (var proc in System.Diagnostics.Process.GetProcessesByName(childName))
+                foreach (var proc in Process.GetProcessesByName(childName))
                 {
                     try
                     {
@@ -379,220 +365,226 @@ public static class Program
         catch { }
     }
 
-    private static async Task<int> RunSelfTestAsync()
+    /// <summary>
+    /// Isolated end-to-end verification suite (--self-test-v7) using ephemeral ports so it never conflicts with running instances.
+    /// </summary>
+    private static async Task<int> RunSelfTestV7Async()
     {
-        void Log(string msg) => Console.WriteLine($"[SelfTest {DateTime.Now:HH:mm:ss}] {msg}");
-
+        void Log(string msg) => Console.WriteLine($"[SelfTestV7 {DateTime.Now:HH:mm:ss}] {msg}");
         var settings = new SettingsStore();
+        int testUdpPort = 48796;
+        int testTcpPort = 48795;
+
         using var job = new ChildProcessJobObject();
         var extractor = new EmbeddedRuntimeExtractor(settings, Log);
-        extractor.EnsureExtracted();
+        using var wan = new WanDirectEngine(settings, Log, overrideUdpPort: testUdpPort);
+        using var nativeHost = new NativeStreamHost(settings, Log, overrideTcpPort: testTcpPort);
+        nativeHost.AttachUdpTransport(wan);
 
-        string stateFile = Path.Combine(settings.SunshineConfigDirectory, "sunshine_state.json");
-        if (File.Exists(stateFile)) File.Delete(stateFile);
-
-        using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
-        using var easyTier = new EasyTierManager(settings, extractor, job, Log);
-        using var tunnel = new IntranetTunnelService(settings, extractor, job, Log);
-        using var discovery = new LanDiscoveryService(settings, sunshine, Log);
-        var transfers = new FileTransferService(settings, Log);
-        await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, easyTier, tunnel, transfers, Log);
-
-        await sunshine.StartAsync();
-        easyTier.StartHostNode();
-        discovery.Start();
-        await coordinator.StartAsync();
-        await tunnel.StartOrRefreshAsync();
-
-        // 1. Verify Sunshine serverinfo
-        using var plainHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        string serverInfoXml = await plainHttp.GetStringAsync($"http://127.0.0.1:{settings.Current.SunshineHttpPort}/serverinfo?uniqueid=0123456789ABCDEF");
-        var infoDoc = XDocument.Parse(serverInfoXml);
-        if (infoDoc.Root?.Attribute("status_code")?.Value != "200")
-            throw new InvalidOperationException("Sunshine /serverinfo did not return status_code=200");
-        Log($"CHECK 1 PASS: Sunshine /serverinfo OK (encoder={sunshine.DetectedEncoderSummary})");
-
-        // 2. Verify EasyTier P2P Physical-NIC Bypass + bundled FRP v0.72 + Overlay auto-detect
-        if (!File.Exists(extractor.FrpcExePath))
-            throw new InvalidOperationException("Missing extracted frpc.exe payload");
-        Log($"CHECK 2 PASS: P2P Engine OK (easytierRunning={easyTier.IsHostRunning}, physIp={easyTier.BoundPhysicalIp}, proxyBypass={easyTier.ProxyBypassActive}, overlay={tunnel.DetectedOverlayVpnIp}, badge={tunnel.GetTopStatusBadgeText()})");
-
-        // 2b. Verify bundled VDD driver extracted & 2K 120Hz + 16-aligned phone fullscreen XML
-        if (!File.Exists(extractor.VddInfPath))
-            throw new InvalidOperationException("Missing extracted MttVDD.inf driver payload");
-        string vddXml = VirtualDisplayManager.BuildOptimized2k120VddXml(null, (2352, 1080, 120));
-        int resCount = System.Text.RegularExpressions.Regex.Matches(vddXml, "<resolution>").Count;
-        if (!vddXml.Contains("<width>2560</width>") || !vddXml.Contains("<width>2352</width>") || !vddXml.Contains("<refresh_rate>120</refresh_rate>") || resCount > 14)
-            throw new InvalidOperationException($"VDD XML validation failed (resCount={resCount})");
-        var vddStatus = VirtualDisplayManager.InspectStatus();
-        Log($"CHECK 2B PASS: Bundled MttVDD.inf present & compact VDD XML valid ({resCount} unique res, <= {resCount * 4} modes < 100) | Host VDD={vddStatus.StatusSummary}");
-
-        // 3. Verify UDP 47992 discovery
-        var hosts = await discovery.ScanAsync(1200);
-        if (!hosts.Any(h => h.DeviceId == settings.Current.DeviceId))
-            throw new InvalidOperationException("UDP 47992 discovery did not return local host DeviceId");
-        Log($"CHECK 3 PASS: UDP 47992 discovery returned {hosts.Count} host(s)");
-
-        // 4. Verify APK download + Bidirectional File Transfer API E2E
-        byte[] apkBytes = await plainHttp.GetByteArrayAsync($"http://127.0.0.1:{settings.Current.CoordinatorPort}/download/apk");
-        long expectedApkLen = new FileInfo(extractor.AndroidApkPath).Length;
-        if (apkBytes.Length != expectedApkLen)
-            throw new InvalidOperationException($"APK download size mismatch: {apkBytes.Length} != {expectedApkLen}");
-
-        string sampleText = "MoonShineLink-v2-Transfer-Test-" + Guid.NewGuid().ToString("N");
-        using var uploadContent = new ByteArrayContent(Encoding.UTF8.GetBytes(sampleText));
-        using var upResp = await plainHttp.PostAsync(
-            $"http://127.0.0.1:{settings.Current.CoordinatorPort}/api/v1/files/upload?name=e2e_test.txt&peer=SelfTest&auth={Uri.EscapeDataString(settings.Current.ConnectPasscode)}",
-            uploadContent);
-        upResp.EnsureSuccessStatusCode();
-        string upJson = await upResp.Content.ReadAsStringAsync();
-        using var upDoc = JsonDocument.Parse(upJson);
-        string savedPath = upDoc.RootElement.GetProperty("savedPath").GetString() ?? "";
-        if (!File.Exists(savedPath) || File.ReadAllText(savedPath, Encoding.UTF8) != sampleText)
-            throw new InvalidOperationException("Uploaded test file content mismatch!");
-        try { File.Delete(savedPath); } catch { }
-        transfers.ClearHistory();
-        Log($"CHECK 4 PASS: APK download ({apkBytes.Length} bytes) + File Transfer upload API verified!");
-
-        // 5. Verify full PIN-less GameStream 4-step RSA/AES/SHA256 pairing + Sunshine persistence
-        await VerifyFullAutoPairAndAppListAsync(settings, Log);
-        Log("CHECK 5 PASS: Full PIN-less GameStream auto-pair verified!");
-
-        Console.WriteLine("SELFTEST_PASS");
-        return 0;
-    }
-
-    private static async Task VerifyFullAutoPairAndAppListAsync(SettingsStore settings, Action<string> log)
-    {
-        using RSA rsa = RSA.Create(2048);
-        var certReq = new CertificateRequest("CN=NVIDIA GameStream Client", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var rawCert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(10));
-        byte[] pfxBytes = rawCert.Export(X509ContentType.Pfx, "ms");
-        using var clientCert = new X509Certificate2(pfxBytes, "ms", X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
-
-        string pemStr = new string(PemEncoding.Write("CERTIFICATE", clientCert.RawData)) + "\n";
-        byte[] pemBytes = Encoding.UTF8.GetBytes(pemStr);
-
-        string pin = RandomNumberGenerator.GetInt32(1000, 10000).ToString("D4");
-        byte[] salt = RandomNumberGenerator.GetBytes(16);
-        byte[] aesKey = SHA256.HashData(salt.Concat(Encoding.UTF8.GetBytes(pin)).ToArray())[..16];
-
-        string httpBase = $"http://127.0.0.1:{settings.Current.SunshineHttpPort}";
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-
-        var autoPairTask = Task.Run(async () =>
+        // Register lightweight RPC handler for self-test
+        nativeHost.WanRpcHandler = (path, auth, acctAuth, body, remoteIp) =>
         {
-            await Task.Delay(350);
-            string json = JsonSerializer.Serialize(new
+            if (path.StartsWith("/api/v1/ping", StringComparison.OrdinalIgnoreCase))
             {
-                pin,
-                clientName = "MoonShine-SelfTest",
-                os = "Windows",
-                version = AppSettings.AppVersionString,
-                auth = settings.Current.ConnectPasscode
-            });
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var resp = await http.PostAsync($"http://127.0.0.1:{settings.Current.CoordinatorPort}/api/v1/autopair", content);
-            string body = await resp.Content.ReadAsStringAsync();
-            if (!resp.IsSuccessStatusCode)
-                throw new InvalidOperationException($"Coordinator /api/v1/autopair failed: {(int)resp.StatusCode} {body}");
-            log($"Coordinator autopair replied: {body}");
+                byte[] b = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { ok = true, version = AppSettings.AppVersionString, engine = "MoonShineUltraLink-v7" }));
+                return Task.FromResult((200, "application/json", b));
+            }
+            if (path.StartsWith("/api/v1/screen/preview", StringComparison.OrdinalIgnoreCase))
+            {
+                var (jpg, _, _) = nativeHost.CaptureScreenPreviewJpeg(480, 56);
+                return Task.FromResult((jpg.Length > 0 ? 200 : 503, "image/jpeg", jpg));
+            }
+            return Task.FromResult((404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false}")));
+        };
+
+        await nativeHost.StartAsync();
+        wan.StartHost();
+        await wan.ProbeHostStunAsync();
+
+        // CHECK 1: Physical NIC proxy bypass (IP_UNICAST_IF + IPV6_UNICAST_IF) + domestic STUN
+        if (string.IsNullOrWhiteSpace(wan.BoundPhysicalIpv4) || string.IsNullOrWhiteSpace(wan.StunPublicIpv4))
+            throw new InvalidOperationException($"CHECK 1 FAIL: physV4={wan.BoundPhysicalIpv4}, stunV4={wan.StunPublicIpv4}");
+        if (wan.StunPublicIpv4.StartsWith("36.231.", StringComparison.Ordinal) || wan.StunPublicIpv4.StartsWith("198.18.", StringComparison.Ordinal))
+            throw new InvalidOperationException($"CHECK 1 FAIL: STUN hijacked by proxy! stunV4={wan.StunPublicIpv4}");
+        Log($"CHECK 1 PASS: Physical NIC bypass OK | physV4={wan.BoundPhysicalIpv4} | stunV4={wan.StunPublicIpv4}:{wan.StunPublicPort} ({wan.DetectedNatType}, {wan.StunLatencyMs}ms) | IPv6={wan.PublicIpv6} | proxyBypass={wan.ProxyBypassActive}({wan.ProxyAdapterName})");
+
+        // CHECK 2: AES-256-GCM encrypted MQTT signaling pub/sub round-trip + tamper rejection
+        byte[] testKey = SignalingCrypto.DeriveDeviceKey("999888777");
+        string plainProbe = "{\"probe\":\"ms7_ok\",\"ts\":123456}";
+        string encProbe = SignalingCrypto.EncryptBase64(testKey, plainProbe);
+        if (SignalingCrypto.DecryptBase64(testKey, encProbe) != plainProbe)
+            throw new InvalidOperationException("CHECK 2 FAIL: AES-GCM round-trip mismatch");
+        byte[] rawEnc = Convert.FromBase64String(encProbe);
+        rawEnc[^1] ^= 0xFF;
+        if (SignalingCrypto.DecryptBase64(testKey, Convert.ToBase64String(rawEnc)) != null)
+            throw new InvalidOperationException("CHECK 2 FAIL: Tampered AES-GCM ciphertext was not rejected");
+
+        var mqttTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string probeTopic = $"ms7/selftest/{Guid.NewGuid():N}";
+        using (var sig = new MultiBrokerSignaling(settings.Current.GetSignalingBrokerList(), "ms7st", (t, p) => { if (t == probeTopic) mqttTcs.TrySetResult(p); }))
+        {
+            sig.AddSubscription(probeTopic);
+            sig.Start();
+            long sw0 = Environment.TickCount64;
+            while (!sig.IsAnyConnected && Environment.TickCount64 - sw0 < 5000) await Task.Delay(80);
+            if (!sig.IsAnyConnected) throw new InvalidOperationException("CHECK 2 FAIL: No MQTT signaling broker connected");
+            await Task.Delay(250);
+            await sig.PublishAsync(probeTopic, encProbe);
+            using var c = new CancellationTokenSource(5000);
+            string gotEnc = await mqttTcs.Task.WaitAsync(c.Token);
+            if (SignalingCrypto.DecryptBase64(testKey, gotEnc) != plainProbe)
+                throw new InvalidOperationException("CHECK 2 FAIL: MQTT decrypted payload mismatch");
+            Log($"CHECK 2 PASS: Encrypted MQTT signaling round-trip OK ({sig.StatusSummary})");
+        }
+
+        // CHECK 3: XOR-FEC unit check (including shorter final packet!) + UDP Hole-Punch + Reliable RPC (ping + JPEG preview)
+        var fecGroup = new List<byte[]> { new byte[1160], new byte[1160], new byte[417] };
+        Random.Shared.NextBytes(fecGroup[0]);
+        Random.Shared.NextBytes(fecGroup[1]);
+        Random.Shared.NextBytes(fecGroup[2]);
+        byte[] parity = XorFecCodec.BuildParity(fecGroup);
+        byte[]? recoveredLast = XorFecCodec.RecoverMissing(new byte[]?[] { fecGroup[0], fecGroup[1], null }, parity);
+        if (recoveredLast == null || !recoveredLast.SequenceEqual(fecGroup[2]))
+            throw new InvalidOperationException("CHECK 3 FAIL: XOR-FEC truncated final packet recovery mismatch");
+
+        using var clientTransport = await wan.PunchToRemoteDeviceAsync(
+            settings.Current.DeviceId, "127.0.0.1", null, targetUdpPort: testUdpPort);
+
+        uint connId = (uint)Random.Shared.Next(100000, int.MaxValue);
+        var rpcPingTcs = new TaskCompletionSource<(int Status, byte[] Body)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rpcPrevTcs = new TaskCompletionSource<(int Status, byte[] Body)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var welcomeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var rel = new ReliableUdpChannel(connId, raw => clientTransport.Send(raw), (msgType, data) =>
+        {
+            if (msgType == UltraLinkProtocol.MSG_WELCOME) welcomeTcs.TrySetResult(Encoding.UTF8.GetString(data));
+            else if (msgType == UltraLinkProtocol.MSG_RPC_RESP && data.Length >= 7)
+            {
+                uint rid = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(0, 4));
+                int st = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4, 2));
+                byte[] b = data[7..];
+                if (rid == 1) rpcPingTcs.TrySetResult((st, b));
+                else if (rid == 2) rpcPrevTcs.TrySetResult((st, b));
+            }
         });
 
-        string url1 = $"{httpBase}/pair?devicename=roth&updateState=1&phrase=getservercert&salt={Convert.ToHexString(salt)}&clientcert={Convert.ToHexString(pemBytes)}&uniqueid=0123456789ABCDEF&uuid={Guid.NewGuid()}";
-        string xml1 = await http.GetStringAsync(url1);
-        var doc1 = XDocument.Parse(xml1);
-        if (doc1.Root?.Element("paired")?.Value != "1")
-            throw new InvalidOperationException("getservercert failed: " + xml1);
-        string plainCertHex = doc1.Root.Element("plaincert")?.Value
-            ?? throw new InvalidOperationException("Missing plaincert in getservercert response");
-        using var serverCert = new X509Certificate2(Convert.FromHexString(plainCertHex));
+        using var rxCts = new CancellationTokenSource();
+        int udpVideoPkts = 0;
+        int udpFecPkts = 0;
+        int completedFrames = 0;
+        long curFid = -1;
+        int curTotal = 0, curGot = 0;
+        byte[]?[]? curChunks = null;
+        var firstVideoPktTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        byte[] randomChallenge = RandomNumberGenerator.GetBytes(16);
-        byte[] encChallenge = AesEcb(true, aesKey, randomChallenge);
-        string url2 = $"{httpBase}/pair?devicename=roth&updateState=1&clientchallenge={Convert.ToHexString(encChallenge)}&uniqueid=0123456789ABCDEF&uuid={Guid.NewGuid()}";
-        string xml2 = await http.GetStringAsync(url2);
-        var doc2 = XDocument.Parse(xml2);
-        if (doc2.Root?.Element("paired")?.Value != "1")
-            throw new InvalidOperationException("clientchallenge failed: " + xml2);
-        byte[] decChResp = AesEcb(false, aesKey, Convert.FromHexString(doc2.Root.Element("challengeresponse")!.Value));
-        byte[] serverResp = decChResp[..32];
-        byte[] serverChallenge = decChResp[32..48];
-
-        byte[] clientSecret = RandomNumberGenerator.GetBytes(16);
-        byte[] clientCertSig = ExtractX509SignatureBytes(clientCert);
-        byte[] chRespHash = SHA256.HashData(serverChallenge.Concat(clientCertSig).Concat(clientSecret).ToArray());
-        byte[] chRespEnc = AesEcb(true, aesKey, chRespHash);
-        string url3 = $"{httpBase}/pair?devicename=roth&updateState=1&serverchallengeresp={Convert.ToHexString(chRespEnc)}&uniqueid=0123456789ABCDEF&uuid={Guid.NewGuid()}";
-        string xml3 = await http.GetStringAsync(url3);
-        var doc3 = XDocument.Parse(xml3);
-        if (doc3.Root?.Element("paired")?.Value != "1")
-            throw new InvalidOperationException("serverchallengeresp failed: " + xml3);
-        byte[] pairingSecretResp = Convert.FromHexString(doc3.Root.Element("pairingsecret")!.Value);
-        byte[] serverSecret = pairingSecretResp[..16];
-        byte[] serverSig = pairingSecretResp[16..];
-
-        using RSA serverPub = serverCert.GetRSAPublicKey()!;
-        if (!serverPub.VerifyData(serverSecret, serverSig, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
-            throw new InvalidOperationException("Server signature verification failed");
-        byte[] serverCertSig = ExtractX509SignatureBytes(serverCert);
-        byte[] expectedServerResp = SHA256.HashData(randomChallenge.Concat(serverCertSig).Concat(serverSecret).ToArray());
-        if (!expectedServerResp.SequenceEqual(serverResp))
-            throw new InvalidOperationException("Server challenge response mismatch");
-
-        byte[] clientSecretSig = rsa.SignData(clientSecret, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        byte[] clientPairingSecret = clientSecret.Concat(clientSecretSig).ToArray();
-        string url4 = $"{httpBase}/pair?devicename=roth&updateState=1&clientpairingsecret={Convert.ToHexString(clientPairingSecret)}&uniqueid=0123456789ABCDEF&uuid={Guid.NewGuid()}";
-        string xml4 = await http.GetStringAsync(url4);
-        var doc4 = XDocument.Parse(xml4);
-        if (doc4.Root?.Element("paired")?.Value != "1")
-            throw new InvalidOperationException("clientpairingsecret failed: " + xml4);
-
-        await autoPairTask;
-
-        string statePath = Path.Combine(settings.SunshineConfigDirectory, "sunshine_state.json");
-        string stateJson = "";
-        for (int i = 0; i < 10; i++)
+        var rxTask = Task.Run(async () =>
         {
-            if (File.Exists(statePath))
+            byte[] buf = new byte[65536];
+            EndPoint any = new IPEndPoint(IPAddress.Any, 0);
+            while (!rxCts.IsCancellationRequested)
             {
-                stateJson = await File.ReadAllTextAsync(statePath, Encoding.UTF8);
-                if (stateJson.Contains("MoonShine-SelfTest", StringComparison.Ordinal)) break;
+                try
+                {
+                    var r = await clientTransport.Socket.ReceiveFromAsync(buf, SocketFlags.None, any, rxCts.Token);
+                    int len = r.ReceivedBytes;
+                    if (len < 8) continue;
+                    uint m = BinaryPrimitives.ReadUInt32BigEndian(buf.AsSpan(0, 4));
+                    if (m == UltraLinkProtocol.MAGIC_REL_CTRL) rel.HandleIncomingCtrl(buf.AsSpan(0, len));
+                    else if (m == UltraLinkProtocol.MAGIC_REL_ACK) rel.HandleIncomingAck(buf.AsSpan(0, len));
+                    else if (m == UltraLinkProtocol.MAGIC_FEC) Interlocked.Increment(ref udpFecPkts);
+                    else if (m == UltraLinkProtocol.MAGIC_VIDEO && len >= 29)
+                    {
+                        firstVideoPktTcs.TrySetResult(true);
+                        Interlocked.Increment(ref udpVideoPkts);
+                        long fid = BinaryPrimitives.ReadUInt32BigEndian(buf.AsSpan(8, 4));
+                        ushort pi = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(21, 2));
+                        ushort pt = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(23, 2));
+                        ushort pl = BinaryPrimitives.ReadUInt16BigEndian(buf.AsSpan(27, 2));
+                        if (fid > curFid) { curFid = fid; curTotal = pt; curGot = 0; curChunks = new byte[pt][]; }
+                        if (fid == curFid && curChunks != null && pi < curTotal && curChunks[pi] == null && 29 + pl <= len)
+                        {
+                            byte[] sl = new byte[pl];
+                            Buffer.BlockCopy(buf, 29, sl, 0, pl);
+                            curChunks[pi] = sl;
+                            curGot++;
+                            if (curGot == curTotal) { Interlocked.Increment(ref completedFrames); curChunks = null; }
+                        }
+                    }
+                }
+                catch { break; }
             }
-            await Task.Delay(200);
-        }
-        using var stateDoc = JsonDocument.Parse(stateJson);
-        var devices = stateDoc.RootElement.GetProperty("root").GetProperty("named_devices");
-        bool foundPaired = false;
-        foreach (var dev in devices.EnumerateArray())
+        });
+
+        var pumpTask = Task.Run(async () =>
         {
-            if (dev.TryGetProperty("name", out var nEl) && nEl.GetString() == "MoonShine-SelfTest"
-                && dev.TryGetProperty("enabled", out var enEl) && enEl.GetString() == "true")
-            {
-                foundPaired = true;
-                break;
-            }
+            while (!rxCts.IsCancellationRequested) { await Task.Delay(15); rel.PumpRetransmits(); }
+        });
+
+        void SendRpc(uint rid, string path)
+        {
+            byte[] j = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { path, auth = settings.Current.ConnectPasscode, acctAuth = "", body = "" }));
+            byte[] w = new byte[4 + j.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(w.AsSpan(0, 4), rid);
+            Buffer.BlockCopy(j, 0, w, 4, j.Length);
+            rel.SendMessage(UltraLinkProtocol.MSG_RPC_REQ, w);
         }
-        if (!foundPaired)
-            throw new InvalidOperationException("sunshine_state.json did not persist enabled MoonShine-SelfTest device");
-        log("Sunshine persisted MoonShine-SelfTest paired device in sunshine_state.json");
-    }
 
-    private static byte[] ExtractX509SignatureBytes(X509Certificate2 cert)
-    {
-        var outer = new AsnReader(cert.RawData, AsnEncodingRules.DER).ReadSequence();
-        outer.ReadSequence();
-        outer.ReadSequence();
-        return outer.ReadBitString(out _);
-    }
+        SendRpc(1, "/api/v1/ping");
+        SendRpc(2, "/api/v1/screen/preview");
+        using var rpcCts = new CancellationTokenSource(5000);
+        var pingRes = await rpcPingTcs.Task.WaitAsync(rpcCts.Token);
+        var prevRes = await rpcPrevTcs.Task.WaitAsync(rpcCts.Token);
+        if (pingRes.Status != 200 || prevRes.Status != 200 || prevRes.Body.Length < 1000 || prevRes.Body[0] != 0xFF || prevRes.Body[1] != 0xD8)
+            throw new InvalidOperationException($"CHECK 3 FAIL: ping={pingRes.Status}, preview={prevRes.Status} ({prevRes.Body.Length}B)");
+        Log($"CHECK 3 PASS: UDP Punch ({clientTransport.RouteTag}, {clientTransport.InitialRttMs}ms) + XOR-FEC + M7RC RPC ping & JPEG preview ({prevRes.Body.Length} bytes) OK!");
 
-    private static byte[] AesEcb(bool encrypt, byte[] key, byte[] input)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.Mode = CipherMode.ECB;
-        aes.Padding = PaddingMode.None;
-        using var xform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor();
-        return xform.TransformFinalBlock(input, 0, input.Length);
+        // CHECK 4: Real 2K 120Hz (2560x1440 @ 120Hz HEVC 45Mbps) Hardware Encode + UDP M7VD + M7FC XOR-FEC delivery!
+        string helloJson = JsonSerializer.Serialize(new
+        {
+            auth = settings.Current.ConnectPasscode,
+            acctAuth = "",
+            clientName = "SelfTestV7-2K120",
+            width = 2560,
+            height = 1440,
+            fps = 120,
+            bitrateKbps = 45000,
+            codec = "hevc",
+            isWan = true,
+            audio = false
+        });
+        rel.SendMessage(UltraLinkProtocol.MSG_HELLO, Encoding.UTF8.GetBytes(helloJson));
+        using var wCts = new CancellationTokenSource(5000);
+        string welcomeStr = await welcomeTcs.Task.WaitAsync(wCts.Token);
+        using var wDoc = JsonDocument.Parse(welcomeStr);
+        if (!wDoc.RootElement.GetProperty("ok").GetBoolean()
+            || wDoc.RootElement.GetProperty("width").GetInt32() != 2560
+            || wDoc.RootElement.GetProperty("height").GetInt32() != 1440
+            || wDoc.RootElement.GetProperty("fps").GetInt32() != 120)
+            throw new InvalidOperationException($"CHECK 4 FAIL: Unexpected WELCOME: {welcomeStr}");
+
+        // Wait for hardware encoder cold-start & first M7VD packet before measuring sustained 2K 120Hz throughput
+        using (var firstCts = new CancellationTokenSource(4000))
+        {
+            await firstVideoPktTcs.Task.WaitAsync(firstCts.Token);
+        }
+        var swStream = Stopwatch.StartNew();
+        await Task.Delay(1500);
+        swStream.Stop();
+        rel.SendMessage(UltraLinkProtocol.MSG_CLOSE, Array.Empty<byte>());
+        await Task.Delay(120);
+        rxCts.Cancel();
+        try { await rxTask.WaitAsync(TimeSpan.FromMilliseconds(500)); } catch { }
+        try { await pumpTask.WaitAsync(TimeSpan.FromMilliseconds(500)); } catch { }
+
+        int frames = Volatile.Read(ref completedFrames);
+        int vPkts = Volatile.Read(ref udpVideoPkts);
+        int fPkts = Volatile.Read(ref udpFecPkts);
+        double measuredFps = frames / swStream.Elapsed.TotalSeconds;
+        if (frames < 60 || vPkts < 100 || fPkts < 10)
+            throw new InvalidOperationException($"CHECK 4 FAIL: Low 2K120Hz UDP output (frames={frames}, fps={measuredFps:0.1}, M7VD={vPkts}, M7FC={fPkts})");
+        Log($"CHECK 4 PASS: Real 2K 120Hz HEVC UDP stream verified! ({wDoc.RootElement.GetProperty("encoder").GetString()} · {frames} frames in {swStream.Elapsed.TotalSeconds:0.2}s = {measuredFps:0.1} FPS · M7VD={vPkts} pkts · XOR-FEC M7FC={fPkts} pkts)");
+
+        Console.WriteLine("SELFTEST_V7_PASS");
+        return 0;
     }
 }

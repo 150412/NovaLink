@@ -74,11 +74,14 @@ public class LanScanner {
                     ep.hostName = obj.optString("hostName", resp.getAddress().getHostAddress());
                     ep.deviceId = obj.optString("deviceId", "");
                     ep.lanIp = obj.optString("lanIp", resp.getAddress().getHostAddress());
+                    String v6 = obj.optString("publicIpv6", "");
+                    if (!v6.isEmpty()) ep.publicIpv6 = v6;
                     ep.macAddress = obj.optString("macAddress", "");
                     ep.httpPort = obj.optInt("httpPort", 47989);
                     ep.httpsPort = obj.optInt("httpsPort", 47984);
                     ep.coordPort = obj.optInt("coordPort", 47991);
                     ep.nativePort = obj.optInt("nativePort", 47995);
+                    ep.udpPort = obj.optInt("udpPort", UltraLinkProtocol.DEFAULT_UDP_PORT);
                     ep.sunshineReady = obj.optBoolean("sunshineReady", false);
                     ep.isP2p = false;
                     String key = ep.deviceId.isEmpty() ? ep.lanIp : ep.deviceId;

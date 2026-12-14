@@ -47,7 +47,17 @@ public final class StreamIcons {
     public static final int SUN        = 31; // 浅色主题
     public static final int TOUCH      = 32; // 触控方式
     public static final int QUALITY    = 33; // 画质
-    public static final int RULER      = 34; // 界面缩放
+    public static final int RULER         = 34; // 界面缩放
+    public static final int CLOUD         = 35; // 云/异地组网
+    public static final int USER_CHECK    = 36; // 我的
+    public static final int TERMINAL      = 37; // 终端
+    public static final int PLAY_SCREEN   = 38; // 观看模式
+    public static final int PLUS          = 39; // 添加 +
+    public static final int WINDOWS_BADGE = 40; // Windows 4格图标
+    public static final int CHEVRON_UP    = 41; // 上箭头 ^
+    public static final int CHEVRON_DOWN  = 42; // 下箭头 v
+    public static final int DEVICES_DUAL  = 43; // 我的设备(电脑+手机)
+    public static final int MORE_VERT     = 44; // 竖三点 ⋮
 
     private StreamIcons() {}
 
@@ -437,6 +447,108 @@ public final class StreamIcons {
                     c.drawLine(8 * u, 7.5f * u, 8 * u, 11.2f * u, stroke);
                     c.drawLine(12 * u, 7.5f * u, 12 * u, 12.2f * u, stroke);
                     c.drawLine(16 * u, 7.5f * u, 16 * u, 11.2f * u, stroke);
+                    break;
+                }
+                case CLOUD: {
+                    path.reset();
+                    path.moveTo(7 * u, 18 * u);
+                    path.lineTo(17.5f * u, 18 * u);
+                    path.cubicTo(20.5f * u, 18 * u, 21.5f * u, 14.8f * u, 19.8f * u, 12.6f * u);
+                    path.cubicTo(19.2f * u, 11.8f * u, 18.2f * u, 11.2f * u, 17.2f * u, 11.2f * u);
+                    path.cubicTo(16.6f * u, 7.8f * u, 13.8f * u, 5.8f * u, 10.6f * u, 6.2f * u);
+                    path.cubicTo(7.8f * u, 6.5f * u, 5.8f * u, 8.8f * u, 5.8f * u, 11.6f * u);
+                    path.cubicTo(3.4f * u, 12.2f * u, 2.5f * u, 15.2f * u, 4.2f * u, 17 * u);
+                    path.cubicTo(5 * u, 17.7f * u, 6 * u, 18 * u, 7 * u, 18 * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case USER_CHECK: {
+                    c.drawCircle(11 * u, 7.5f * u, 3.6f * u, stroke);
+                    path.reset();
+                    path.moveTo(4 * u, 19.5f * u);
+                    path.cubicTo(4.5f * u, 15 * u, 7.5f * u, 13.5f * u, 11 * u, 13.5f * u);
+                    path.cubicTo(12.8f * u, 13.5f * u, 14.3f * u, 14 * u, 15.4f * u, 15 * u);
+                    c.drawPath(path, stroke);
+                    c.drawCircle(17.5f * u, 17.2f * u, 3.2f * u, stroke);
+                    path.reset();
+                    path.moveTo(16.1f * u, 17.2f * u);
+                    path.lineTo(17.1f * u, 18.2f * u);
+                    path.lineTo(19 * u, 16.2f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case TERMINAL: {
+                    rf.set(3 * u, 4.5f * u, 21 * u, 19.5f * u);
+                    c.drawRoundRect(rf, 2.8f * u, 2.8f * u, stroke);
+                    path.reset();
+                    path.moveTo(7.2f * u, 9.2f * u);
+                    path.lineTo(10.6f * u, 12 * u);
+                    path.lineTo(7.2f * u, 14.8f * u);
+                    c.drawPath(path, stroke);
+                    c.drawLine(12.2f * u, 14.8f * u, 16.6f * u, 14.8f * u, stroke);
+                    break;
+                }
+                case PLAY_SCREEN: {
+                    rf.set(3 * u, 4.5f * u, 21 * u, 19.5f * u);
+                    c.drawRoundRect(rf, 2.8f * u, 2.8f * u, stroke);
+                    path.reset();
+                    path.moveTo(10 * u, 9 * u);
+                    path.lineTo(15.2f * u, 12 * u);
+                    path.lineTo(10 * u, 15 * u);
+                    path.close();
+                    c.drawPath(path, fill);
+                    break;
+                }
+                case PLUS: {
+                    c.drawLine(12 * u, 5.5f * u, 12 * u, 18.5f * u, stroke);
+                    c.drawLine(5.5f * u, 12 * u, 18.5f * u, 12 * u, stroke);
+                    break;
+                }
+                case WINDOWS_BADGE: {
+                    rf.set(2.5f * u, 2.5f * u, 21.5f * u, 21.5f * u);
+                    c.drawRoundRect(rf, 4.5f * u, 4.5f * u, fill);
+                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    p.setColor(0xFFFFFFFF);
+                    p.setStyle(Paint.Style.FILL);
+                    rf.set(6.4f * u, 6.4f * u, 11.1f * u, 11.1f * u);
+                    c.drawRoundRect(rf, 0.8f * u, 0.8f * u, p);
+                    rf.set(12.9f * u, 6.4f * u, 17.6f * u, 11.1f * u);
+                    c.drawRoundRect(rf, 0.8f * u, 0.8f * u, p);
+                    rf.set(6.4f * u, 12.9f * u, 11.1f * u, 17.6f * u);
+                    c.drawRoundRect(rf, 0.8f * u, 0.8f * u, p);
+                    rf.set(12.9f * u, 12.9f * u, 17.6f * u, 17.6f * u);
+                    c.drawRoundRect(rf, 0.8f * u, 0.8f * u, p);
+                    break;
+                }
+                case CHEVRON_UP: {
+                    path.reset();
+                    path.moveTo(6.5f * u, 14.8f * u);
+                    path.lineTo(12 * u, 9.2f * u);
+                    path.lineTo(17.5f * u, 14.8f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case CHEVRON_DOWN: {
+                    path.reset();
+                    path.moveTo(6.5f * u, 9.2f * u);
+                    path.lineTo(12 * u, 14.8f * u);
+                    path.lineTo(17.5f * u, 9.2f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case DEVICES_DUAL: {
+                    rf.set(2.8f * u, 5 * u, 15.5f * u, 15.5f * u);
+                    c.drawRoundRect(rf, 2.2f * u, 2.2f * u, stroke);
+                    c.drawLine(6.2f * u, 18.8f * u, 12 * u, 18.8f * u, stroke);
+                    c.drawLine(9.1f * u, 15.5f * u, 9.1f * u, 18.8f * u, stroke);
+                    rf.set(14.5f * u, 8.8f * u, 21.2f * u, 19.2f * u);
+                    c.drawRoundRect(rf, 2 * u, 2 * u, stroke);
+                    break;
+                }
+                case MORE_VERT: {
+                    c.drawCircle(12 * u, 6 * u, 1.45f * u, fill);
+                    c.drawCircle(12 * u, 12 * u, 1.45f * u, fill);
+                    c.drawCircle(12 * u, 18 * u, 1.45f * u, fill);
                     break;
                 }
             }

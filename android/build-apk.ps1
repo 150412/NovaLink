@@ -5,7 +5,16 @@ $ProjectRoot = Split-Path -Parent $AndroidDir
 $SdkDir = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
 $BuildTools = Join-Path $SdkDir 'build-tools\35.0.0'
 $AndroidJar = Join-Path $SdkDir 'platforms\android-35\android.jar'
-$JdkBin = 'C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot\bin'
+$JdkBin = @(
+    'C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot\bin',
+    (Get-ChildItem "$env:LOCALAPPDATA\Android\jdk17*" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        $direct = Join-Path $_.FullName 'bin'
+        if (Test-Path (Join-Path $direct 'javac.exe')) { $direct }
+        else { Get-ChildItem $_.FullName -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'bin' } }
+    }),
+    $(if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin' })
+) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'javac.exe')) } | Select-Object -First 1
+if (-not $JdkBin) { throw "JDK 17 javac.exe not found! Install JDK 17 or set JAVA_HOME." }
 $Keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
 
 $Aapt2 = Join-Path $BuildTools 'aapt2.exe'

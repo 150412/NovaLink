@@ -74,16 +74,19 @@ public sealed class LanDiscoveryService : IDisposable
 
                 string lanIp = PickMatchingLocalIp(res.RemoteEndPoint.Address);
                 string macAddress = GetMacForLocalIp(lanIp);
+                SystemIntegrationService.DetectPhysicalNetworkInfo(out _, out _, out string pubV6, out _);
                 string json = JsonSerializer.Serialize(new
                 {
                     hostName = _settings.Current.EffectiveDeviceName,
                     deviceId = _settings.Current.DeviceId,
                     lanIp,
+                    publicIpv6 = pubV6,
                     macAddress,
                     httpPort = _settings.Current.SunshineHttpPort,
                     httpsPort = _settings.Current.SunshineHttpsPort,
                     coordPort = _settings.Current.CoordinatorPort,
                     nativePort = NativeStreamHost.ControlTcpPort,
+                    udpPort = UltraLinkProtocol.DefaultUdpPort,
                     sunshineReady = _sunshine.IsReady,
                     version = AppSettings.AppVersionString
                 });
