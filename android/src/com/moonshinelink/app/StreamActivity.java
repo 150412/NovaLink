@@ -454,17 +454,17 @@ public class StreamActivity extends Activity {
             case 0: // 原画 (120Hz 满屏高动态防糊)
                 targetH = Math.min(phoneNativeH, 1440);
                 targetFps = 120;
-                targetKbps = 80000;
+                targetKbps = 45000;
                 break;
             case 1: // 高清 (120Hz 高刷防糊)
                 targetH = Math.min(phoneNativeH, 1080);
                 targetFps = 120;
-                targetKbps = 40000;
+                targetKbps = 30000;
                 break;
             case 2: // 清晰 (90Hz 均衡)
                 targetH = Math.min(phoneNativeH, 808);
                 targetFps = 90;
-                targetKbps = 20000;
+                targetKbps = 18000;
                 break;
             default: // 流畅 (60Hz 弱网低延迟，可随时在显示页升至120Hz)
                 targetH = Math.min(phoneNativeH, 600);
@@ -3016,7 +3016,7 @@ public class StreamActivity extends Activity {
         bitrateKbps = requestedBitrateKbps;
         if (!isWanPenetration || !p2pSmartOpt) return;
         // Start bufferbloat-free inside typical home broadband upload; PC 500ms delay-gradient ABR ramps smoothly up to 55Mbps!
-        int wanStartKbps = qualityLevel == 0 ? 18000 : (qualityLevel == 1 ? 12000 : (qualityLevel == 2 ? 8000 : 5000));
+        int wanStartKbps = qualityLevel == 0 ? 16000 : (qualityLevel == 1 ? 11000 : (qualityLevel == 2 ? 7500 : 4500));
         bitrateKbps = Math.min(requestedBitrateKbps, wanStartKbps);
     }
 

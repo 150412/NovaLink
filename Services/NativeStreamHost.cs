@@ -955,6 +955,8 @@ public sealed class NativeStreamHost : IDisposable
         private int _abrNackCount;
         private int _abrIdrCount;
         private long _abrLastTickMs;
+        private long _abrSessionStartMs;
+        private long _abrLastCutMs;
         private int _abrCleanSeconds;
         private int _latestRttMs;
         private int _baselineRttMs;
@@ -1019,7 +1021,10 @@ public sealed class NativeStreamHost : IDisposable
             _liveBitrateKbps = bitrateKbps;
             _preferHevc = preferHevc;
             _audioEnabled = audioEnabled;
-            _abrLastTickMs = Environment.TickCount64;
+            long nowInit = Environment.TickCount64;
+            _abrLastTickMs = nowInit;
+            _abrSessionStartMs = nowInit;
+            _abrLastCutMs = nowInit;
         }
 
         public void TouchActivity(long nowMs) => Volatile.Write(ref _lastActivityMs, nowMs);
@@ -1094,6 +1099,8 @@ public sealed class NativeStreamHost : IDisposable
             int sent = Math.Max(1, Interlocked.Exchange(ref _abrPacketsSent, 0));
             int nacks = Interlocked.Exchange(ref _abrNackCount, 0);
             int idrs = Interlocked.Exchange(ref _abrIdrCount, 0);
+            if (nowMs - _abrSessionStartMs < 2000) return;
+
             double lossRate = (double)nacks / sent;
 
             int rtt = Volatile.Read(ref _latestRttMs);
@@ -1112,34 +1119,37 @@ public sealed class NativeStreamHost : IDisposable
                 _fecGroupSize = lossRate > 0.030 ? 4 : (lossRate > 0.008 ? 6 : 8);
 
             int floorKbps = _height >= 1400 ? 7500 : (_height >= 1000 ? 5500 : 3000);
-            if ((queueDelay > 65 || idrs >= 4) && _liveBitrateKbps > floorKbps)
+            bool canCut = (nowMs - _abrLastCutMs) >= 1200;
+            if (canCut && queueDelay > 65 && _liveBitrateKbps > floorKbps)
             {
                 _abrCleanSeconds = 0;
+                _abrLastCutMs = nowMs;
                 int prevKbps = _liveBitrateKbps;
-                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.68));
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.72));
                 _bitrateKbps = _liveBitrateKbps;
                 _pendingLiveBitrateUpdate = true;
-                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1000)
                 {
                     _host._log($"[ABR] 检测到拥塞排队 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，快速回落码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if ((queueDelay > 24 || lossRate > 0.035 || idrs >= 2) && _liveBitrateKbps > floorKbps)
+            else if (canCut && (queueDelay > 28 || (lossRate > 0.045 && sent >= 40) || idrs >= 3) && _liveBitrateKbps > floorKbps)
             {
                 _abrCleanSeconds = 0;
+                _abrLastCutMs = nowMs;
                 int prevKbps = _liveBitrateKbps;
-                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.84));
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.85));
                 _bitrateKbps = _liveBitrateKbps;
                 _pendingLiveBitrateUpdate = true;
-                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1000)
                 {
                     _host._log($"[ABR] 检测到波动 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，平滑下调码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if (queueDelay <= 14 && lossRate < 0.006 && idrs == 0)
+            else if (queueDelay <= 16 && lossRate < 0.008 && idrs == 0)
             {
                 _abrCleanSeconds++;
-                if (_abrCleanSeconds >= 4 && _liveBitrateKbps < _targetBitrateKbps)
+                if (_abrCleanSeconds >= 3 && _liveBitrateKbps < _targetBitrateKbps)
                 {
                     _abrCleanSeconds = 0;
                     _liveBitrateKbps = Math.Min(_targetBitrateKbps, (int)(_liveBitrateKbps * 1.12) + 1200);
@@ -1507,7 +1517,7 @@ public sealed class NativeStreamHost : IDisposable
                 _awaitingCleanIdr = false;
             }
 
-            int maxQueue = _udpPeer != null ? 3 : Math.Clamp(_fps / 5, 12, 30);
+            int maxQueue = _udpPeer != null ? 6 : Math.Clamp(_fps / 5, 12, 30);
             if (Volatile.Read(ref _videoTxQueuedCount) >= maxQueue)
             {
                 if (isKeyFrame)
@@ -1529,7 +1539,7 @@ public sealed class NativeStreamHost : IDisposable
                     Volatile.Write(ref _lastForceIdrTickMs, nowTick);
                     _awaitingCleanIdr = true;
                     _forceKeyFrame = true;
-                    RecordWanCongestionEvent();
+                    if (_udpPeer == null) RecordWanCongestionEvent();
                     return;
                 }
             }
@@ -1550,8 +1560,9 @@ public sealed class NativeStreamHost : IDisposable
                 }
                 Interlocked.Decrement(ref _videoTxQueuedCount);
 
-                // If a non-keyframe has been waiting > 300ms on a congested WAN link, skip to a clean IDR instead of lagging
-                if (!item.IsKeyFrame && (Environment.TickCount64 - item.EnqueueTickMs) > 300)
+                // If a non-keyframe has been waiting too long on a congested link, skip to a clean IDR instead of lagging
+                long staleLimitMs = _udpPeer != null ? 180 : 300;
+                if (!item.IsKeyFrame && (Environment.TickCount64 - item.EnqueueTickMs) > staleLimitMs)
                 {
                     while (_videoTxQueue.TryDequeue(out var stale))
                     {
@@ -1567,7 +1578,7 @@ public sealed class NativeStreamHost : IDisposable
                     Volatile.Write(ref _lastForceIdrTickMs, nowTick);
                     _awaitingCleanIdr = true;
                     _forceKeyFrame = true;
-                    RecordWanCongestionEvent();
+                    if (_udpPeer == null) RecordWanCongestionEvent();
                     continue;
                 }
 
@@ -1618,6 +1629,7 @@ public sealed class NativeStreamHost : IDisposable
             if (pktTotal <= 0 || pktTotal > 1200) return;
 
             int fecGroup = _fecGroupSize;
+            if (fecGroup == 0 && item.IsKeyFrame && pktTotal >= 10) fecGroup = 10;
             if (fecGroup > 0 && pktTotal < 2) fecGroup = 0;
 
             byte flags = (byte)((item.IsKeyFrame ? 1 : 0) | (item.IsHevc ? 2 : 0));
@@ -1655,11 +1667,16 @@ public sealed class NativeStreamHost : IDisposable
                 }
             }
 
-            // Sub-millisecond spin-pacer for ALL WAN frames (>=4 pkts) so home optical modem never suffers micro-burst tail-drops!
-            bool pace = _isWan && pktTotal >= 4;
-            double maxSpanMs = item.IsKeyFrame ? 10.5 : Math.Min(5.8, (1000.0 / Math.Max(30, _fps)) * 0.52);
+            // Sub-millisecond spin-pacer for WAN frames (>=4 pkts) AND LAN large/keyframe bursts (>=12 pkts)
+            // so home Wi-Fi AP / optical modem buffers NEVER suffer micro-burst tail-drops!
+            bool pace = (_isWan && pktTotal >= 4) || (!_isWan && pktTotal >= 12);
+            double maxSpanMs = _isWan
+                ? (item.IsKeyFrame ? 9.0 : Math.Min(5.0, (1000.0 / Math.Max(30, _fps)) * 0.45))
+                : Math.Min(3.2, pktTotal * 0.020);
             double totalEstBytes = pktTotal * (maxPayload + 29) * (fecGroup > 0 ? (1.0 + 1.0 / fecGroup) : 1.0);
-            double paceBytesPerMs = Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.45);
+            double paceBytesPerMs = _isWan
+                ? Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.65)
+                : Math.Max(totalEstBytes / maxSpanMs, 140.0);
             long paceStartTicks = pace ? Stopwatch.GetTimestamp() : 0;
             long bytesSent = 0;
             double ticksPerMs = Stopwatch.Frequency / 1000.0;
@@ -1708,13 +1725,13 @@ public sealed class NativeStreamHost : IDisposable
                     double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
                     double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
                     double gapMs = targetMs - elapsedMs;
-                    if (gapMs > 0.12)
+                    if (gapMs > 0.08)
                     {
-                        if (gapMs >= 2.2) Thread.Sleep(1);
+                        if (_isWan && gapMs >= 2.2) Thread.Sleep(1);
                         else
                         {
                             long targetTick = paceStartTicks + (long)(targetMs * ticksPerMs);
-                            while (Stopwatch.GetTimestamp() < targetTick) Thread.SpinWait(60);
+                            while (Stopwatch.GetTimestamp() < targetTick) Thread.SpinWait(40);
                         }
                     }
                 }
@@ -1973,22 +1990,25 @@ public sealed class NativeStreamHost : IDisposable
                     long lastBitrateApplyMs = 0;
                     int lastAppliedBitrateKbps = _bitrateKbps;
                     int consecutiveInputErrors = 0;
+                    double lastEncodeMs = -1000.0;
+                    double minFrameGapMs = frameIntervalMs * 0.72;
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
                         pipelineStage = "capture";
                         // Phase-locked frame-arrival capture pacer:
-                        // Wait inside AcquireNextFrame(timeoutMs) so newly presented frames wake us in <0.3ms with zero beat judder!
+                        // Pointer-only updates (LastPresentTime == 0) NEVER bypass the frame interval or burst duplicate encodes!
                         bool gotFreshInWait = false;
-                        double nowMs = sw.Elapsed.TotalMilliseconds;
-                        double waitMs = nextTickMs - nowMs;
-                        if (dup == null)
+                        while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                         {
-                            if (waitMs > 1.5) Thread.Sleep((int)(waitMs - 0.5));
-                            else if (waitMs > 0.2) Thread.SpinWait(200);
-                        }
-                        else if (waitMs > 0.5)
-                        {
-                            uint acqTimeout = (uint)Math.Clamp((int)waitMs, 1, 12);
+                            double remMs = nextTickMs - sw.Elapsed.TotalMilliseconds;
+                            if (remMs <= 0.4) break;
+                            if (dup == null)
+                            {
+                                if (remMs > 1.5) Thread.Sleep((int)Math.Min(remMs - 0.5, 8));
+                                else Thread.SpinWait(120);
+                                continue;
+                            }
+                            uint acqTimeout = (uint)Math.Clamp((int)Math.Ceiling(remMs), 1, 10);
                             var hrWait = dup.AcquireNextFrame(acqTimeout, out OutduplFrameInfo fiW, out IDXGIResource? resW);
                             if (hrWait.Success && resW != null)
                             {
@@ -2026,6 +2046,8 @@ public sealed class NativeStreamHost : IDisposable
                                     resW.Dispose();
                                     try { dup.ReleaseFrame(); } catch { }
                                 }
+                                if (gotFreshInWait && (sw.Elapsed.TotalMilliseconds - lastEncodeMs) >= minFrameGapMs)
+                                    break;
                             }
                             else if (hrWait.Code == unchecked((int)0x887A0026))
                             {
@@ -2033,8 +2055,10 @@ public sealed class NativeStreamHost : IDisposable
                                 break;
                             }
                         }
-                        nowMs = sw.Elapsed.TotalMilliseconds;
-                        nextTickMs = gotFreshInWait ? (nowMs + frameIntervalMs) : Math.Max(nowMs, nextTickMs + frameIntervalMs);
+                        if (_rebindDisplay || _reconfigEncoder || ct.IsCancellationRequested) break;
+                        double nowMs = sw.Elapsed.TotalMilliseconds;
+                        nextTickMs = nowMs + frameIntervalMs;
+                        lastEncodeMs = nowMs;
 
                         // Capture desktop frame (DXGI Desktop Duplication, with continuous GDI fallback when DXGI unavailable!)
                         if (dup != null && !gotFreshInWait)
@@ -2184,10 +2208,14 @@ public sealed class NativeStreamHost : IDisposable
                             mft.ProcessInput(0, sample, 0);
                             consecutiveInputErrors = 0;
                         }
-                        catch (Exception inEx) when (++consecutiveInputErrors < 12)
+                        catch (Exception inEx) when (inEx.HResult == unchecked((int)0xC00D36B5) && ++consecutiveInputErrors < 12)
                         {
-                            if (consecutiveInputErrors == 1)
-                                _host._log($"[内置串流] 编码输入瞬态跳过 ({inEx.Message})");
+                            Thread.Sleep(2);
+                            continue;
+                        }
+                        catch (Exception inEx) when (++consecutiveInputErrors < 2)
+                        {
+                            _host._log($"[内置串流] 编码输入瞬态跳过 ({encW}x{encH}@{fps} {_bitrateKbps}kbps: {inEx.Message})");
                             Thread.Sleep(2);
                             continue;
                         }
@@ -2514,9 +2542,9 @@ public sealed class NativeStreamHost : IDisposable
                     // and ~2x higher detail bits during rapid camera motion so fast action NEVER turns blurry!
                     uint peakBitrate = (uint)Math.Min(220_000_000UL, (ulong)bitrate * (isWan ? 125UL : 145UL) / 100UL);
                     uint vbvBufBytes = isWan
-                        ? (uint)Math.Clamp((ulong)bitrate / 160UL, 120_000UL, 450_000UL)
-                        : (uint)Math.Clamp((ulong)bitrate / 64UL, 350_000UL, 1_500_000UL);
-                    uint gopFrames = Math.Clamp(fps * 4u, 120u, 600u);
+                        ? (uint)Math.Clamp((ulong)bitrate / 20UL, 500_000UL, 2_000_000UL)
+                        : (uint)Math.Clamp((ulong)bitrate / 16UL, 1_000_000UL, 4_000_000UL);
+                    uint gopFrames = Math.Clamp(fps * 8u, 240u, 960u);
 
                     void SetVal(Guid guid, object val)
                     {

@@ -53,18 +53,13 @@
             <GradientStop Color="#0284C7" Offset="1"/>
         </LinearGradientBrush>
 
-        <!-- Elevated Luminous Card -->
+        <!-- Elevated Luminous Card (Zero GPU shader blur overhead during streaming) -->
         <Style x:Key="GtCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="18"/>
-            <Setter Property="Effect">
-                <Setter.Value>
-                    <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.045" Color="#0F172A"/>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <!-- Individual Setting Row Card with Hover Accent -->
@@ -75,11 +70,6 @@
             <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="18,14"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
-            <Setter Property="Effect">
-                <Setter.Value>
-                    <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.035" Color="#0F172A"/>
-                </Setter.Value>
-            </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
@@ -179,9 +169,6 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"
                                 RenderTransformOrigin="0.5,0.5">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.24" Color="#2563EB"/>
-                            </Border.Effect>
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="btnScale" ScaleX="1" ScaleY="1"/>
                             </Border.RenderTransform>
@@ -707,7 +694,7 @@
             Background="{DynamicResource BgWindowBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.18" Color="#0F172A"/>
+            <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.14" Color="#0F172A"/>
         </Border.Effect>
 
         <Grid ClipToBounds="True">

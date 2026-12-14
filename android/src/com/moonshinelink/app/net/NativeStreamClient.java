@@ -24,6 +24,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -74,12 +75,30 @@ public final class NativeStreamClient {
         long ptsUs;
         boolean isKey;
         int pktTotal;
+        int fecGroup;
         byte[][] chunks;
         int gotCount;
         int maxPktIdx = -1;
         final Map<Integer, FecEntry> fecMap = new HashMap<>();
         long firstSeenMs;
         long lastNackMs;
+    }
+
+    private static final class ReadyFrame {
+        final long frameId;
+        final long ptsUs;
+        final boolean isKey;
+        final byte[][] chunks;
+        final int pktTotal;
+        final int totalBytes;
+        ReadyFrame(long frameId, long ptsUs, boolean isKey, byte[][] chunks, int pktTotal, int totalBytes) {
+            this.frameId = frameId;
+            this.ptsUs = ptsUs;
+            this.isKey = isKey;
+            this.chunks = chunks;
+            this.pktTotal = pktTotal;
+            this.totalBytes = totalBytes;
+        }
     }
 
     private static final class FecEntry {
@@ -123,9 +142,11 @@ public final class NativeStreamClient {
     private AudioTrack audioTrack;
     private final Object audioLock = new Object();
     private final TreeMap<Long, byte[]> audioJitterQueue = new TreeMap<>();
+    private final ArrayBlockingQueue<ReadyFrame> decodeQueue = new ArrayBlockingQueue<>(6);
     private Thread audioOutThread;
     private Thread udpReadThread;
     private Thread pumpThread;
+    private Thread decoderInputThread;
     private Thread decoderDrainThread;
     private Listener listener;
 
@@ -316,7 +337,12 @@ public final class NativeStreamClient {
             this.videoDecoder = dec;
         }
 
-        // Smooth Low-Latency Surface Drain: render 1-2 burst frames smoothly (5G TDD bursts), only drop stale frames if >=3 queued!
+        // Dedicated zero-copy MediaCodec input feeder so MS7-UdpRx NEVER blocks on dequeueInputBuffer!
+        decoderInputThread = new Thread(this::decoderInputLoop, "MS7-CodecIn");
+        decoderInputThread.setPriority(Thread.MAX_PRIORITY);
+        decoderInputThread.start();
+
+        // Smooth Low-Latency Surface Drain: render 1-2 burst frames cleanly on VSync, only drop stale frames if >=3 queued!
         decoderDrainThread = new Thread(() -> {
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -326,7 +352,7 @@ public final class NativeStreamClient {
                 synchronized (codecLock) { d = this.videoDecoder; }
                 if (d == null) break;
                 try {
-                    int first = d.dequeueOutputBuffer(info, 2000);
+                    int first = d.dequeueOutputBuffer(info, 4000);
                     if (first >= 0) {
                         int count = 0;
                         readyIdx[count++] = first;
@@ -335,9 +361,8 @@ public final class NativeStreamClient {
                             readyIdx[count++] = next;
                         }
                         if (count <= 2) {
-                            // Normal 1-2 frame 5G TDD slot burst: render smoothly without halving 120Hz cadence!
                             for (int i = 0; i < count; i++) {
-                                d.releaseOutputBuffer(readyIdx[i], System.nanoTime());
+                                d.releaseOutputBuffer(readyIdx[i], true);
                                 if (listener != null) listener.onFrameDecoded();
                             }
                         } else {
@@ -345,7 +370,7 @@ public final class NativeStreamClient {
                             for (int i = 0; i < count - 1; i++) {
                                 d.releaseOutputBuffer(readyIdx[i], false);
                             }
-                            d.releaseOutputBuffer(readyIdx[count - 1], System.nanoTime());
+                            d.releaseOutputBuffer(readyIdx[count - 1], true);
                             if (listener != null) listener.onFrameDecoded();
                         }
                     }
@@ -479,37 +504,47 @@ public final class NativeStreamClient {
         return out;
     }
 
-    private void feedVideoFrame(long frameId, byte[] annexB, int length, long ptsUs, boolean isKeyFrame) {
-        if (closed.get() || length <= 0) return;
-        synchronized (feedLock) {
-            if (frameId >= 0 && frameId <= lastFedFrameId && !isKeyFrame) return;
-            if (!gotFirstKeyFrame) {
-                if (!isKeyFrame) {
-                    requestFastIdrThrottled();
-                    return;
-                }
-                gotFirstKeyFrame = true;
-            }
-            MediaCodec dec;
-            synchronized (codecLock) { dec = this.videoDecoder; }
-            if (dec == null) return;
+    private void decoderInputLoop() {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
+        while (!closed.get()) {
+            ReadyFrame rf;
             try {
-                int inIdx = dec.dequeueInputBuffer(8000);
-                if (inIdx >= 0) {
-                    ByteBuffer buf = dec.getInputBuffer(inIdx);
-                    if (buf != null) {
-                        buf.clear();
-                        if (buf.capacity() < length) {
-                            requestFastIdrThrottled();
-                            return;
-                        }
-                        buf.put(annexB, 0, length);
-                        int codecFlags = isKeyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                        dec.queueInputBuffer(inIdx, 0, length, ptsUs, codecFlags);
-                        if (isKeyFrame || frameId > lastFedFrameId) lastFedFrameId = frameId;
+                rf = decodeQueue.take();
+            } catch (InterruptedException e) {
+                break;
+            }
+            if (closed.get() || rf == null || rf.totalBytes <= 0) continue;
+            synchronized (feedLock) {
+                if (!gotFirstKeyFrame) {
+                    if (!rf.isKey) {
+                        requestFastIdrThrottled();
+                        continue;
                     }
+                    gotFirstKeyFrame = true;
                 }
-            } catch (Throwable ignored) {}
+                MediaCodec dec;
+                synchronized (codecLock) { dec = this.videoDecoder; }
+                if (dec == null) continue;
+                try {
+                    int inIdx = dec.dequeueInputBuffer(8000);
+                    if (inIdx >= 0) {
+                        ByteBuffer buf = dec.getInputBuffer(inIdx);
+                        if (buf != null) {
+                            buf.clear();
+                            if (buf.capacity() < rf.totalBytes) {
+                                dec.queueInputBuffer(inIdx, 0, 0, rf.ptsUs, 0);
+                                requestFastIdrThrottled();
+                                continue;
+                            }
+                            for (int i = 0; i < rf.pktTotal; i++) {
+                                buf.put(rf.chunks[i]);
+                            }
+                            int codecFlags = rf.isKey ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                            dec.queueInputBuffer(inIdx, 0, rf.totalBytes, rf.ptsUs, codecFlags);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -519,12 +554,17 @@ public final class NativeStreamClient {
         DatagramPacket dp = new DatagramPacket(rx, rx.length);
         final TreeMap<Long, FrameAssembly> pending = new TreeMap<>();
         boolean[] awaitingKeyRef = new boolean[]{ false };
+        try {
+            WanDirectClient.UltraLinkSession initSess = this.session;
+            if (initSess != null && !initSess.socket.isClosed()) {
+                initSess.socket.setSoTimeout(16);
+            }
+        } catch (Throwable ignored) {}
 
         while (!closed.get()) {
             WanDirectClient.UltraLinkSession sess = this.session;
             if (sess == null || sess.socket.isClosed()) break;
             try {
-                sess.socket.setSoTimeout(16);
                 sess.socket.receive(dp);
                 int off = 0, len = dp.getLength();
                 if (len >= 24 && UltraLinkProtocol.readInt32(rx, 0) == UltraLinkProtocol.MAGIC_RELAY) {
@@ -592,17 +632,19 @@ public final class NativeStreamClient {
                             int flags = rx[off + 20] & 0xFF;
                             int pktIdx = UltraLinkProtocol.readUInt16(rx, off + 21);
                             int pktTotal = UltraLinkProtocol.readUInt16(rx, off + 23);
+                            int fecGroup = UltraLinkProtocol.readUInt16(rx, off + 25);
                             int pLen = UltraLinkProtocol.readUInt16(rx, off + 27);
                             if (pktTotal <= 0 || pktIdx >= pktTotal || pktTotal > 1200 || 29 + pLen > len) break;
                             if (lastFedFrameId >= 0 && fid <= lastFedFrameId) break;
 
                             FrameAssembly fa = pending.get(fid);
                             if (fa == null) {
-                                // Wait fecGraceMs (6ms) before first NACK so trailing 0-RTT XOR-FEC parity heals single drops with ZERO false NACKs!
-                                long nackInterval = Math.max(14L, lastRttMs / 2L);
+                                // 0ms instant NACK when FEC=0 (LAN), 5ms grace when FEC>0 (WAN) so trailing XOR-FEC heals single drops!
+                                long nackInterval = (lastRttMs <= 12L) ? Math.max(4L, lastRttMs + 2L) : Math.max(12L, lastRttMs / 2L);
                                 for (FrameAssembly older : pending.values()) {
+                                    long olderGrace = older.fecGroup > 0 ? 5L : 0L;
                                     if (older.frameId < fid && older.gotCount < older.pktTotal
-                                            && (nowMs - older.firstSeenMs) >= 6L
+                                            && (nowMs - older.firstSeenMs) >= olderGrace
                                             && (nowMs - older.lastNackMs) >= nackInterval) {
                                         older.lastNackMs = nowMs;
                                         sendSelectiveNack(older);
@@ -613,6 +655,7 @@ public final class NativeStreamClient {
                                 fa.ptsUs = ptsUs;
                                 fa.isKey = (flags & 1) != 0;
                                 fa.pktTotal = pktTotal;
+                                fa.fecGroup = fecGroup;
                                 fa.chunks = new byte[pktTotal][];
                                 fa.firstSeenMs = nowMs;
                                 pending.put(fid, fa);
@@ -627,9 +670,11 @@ public final class NativeStreamClient {
 
                                 if (!fa.fecMap.isEmpty()) tryFecRecover(fa);
 
-                                if (fa.gotCount < fa.pktTotal && (nowMs - fa.firstSeenMs) >= 6L) {
-                                    long nackInterval = Math.max(14L, lastRttMs / 2L);
-                                    boolean gap = (fa.maxPktIdx + 1 - fa.gotCount) >= 2;
+                                long graceMs = fa.fecGroup > 0 ? 5L : 0L;
+                                if (fa.gotCount < fa.pktTotal && (nowMs - fa.firstSeenMs) >= graceMs) {
+                                    long nackInterval = (lastRttMs <= 12L) ? Math.max(4L, lastRttMs + 2L) : Math.max(12L, lastRttMs / 2L);
+                                    int missGap = fa.maxPktIdx + 1 - fa.gotCount;
+                                    boolean gap = fa.fecGroup == 0 ? (missGap >= 1) : (missGap >= 2);
                                     boolean atEnd = pktIdx == fa.pktTotal - 1;
                                     if ((atEnd || gap) && (nowMs - fa.lastNackMs) >= nackInterval) {
                                         fa.lastNackMs = nowMs;
@@ -749,15 +794,22 @@ public final class NativeStreamClient {
     }
 
     private void deliverCompletedFrame(FrameAssembly fa) {
+        if (fa.isKey || fa.frameId > lastFedFrameId) {
+            lastFedFrameId = fa.frameId;
+        }
         int total = 0;
         for (int i = 0; i < fa.pktTotal; i++) total += fa.chunks[i].length;
-        byte[] full = new byte[total];
-        int pos = 0;
-        for (int i = 0; i < fa.pktTotal; i++) {
-            System.arraycopy(fa.chunks[i], 0, full, pos, fa.chunks[i].length);
-            pos += fa.chunks[i].length;
+        if (total <= 0) return;
+        ReadyFrame rf = new ReadyFrame(fa.frameId, fa.ptsUs, fa.isKey, fa.chunks, fa.pktTotal, total);
+        if (!decodeQueue.offer(rf)) {
+            if (rf.isKey) {
+                decodeQueue.clear();
+                decodeQueue.offer(rf);
+            } else {
+                decodeQueue.clear();
+                requestFastIdrThrottled();
+            }
         }
-        feedVideoFrame(fa.frameId, full, full.length, fa.ptsUs, fa.isKey);
     }
 
     private void sendSelectiveNack(FrameAssembly fa) {
@@ -915,6 +967,10 @@ public final class NativeStreamClient {
             if (relChannel != null) relChannel.sendMessage(UltraLinkProtocol.MSG_CLOSE, new byte[0]);
         } catch (Throwable ignored) {}
         try { inputExec.shutdownNow(); } catch (Throwable ignored) {}
+        decodeQueue.clear();
+        if (decoderInputThread != null) {
+            try { decoderInputThread.interrupt(); } catch (Throwable ignored) {}
+        }
         synchronized (audioLock) {
             audioJitterQueue.clear();
             audioLock.notifyAll();

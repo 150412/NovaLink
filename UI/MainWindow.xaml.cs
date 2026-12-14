@@ -2618,7 +2618,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshHeroPreviewAsync()
     {
-        if (!_screenWallEnabled || _screenWallBusy || _isExiting) return;
+        if (!_screenWallEnabled || _screenWallBusy || _isExiting || _sunshine.IsSessionActive) return;
         if (_currentPage != 0 || !IsVisible || WindowState == WindowState.Minimized) return;
 
         _screenWallBusy = true;
