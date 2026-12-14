@@ -17,7 +17,7 @@
     <AssemblyVersion>1.0.0.7</AssemblyVersion>
     <FileVersion>1.0.0.7</FileVersion>
     <Product>星驰远控 NovaLink</Product>
-    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;dist\**;.cache\**;android\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;publish-installer\**;dist\**;.cache\**;android\**;installer\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

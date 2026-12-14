@@ -3,7 +3,9 @@
 bin/
 obj/
 publish/
+publish-installer/
 dist/
+installer/output/
 android/build/
 
 # Downloaded binary runtime payloads (re-fetched via scripts/fetch-deps.ps1)
