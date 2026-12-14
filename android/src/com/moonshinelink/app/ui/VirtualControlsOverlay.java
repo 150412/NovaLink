@@ -91,10 +91,15 @@ public class VirtualControlsOverlay extends FrameLayout {
     private final View resizeHandle;
     private final LinearLayout editorDock;
     private TextView lblSelectedInfo;
+    private Button btnItemInvisible;
     private Button btnGlobalScale;
     private Button btnGlobalAlpha;
     private Button btnCamSens;
     private Button btnGridSnap;
+
+    private static boolean isFullyInvisible(ControlItem item) {
+        return item != null && item.opacity <= 0.005f;
+    }
 
     // Live runtime pressed state for clean release
     private final Set<Short> heldKeys = new HashSet<>();
@@ -315,7 +320,12 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         for (ControlItem item : ordered) {
             View v = createControlView(item);
-            float effectiveAlpha = editMode ? Math.max(0.85f, globalAlpha * item.opacity) : Math.max(0.18f, globalAlpha * item.opacity);
+            float effectiveAlpha;
+            if (editMode) {
+                effectiveAlpha = isFullyInvisible(item) ? 0.68f : Math.max(0.85f, globalAlpha * item.opacity);
+            } else {
+                effectiveAlpha = isFullyInvisible(item) ? 0.0f : Math.max(0.0f, Math.min(1.0f, globalAlpha * item.opacity));
+            }
             v.setAlpha(effectiveAlpha);
 
             int wPx = Math.max(dp(28), Math.round(dpf(item.widthDp) * item.scale * globalScale));
@@ -356,7 +366,12 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         // Standard button view for KEY / MOUSE / MACRO / GP_BTN
         TextView tv = new TextView(ctx);
-        String display = (editMode && item.aimOnDrag) ? (item.label + "\n⌖") : item.label;
+        String display = item.label;
+        if (editMode) {
+            if (item.aimOnDrag && isFullyInvisible(item)) display = item.label + "\n⌖ 隐形";
+            else if (isFullyInvisible(item)) display = item.label + "\n隐形";
+            else if (item.aimOnDrag) display = item.label + "\n⌖";
+        }
         tv.setText(display);
         tv.setTextColor(Color.WHITE);
         float textSp = Math.max(9.5f, Math.min(17.5f, 11.8f * item.scale * globalScale));
@@ -377,8 +392,9 @@ public class VirtualControlsOverlay extends FrameLayout {
     private void applyButtonVisual(TextView tv, ControlItem item, boolean pressed, boolean selected) {
         boolean toggled = Boolean.TRUE.equals(toggledItems.get(item.id));
         boolean active = pressed || toggled;
-        int bg = active ? 0xEE14B8A6 : item.color;
-        int stroke = selected ? 0xFF2DD4BF : (active ? 0xFFFFFFFF : (item.aimOnDrag ? 0xBB5EEAD4 : 0x9994A3B8));
+        boolean ghost = editMode && isFullyInvisible(item);
+        int bg = ghost ? 0x551E293B : (active ? 0xEE14B8A6 : item.color);
+        int stroke = selected ? 0xFF38BDF8 : (ghost ? 0xCC94A3B8 : (active ? 0xFFFFFFFF : (item.aimOnDrag ? 0xBB5EEAD4 : 0x9994A3B8)));
         int strokePx = selected ? dp(2.5f) : (active ? dp(2f) : dp(1.2f));
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(bg);
@@ -387,9 +403,13 @@ public class VirtualControlsOverlay extends FrameLayout {
         } else {
             gd.setCornerRadius(dp(11));
         }
-        gd.setStroke(strokePx, stroke);
+        if (ghost) {
+            gd.setStroke(strokePx, stroke, dp(5), dp(4));
+        } else {
+            gd.setStroke(strokePx, stroke);
+        }
         tv.setBackground(gd);
-        tv.setTextColor(active ? 0xFF042F2E : Color.WHITE);
+        tv.setTextColor(active && !ghost ? 0xFF042F2E : Color.WHITE);
     }
 
     // ==================== Play-Mode Multi-Touch & Aim-on-Drag Input ====================
@@ -411,7 +431,9 @@ public class VirtualControlsOverlay extends FrameLayout {
                         aimState[2] = 0f;
                         aimState[3] = 0f;
                         DisplayScaleHelper.vibrateTick(v, getContext(), false);
-                        v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(40).start();
+                        if (!isFullyInvisible(item)) {
+                            v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(40).start();
+                        }
                         onControlDown(tv, item);
                     }
                     return true;
@@ -444,7 +466,9 @@ public class VirtualControlsOverlay extends FrameLayout {
                     int upIdx = ev.getActionIndex();
                     if (ev.getPointerId(upIdx) == activePid[0]) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) {
+                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        }
                         onControlUp(tv, item);
                     }
                     return true;
@@ -453,7 +477,9 @@ public class VirtualControlsOverlay extends FrameLayout {
                 case MotionEvent.ACTION_CANCEL: {
                     if (activePid[0] != MotionEvent.INVALID_POINTER_ID) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) {
+                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        }
                         onControlUp(tv, item);
                     }
                     return true;
@@ -826,7 +852,7 @@ public class VirtualControlsOverlay extends FrameLayout {
     private LinearLayout buildEditorDock(Context ctx) {
         LinearLayout dock = new LinearLayout(ctx);
         dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackground(roundedBg(0xF00B1B20, 14, 0xFF2DD4BF));
+        dock.setBackground(roundedBg(0xEE0B1324, 16, 0xFF38BDF8));
         dock.setPadding(dp(10), dp(7), dp(10), dp(7));
 
         // Row 1: Selected item controls
@@ -837,7 +863,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         row1.setGravity(Gravity.CENTER_VERTICAL);
 
         lblSelectedInfo = new TextView(ctx);
-        lblSelectedInfo.setTextColor(0xFF5EEAD4);
+        lblSelectedInfo.setTextColor(0xFF7DD3FC);
         lblSelectedInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         lblSelectedInfo.setTypeface(null, Typeface.BOLD);
         lblSelectedInfo.setPadding(0, 0, dp(8), 0);
@@ -845,6 +871,8 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         row1.addView(makeEditorBtn(ctx, "缩小", 0xFF1E293B, v -> resizeSelected(-0.15f)));
         row1.addView(makeEditorBtn(ctx, "放大", 0xFF1E293B, v -> resizeSelected(+0.15f)));
+        btnItemInvisible = makeEditorBtn(ctx, "👻 隐形:关", 0xFF1E293B, v -> toggleSelectedInvisible());
+        row1.addView(btnItemInvisible);
         row1.addView(makeEditorBtn(ctx, "⧉ 复制", 0xFF0F766E, v -> duplicateSelected()));
         row1.addView(makeEditorBtn(ctx, "⚙ 属性/宏", 0xFF0284C7, v -> {
             if (selectedItem != null) showEditControlDialog(selectedItem, false);
@@ -917,13 +945,40 @@ public class VirtualControlsOverlay extends FrameLayout {
         return b;
     }
 
+    private void toggleSelectedInvisible() {
+        if (selectedItem == null) {
+            Toast.makeText(getContext(), "请先点击选中一个虚拟按键", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean makeInvisible = !isFullyInvisible(selectedItem);
+        selectedItem.opacity = makeInvisible ? 0.0f : 1.0f;
+        VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        rebuildViews();
+        updateEditorLabels();
+        Toast.makeText(getContext(),
+                "已将「" + selectedItem.label + "」设为" + (makeInvisible ? "完全透明（游玩时隐形但仍可正常触发）" : "可见 (100%)"),
+                Toast.LENGTH_SHORT).show();
+    }
+
     private void updateEditorLabels() {
         if (lblSelectedInfo == null) return;
         if (selectedItem != null) {
-            lblSelectedInfo.setText(String.format(Locale.US, "已选:[%s] %d%% (拖右下角缩放)",
-                    selectedItem.label, Math.round(selectedItem.scale * 100)));
+            String opText = isFullyInvisible(selectedItem)
+                    ? "隐形(0%)"
+                    : ("不透明" + Math.round(selectedItem.opacity * 100) + "%");
+            lblSelectedInfo.setText(String.format(Locale.US, "已选:[%s] %d%% · %s",
+                    selectedItem.label, Math.round(selectedItem.scale * 100), opText));
+            if (btnItemInvisible != null) {
+                boolean inv = isFullyInvisible(selectedItem);
+                btnItemInvisible.setText(inv ? "👻 隐形:开" : "👻 隐形:关");
+                btnItemInvisible.setBackground(roundedBg(inv ? 0xFF0284C7 : 0xFF1E293B, 8, inv ? 0xFF7DD3FC : 0xFF475569));
+            }
         } else {
             lblSelectedInfo.setText("拖动调整位置 · 点击选中按键");
+            if (btnItemInvisible != null) {
+                btnItemInvisible.setText("👻 隐形:关");
+                btnItemInvisible.setBackground(roundedBg(0xFF1E293B, 8, 0xFF475569));
+            }
         }
         if (btnGridSnap != null) btnGridSnap.setText(snapToGrid ? "⊞ 吸附:开" : "⊞ 吸附:关");
         if (btnGlobalScale != null) btnGlobalScale.setText(String.format(Locale.US, "全局:%d%%", Math.round(globalScale * 100)));
@@ -1131,14 +1186,40 @@ public class VirtualControlsOverlay extends FrameLayout {
         sbScale.setOnSeekBarChangeListener(new SimpleSeekListener(p -> lblScale.setText("按钮缩放：" + (50 + p) + "%")));
         box.addView(sbScale);
 
-        // Independent per-button opacity slider (25% - 100%)
-        TextView lblOp = makeDialogLabel(ctx, "单独不透明度：" + Math.round(item.opacity * 100) + "%");
+        // Independent per-button opacity slider (0% - 100%, supports complete invisibility)
+        int initOpPct = Math.max(0, Math.min(100, Math.round(item.opacity * 100)));
+        TextView lblOp = makeDialogLabel(ctx, initOpPct == 0
+                ? "单独不透明度：0%（完全透明 · 游玩时隐形仍可触控）"
+                : ("单独不透明度：" + initOpPct + "%"));
         box.addView(lblOp);
         SeekBar sbOp = new SeekBar(ctx);
-        sbOp.setMax(75);
-        sbOp.setProgress(Math.max(0, Math.min(75, Math.round((item.opacity - 0.25f) * 100))));
-        sbOp.setOnSeekBarChangeListener(new SimpleSeekListener(p -> lblOp.setText("单独不透明度：" + (25 + p) + "%")));
+        sbOp.setMax(100);
+        sbOp.setProgress(initOpPct);
+        sbOp.setOnSeekBarChangeListener(new SimpleSeekListener(p -> lblOp.setText(p == 0
+                ? "单独不透明度：0%（完全透明 · 游玩时隐形仍可触控）"
+                : ("单独不透明度：" + p + "%"))));
         box.addView(sbOp);
+
+        LinearLayout opPresetRow = new LinearLayout(ctx);
+        opPresetRow.setOrientation(LinearLayout.HORIZONTAL);
+        int[] opVals = { 0, 25, 50, 100 };
+        String[] opLabels = { "完全透明 0%", "极淡 25%", "半透 50%", "清晰 100%" };
+        for (int i = 0; i < opVals.length; i++) {
+            final int val = opVals[i];
+            Button pb = new Button(ctx);
+            pb.setText(opLabels[i]);
+            pb.setAllCaps(false);
+            pb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            pb.setTextColor(val == 0 ? 0xFF0284C7 : 0xFF1E293B);
+            pb.setMinWidth(0); pb.setMinimumWidth(0);
+            pb.setMinHeight(0); pb.setMinimumHeight(0);
+            pb.setPadding(dp(8), dp(5), dp(8), dp(5));
+            pb.setOnClickListener(v -> sbOp.setProgress(val));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.rightMargin = dp(5);
+            opPresetRow.addView(pb, plp);
+        }
+        box.addView(opPresetRow);
 
         // Sensitivity slider (for LOOK_PAD & aimOnDrag)
         TextView lblSens = makeDialogLabel(ctx, String.format(Locale.US, "滑动视角倍率（视角区 / 边按边瞄生效）：%.1fx", item.sensitivity));
@@ -1206,7 +1287,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                     item.type = types[spType.getSelectedItemPosition()];
                     item.action = etAction.getText().toString().trim();
                     item.scale = (50 + sbScale.getProgress()) / 100f;
-                    item.opacity = (25 + sbOp.getProgress()) / 100f;
+                    item.opacity = sbOp.getProgress() / 100f;
                     item.sensitivity = (4 + sbSens.getProgress()) / 10f;
                     item.aimOnDrag = chkAimDrag.isChecked();
                     item.sprintLock = chkSprintLock.isChecked();
@@ -1337,9 +1418,15 @@ public class VirtualControlsOverlay extends FrameLayout {
             canvas.drawCircle(cx, cy, r, bgPaint);
 
             ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
             ringPaint.setStrokeWidth(selected ? 6f : (sprintAutoDown ? 5f : 2.8f));
-            ringPaint.setColor(selected ? 0xFF2DD4BF : (sprintAutoDown ? 0xFFFACC15 : 0xAA94A3B8));
+            ringPaint.setColor(selected ? 0xFF38BDF8 : (sprintAutoDown ? 0xFFFACC15 : 0xAA94A3B8));
             canvas.drawCircle(cx, cy, r, ringPaint);
+            if (editMode && isFullyInvisible(item)) {
+                txtPaint.setTextSize(r * 0.20f);
+                txtPaint.setColor(0xFF7DD3FC);
+                canvas.drawText("隐形", cx, cy + r * 0.08f, txtPaint);
+            }
 
             txtPaint.setTextSize(r * 0.22f);
             txtPaint.setColor(sprintAutoDown ? 0xFFFACC15 : (wDown ? 0xFF2DD4BF : 0xCCFFFFFF));
@@ -1489,7 +1576,8 @@ public class VirtualControlsOverlay extends FrameLayout {
 
             txtPaint.setColor(0xEEFFFFFF);
             txtPaint.setTextSize(dpf(12));
-            String caption = item.label + String.format(Locale.US, " (%.1fx)", item.sensitivity * cameraSensitivity);
+            String caption = item.label + String.format(Locale.US, " (%.1fx)", item.sensitivity * cameraSensitivity)
+                    + (isFullyInvisible(item) ? " · 隐形" : "");
             canvas.drawText(caption, getWidth() * 0.5f, getHeight() * 0.5f + dpf(4), txtPaint);
         }
 
@@ -1616,8 +1704,9 @@ public class VirtualControlsOverlay extends FrameLayout {
             canvas.drawCircle(cx, cy, outerR, ringPaint);
 
             ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
             ringPaint.setStrokeWidth(selected ? 6f : 3f);
-            ringPaint.setColor(selected ? 0xFF2DD4BF : 0xAA64748B);
+            ringPaint.setColor(selected ? 0xFF38BDF8 : 0xAA64748B);
             canvas.drawCircle(cx, cy, outerR, ringPaint);
 
             float kx = cx + normX * maxTravel;
@@ -1625,7 +1714,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             canvas.drawCircle(kx, ky, knobR, knobPaint);
 
             textPaint.setTextSize(knobR * 0.7f);
-            canvas.drawText(item.label, kx, ky + knobR * 0.25f, textPaint);
+            canvas.drawText(editMode && isFullyInvisible(item) ? (item.label + "·隐") : item.label, kx, ky + knobR * 0.25f, textPaint);
         }
 
         @Override

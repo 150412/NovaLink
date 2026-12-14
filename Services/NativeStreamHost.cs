@@ -1082,13 +1082,13 @@ public sealed class NativeStreamHost : IDisposable
         }
 
         /// <summary>
-        /// Real-time 1s GCC-style Delay-Gradient + Loss UDP ABR:
+        /// Real-time 500ms GCC-style Delay-Gradient + Loss UDP ABR:
         /// Detects home router upload bufferbloat (RTT inflation) BEFORE packet loss happens,
         /// smoothly adjusting live bitrate via ICodecAPI without restarting MFT or downgrading 2K/120Hz!
         /// </summary>
         public void TickUdpAbr(long nowMs)
         {
-            if (!_isWan || nowMs - _abrLastTickMs < 1000) return;
+            if (!_isWan || nowMs - _abrLastTickMs < 500) return;
             _abrLastTickMs = nowMs;
 
             int sent = Math.Max(1, Interlocked.Exchange(ref _abrPacketsSent, 0));
@@ -1098,36 +1098,51 @@ public sealed class NativeStreamHost : IDisposable
 
             int rtt = Volatile.Read(ref _latestRttMs);
             int baseRtt = Volatile.Read(ref _baselineRttMs);
-            if (baseRtt > 0 && ++_baselineDriftCounter >= 15)
+            if (baseRtt > 0 && ++_baselineDriftCounter >= 30)
             {
                 _baselineDriftCounter = 0;
                 if (rtt > baseRtt + 2) Volatile.Write(ref _baselineRttMs, baseRtt + 1);
             }
             int queueDelay = (rtt > 0 && baseRtt > 0) ? Math.Max(0, rtt - baseRtt) : 0;
 
-            // Adaptive FEC density: 1-in-3 heavy loss, 1-in-5 mild loss, 1-in-8 clean WAN (low overhead!)
-            _fecGroupSize = lossRate > 0.025 ? 3 : (lossRate > 0.006 ? 5 : 8);
+            // Congestion-aware FEC density: NEVER inflate an already-congested upload queue with heavy FEC!
+            if (queueDelay > 45)
+                _fecGroupSize = 8;
+            else
+                _fecGroupSize = lossRate > 0.030 ? 4 : (lossRate > 0.008 ? 6 : 8);
 
-            int floorKbps = _height >= 1400 ? 12000 : (_height >= 1000 ? 10000 : 4000);
-            if ((queueDelay > 32 || lossRate > 0.035 || idrs >= 3) && _liveBitrateKbps > floorKbps)
+            int floorKbps = _height >= 1400 ? 7500 : (_height >= 1000 ? 5500 : 3000);
+            if ((queueDelay > 65 || idrs >= 4) && _liveBitrateKbps > floorKbps)
             {
                 _abrCleanSeconds = 0;
                 int prevKbps = _liveBitrateKbps;
-                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.85));
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.68));
                 _bitrateKbps = _liveBitrateKbps;
                 _pendingLiveBitrateUpdate = true;
-                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1500)
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
+                {
+                    _host._log($"[ABR] 检测到拥塞排队 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，快速回落码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
+                }
+            }
+            else if ((queueDelay > 24 || lossRate > 0.035 || idrs >= 2) && _liveBitrateKbps > floorKbps)
+            {
+                _abrCleanSeconds = 0;
+                int prevKbps = _liveBitrateKbps;
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.84));
+                _bitrateKbps = _liveBitrateKbps;
+                _pendingLiveBitrateUpdate = true;
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
                 {
                     _host._log($"[ABR] 检测到波动 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，平滑下调码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if (queueDelay <= 14 && lossRate < 0.005 && idrs == 0)
+            else if (queueDelay <= 14 && lossRate < 0.006 && idrs == 0)
             {
                 _abrCleanSeconds++;
-                if (_abrCleanSeconds >= 2 && _liveBitrateKbps < _targetBitrateKbps)
+                if (_abrCleanSeconds >= 4 && _liveBitrateKbps < _targetBitrateKbps)
                 {
                     _abrCleanSeconds = 0;
-                    _liveBitrateKbps = Math.Min(_targetBitrateKbps, (int)(_liveBitrateKbps * 1.15) + 1500);
+                    _liveBitrateKbps = Math.Min(_targetBitrateKbps, (int)(_liveBitrateKbps * 1.12) + 1200);
                     _bitrateKbps = _liveBitrateKbps;
                     _pendingLiveBitrateUpdate = true;
                 }
@@ -1642,9 +1657,9 @@ public sealed class NativeStreamHost : IDisposable
 
             // Sub-millisecond spin-pacer for ALL WAN frames (>=4 pkts) so home optical modem never suffers micro-burst tail-drops!
             bool pace = _isWan && pktTotal >= 4;
-            double maxSpanMs = item.IsKeyFrame ? 8.5 : Math.Min(3.8, (1000.0 / Math.Max(30, _fps)) * 0.42);
+            double maxSpanMs = item.IsKeyFrame ? 10.5 : Math.Min(5.8, (1000.0 / Math.Max(30, _fps)) * 0.52);
             double totalEstBytes = pktTotal * (maxPayload + 29) * (fecGroup > 0 ? (1.0 + 1.0 / fecGroup) : 1.0);
-            double paceBytesPerMs = Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 2.0);
+            double paceBytesPerMs = Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.45);
             long paceStartTicks = pace ? Stopwatch.GetTimestamp() : 0;
             long bytesSent = 0;
             double ticksPerMs = Stopwatch.Frequency / 1000.0;
@@ -1714,23 +1729,25 @@ public sealed class NativeStreamHost : IDisposable
                 _rebindDisplay = false;
                 _reconfigEncoder = false;
                 _forceKeyFrame = true;
+                string pipelineStage = "init";
                 try
                 {
-                    RunHardwareVideoPipeline(ref frameId, ct);
+                    RunHardwareVideoPipeline(ref frameId, ref pipelineStage, ct);
                 }
                 catch (Exception ex)
                 {
                     if (!ct.IsCancellationRequested)
                     {
-                        _host._log($"[内置串流] 视频管线重置: {ex.Message}");
-                        Thread.Sleep(250);
+                        _host._log($"[内置串流] 视频管线重置 ({pipelineStage}): {ex.Message}");
+                        Thread.Sleep(120);
                     }
                 }
             }
         }
 
-        private void RunHardwareVideoPipeline(ref uint frameId, CancellationToken ct)
+        private void RunHardwareVideoPipeline(ref uint frameId, ref string pipelineStage, CancellationToken ct)
         {
+            pipelineStage = "d3d-init";
             D3D11.D3D11CreateDevice(
                 null, DriverType.Hardware,
                 DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
@@ -1791,6 +1808,7 @@ public sealed class NativeStreamHost : IDisposable
                 _monWidth = (int)srcW;
                 _monHeight = (int)srcH;
 
+                pipelineStage = "dup-init";
                 IDXGIOutputDuplication? dup = null;
                 try
                 {
@@ -1809,6 +1827,7 @@ public sealed class NativeStreamHost : IDisposable
                 uint bitrate = (uint)_bitrateKbps * 1000u;
                 bool isHevc = string.Equals(_activeCodec, "hevc", StringComparison.OrdinalIgnoreCase);
 
+                pipelineStage = "vp-init";
                 using var videoDev = device.QueryInterface<ID3D11VideoDevice>();
                 using var videoCtx = ctx.QueryInterface<ID3D11VideoContext>();
 
@@ -1867,7 +1886,7 @@ public sealed class NativeStreamHost : IDisposable
                     });
                 }
 
-                const int nv12Slots = 4;
+                const int nv12Slots = 8;
                 var nv12Ring = new ID3D11Texture2D[nv12Slots];
                 var nv12Views = new ID3D11VideoProcessorOutputView[nv12Slots];
                 for (int i = 0; i < nv12Slots; i++)
@@ -1891,6 +1910,7 @@ public sealed class NativeStreamHost : IDisposable
                 Task? asyncEventPump = null;
                 try
                 {
+                    pipelineStage = "mft-init";
                     mft = CreateEncoderMft(device, isHevc, encW, encH, fps, bitrate, _isWan, out isAsync, out codecApi, out pCodecApi);
                     var initOsi = mft.GetOutputStreamInfo(0);
                     bool mftProvidesSamples = (((int)initOsi.Flags) & 0x300) != 0;
@@ -1950,8 +1970,12 @@ public sealed class NativeStreamHost : IDisposable
                     long frameIndex = 0;
                     long lastSampleTime100ns = -sampleDuration100ns;
                     long lastGdiRefreshMs = 0;
+                    long lastBitrateApplyMs = 0;
+                    int lastAppliedBitrateKbps = _bitrateKbps;
+                    int consecutiveInputErrors = 0;
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
+                        pipelineStage = "capture";
                         // Phase-locked frame-arrival capture pacer:
                         // Wait inside AcquireNextFrame(timeoutMs) so newly presented frames wake us in <0.3ms with zero beat judder!
                         bool gotFreshInWait = false;
@@ -2094,6 +2118,7 @@ public sealed class NativeStreamHost : IDisposable
 
                         // CRITICAL FIX: ALWAYS convert current bgraTex into nv12Ring[slot] and Flush GPU commands!
                         // Skipping VideoProcessorBlt on ring slots left them all-zero (Y=0,U=0,V=0 = flashing bright green!).
+                        pipelineStage = "vp-blt";
                         int slot = ringIdx++ % nv12Slots;
                         var streamDesc = new VideoProcessorStream { Enable = true, InputSurface = bgraView };
                         videoCtx.VideoProcessorBlt(vp, nv12Views[slot], 0, 1, new[] { streamDesc });
@@ -2101,17 +2126,28 @@ public sealed class NativeStreamHost : IDisposable
 
                         if (_pendingLiveBitrateUpdate)
                         {
-                            _pendingLiveBitrateUpdate = false;
-                            if (codecApi != null)
+                            int targetKbps = _liveBitrateKbps;
+                            long nowBrMs = sw.ElapsedMilliseconds;
+                            if (Math.Abs(targetKbps - lastAppliedBitrateKbps) < 400)
                             {
-                                try
+                                _pendingLiveBitrateUpdate = false;
+                            }
+                            else if ((nowBrMs - lastBitrateApplyMs) >= 450)
+                            {
+                                _pendingLiveBitrateUpdate = false;
+                                lastBitrateApplyMs = nowBrMs;
+                                lastAppliedBitrateKbps = targetKbps;
+                                if (codecApi != null)
                                 {
-                                    uint nb = (uint)Math.Clamp(_liveBitrateKbps, 2000, 150000) * 1000u;
-                                    uint np = (uint)Math.Min(220_000_000UL, (ulong)nb * (_isWan ? 125UL : 145UL) / 100UL);
-                                    var gMean = CODECAPI_AVEncCommonMeanBitRate; object vMean = nb; codecApi.SetValue(ref gMean, ref vMean);
-                                    var gMax = CODECAPI_AVEncCommonMaxBitRate; object vMax = np; codecApi.SetValue(ref gMax, ref vMax);
+                                    try
+                                    {
+                                        uint nb = (uint)Math.Clamp(targetKbps, 2000, 150000) * 1000u;
+                                        uint np = (uint)Math.Min(220_000_000UL, (ulong)nb * (_isWan ? 125UL : 145UL) / 100UL);
+                                        var gMean = CODECAPI_AVEncCommonMeanBitRate; object vMean = nb; codecApi.SetValue(ref gMean, ref vMean);
+                                        var gMax = CODECAPI_AVEncCommonMaxBitRate; object vMax = np; codecApi.SetValue(ref gMax, ref vMax);
+                                    }
+                                    catch { }
                                 }
-                                catch { }
                             }
                         }
 
@@ -2137,12 +2173,24 @@ public sealed class NativeStreamHost : IDisposable
                         long actualDur100ns = frameIndex == 0 ? sampleDuration100ns : Math.Clamp(sampleTime100ns - lastSampleTime100ns, sampleDuration100ns / 2, sampleDuration100ns * 4);
                         lastSampleTime100ns = sampleTime100ns;
 
+                        pipelineStage = "mft-input";
                         using var sample = MediaFactory.MFCreateSample();
                         using var dxgiBuf = MediaFactory.MFCreateDXGISurfaceBuffer(typeof(ID3D11Texture2D).GUID, nv12Ring[slot], 0, false);
                         sample.AddBuffer(dxgiBuf);
                         sample.SampleTime = sampleTime100ns;
                         sample.SampleDuration = actualDur100ns;
-                        mft.ProcessInput(0, sample, 0);
+                        try
+                        {
+                            mft.ProcessInput(0, sample, 0);
+                            consecutiveInputErrors = 0;
+                        }
+                        catch (Exception inEx) when (++consecutiveInputErrors < 12)
+                        {
+                            if (consecutiveInputErrors == 1)
+                                _host._log($"[内置串流] 编码输入瞬态跳过 ({inEx.Message})");
+                            Thread.Sleep(2);
+                            continue;
+                        }
                         frameIndex++;
 
                         // Synchronous MFT fallback drain

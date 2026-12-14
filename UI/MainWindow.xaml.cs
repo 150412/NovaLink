@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MoonShineLink.Config;
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
         _exitAction = exitAction;
 
         InitializeComponent();
+        Loaded += (_, _) => AnimateEntrance(RootBorder, 0, 10, 240);
 
         _tray = new TrayIconManager(
             _settings,
@@ -137,60 +139,111 @@ public partial class MainWindow : Window
         _ = RefreshHeroPreviewAsync();
     }
 
-    // ==================== THEME ENGINE (UU COOL-GRAY + WHITE <-> OBSIDIAN DARK) ====================
+    // ==================== THEME ENGINE (COSMIC-SAPPHIRE LIGHT <-> DEEP OBSIDIAN DARK) ====================
+
+    private static LinearGradientBrush MakeGrad(System.Windows.Media.Color c0, System.Windows.Media.Color c1, System.Windows.Media.Color c2)
+    {
+        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(1, 1) };
+        g.GradientStops.Add(new GradientStop(c0, 0.0));
+        g.GradientStops.Add(new GradientStop(c1, 0.55));
+        g.GradientStops.Add(new GradientStop(c2, 1.0));
+        g.Freeze();
+        return g;
+    }
+
+    private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 220)
+    {
+        if (target == null) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(durationMs);
+
+        var tt = new TranslateTransform(offsetX, offsetY);
+        target.RenderTransform = tt;
+        target.BeginAnimation(OpacityProperty, null);
+        target.Opacity = 0;
+
+        target.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+        if (Math.Abs(offsetX) > 0.1)
+            tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offsetX, 0, dur) { EasingFunction = ease });
+        if (Math.Abs(offsetY) > 0.1)
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(offsetY, 0, dur) { EasingFunction = ease });
+    }
 
     private void ApplyTheme(bool dark)
     {
         if (dark)
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 24, 39));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 17, 30));
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 29, 47));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 38));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(17, 24, 39));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(26, 36, 54));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 33, 54));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(38, 53, 82));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 42, 66));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(241, 245, 249));
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 22, 41));
+            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(8, 13, 26));
+            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 30, 53));
+            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 23, 42));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 22, 41));
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(23, 42, 77));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 34, 62));
+            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 32, 56));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 52, 84));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(27, 41, 68));
+            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252));
             Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 20, 34));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(36, 134, 255));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(23, 44, 79));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 179, 255));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(69, 24, 28));
-            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(252, 165, 165));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 22, 40));
+            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
+            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 41, 74));
+            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(69, 24, 34));
+            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 164, 175));
+            Resources["AccentGradientBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(59, 130, 246),
+                System.Windows.Media.Color.FromRgb(37, 99, 235),
+                System.Windows.Media.Color.FromRgb(6, 182, 212));
+            Resources["AccentHoverGradientBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(37, 99, 235),
+                System.Windows.Media.Color.FromRgb(29, 78, 216),
+                System.Windows.Media.Color.FromRgb(8, 145, 178));
             if (MenuToggleTheme != null) MenuToggleTheme.Header = "☀ 切换浅色极简外观";
         }
         else
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 245, 248));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
+            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 242, 248));
+            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 251, 253));
             Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 248, 250));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 245, 248));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(230, 234, 240));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 239, 244));
+            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 247, 252));
+            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 242, 248));
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 236, 255));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 238, 247));
             Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 236, 239));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 238, 243));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 33, 41));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(247, 248, 250));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 88, 217));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(237, 244, 255));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 241, 240));
-            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 63, 63));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(230, 236, 244));
+            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42));
+            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 247, 252));
+            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
+            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 241, 255));
+            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 241, 242));
+            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(225, 29, 72));
+            Resources["AccentGradientBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(37, 99, 235),
+                System.Windows.Media.Color.FromRgb(59, 130, 246),
+                System.Windows.Media.Color.FromRgb(14, 165, 233));
+            Resources["AccentHoverGradientBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(29, 78, 216),
+                System.Windows.Media.Color.FromRgb(37, 99, 235),
+                System.Windows.Media.Color.FromRgb(2, 132, 199));
             if (MenuToggleTheme != null) MenuToggleTheme.Header = "🌙 切换深色暗夜外观";
         }
         HighlightThemePills();
         HighlightRailButtons();
         HighlightSettingsTabButtons();
         RenderSidebarMyDevices();
+        if (!_initializing && RootBorder != null)
+        {
+            RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+        }
     }
 
     // ==================== INITIALIZATION & SETTINGS SYNC ====================
@@ -323,6 +376,7 @@ public partial class MainWindow : Window
         bool vis = GroupMyDevicesBody.Visibility == Visibility.Visible;
         GroupMyDevicesBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
         ChevMyDevices.Text = vis ? "˅" : "˄";
+        if (!vis) AnimateEntrance(GroupMyDevicesBody, 0, -6, 170);
     }
 
     private void ToggleGroupCloud_Click(object sender, RoutedEventArgs e)
@@ -330,6 +384,7 @@ public partial class MainWindow : Window
         bool vis = GroupCloudBody.Visibility == Visibility.Visible;
         GroupCloudBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
         ChevCloud.Text = vis ? "˅" : "˄";
+        if (!vis) AnimateEntrance(GroupCloudBody, 0, -6, 170);
     }
 
     private void ToggleGroupAssist_Click(object sender, RoutedEventArgs e)
@@ -337,6 +392,7 @@ public partial class MainWindow : Window
         bool vis = GroupAssistBody.Visibility == Visibility.Visible;
         GroupAssistBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
         ChevAssist.Text = vis ? "˅" : "˄";
+        if (!vis) AnimateEntrance(GroupAssistBody, 0, -6, 170);
     }
 
     private void TopMenu_Click(object sender, RoutedEventArgs e)
@@ -390,15 +446,17 @@ public partial class MainWindow : Window
 
     private void SwitchPage(int idx)
     {
+        bool changed = !_initializing && idx != _currentPage;
         _currentPage = idx;
-        PageHome.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageDevices.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PageAssist.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PageTransfer.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PageVirtualDisplay.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageWol.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
-        PageTerminal.Visibility = idx == 6 ? Visibility.Visible : Visibility.Collapsed;
-        PageSettings.Visibility = idx == 7 ? Visibility.Visible : Visibility.Collapsed;
+        UIElement[] pages = { PageHome, PageDevices, PageAssist, PageTransfer, PageVirtualDisplay, PageWol, PageTerminal, PageSettings };
+        for (int i = 0; i < pages.Length; i++)
+        {
+            pages[i].Visibility = i == idx ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (changed && idx >= 0 && idx < pages.Length)
+        {
+            AnimateEntrance(pages[idx], 0, 14, 220);
+        }
 
         HighlightRailButtons();
         RenderSidebarMyDevices();
@@ -436,11 +494,17 @@ public partial class MainWindow : Window
 
     private void SwitchSettingsTab(int tabIdx)
     {
+        int prev = _currentSettingsTab;
+        bool changed = !_initializing && tabIdx != prev;
         _currentSettingsTab = tabIdx;
         UIElement[] panels = { SetPanel0, SetPanel1, SetPanel2, SetPanel3, SetPanel4, SetPanel5, SetPanel6, SetPanel7 };
         for (int i = 0; i < panels.Length; i++)
         {
             panels[i].Visibility = i == tabIdx ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (changed && tabIdx >= 0 && tabIdx < panels.Length)
+        {
+            AnimateEntrance(panels[tabIdx], tabIdx >= prev ? 18 : -18, 0, 190);
         }
         HighlightSettingsTabButtons();
 

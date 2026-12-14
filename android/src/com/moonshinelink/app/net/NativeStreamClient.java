@@ -524,7 +524,7 @@ public final class NativeStreamClient {
             WanDirectClient.UltraLinkSession sess = this.session;
             if (sess == null || sess.socket.isClosed()) break;
             try {
-                sess.socket.setSoTimeout(60);
+                sess.socket.setSoTimeout(16);
                 sess.socket.receive(dp);
                 int off = 0, len = dp.getLength();
                 if (len >= 24 && UltraLinkProtocol.readInt32(rx, 0) == UltraLinkProtocol.MAGIC_RELAY) {
@@ -714,8 +714,8 @@ public final class NativeStreamClient {
         // 3. Bounded jitter budget: give 1-RTT NACK full time to complete at 120Hz before requesting IDR!
         if (!pending.isEmpty()) {
             Map.Entry<Long, FrameAssembly> oldest = pending.firstEntry();
-            long maxWaitMs = Math.min(80L, Math.max(32L, lastRttMs + 28L));
-            if (oldest != null && ((nowMs - oldest.getValue().firstSeenMs) > maxWaitMs || pending.size() > 10)) {
+            long maxWaitMs = Math.min(72L, Math.max(28L, lastRttMs + 22L));
+            if (oldest != null && ((nowMs - oldest.getValue().firstSeenMs) > maxWaitMs || pending.size() > 14)) {
                 pending.clear();
                 awaitingKeyRef[0] = true;
                 requestFastIdrThrottled();
@@ -800,7 +800,7 @@ public final class NativeStreamClient {
                 Thread.sleep(12);
                 if (relChannel != null) relChannel.pumpRetransmits();
                 long now = System.currentTimeMillis();
-                if (now - lastKa >= 500 && session != null) {
+                if (now - lastKa >= 250 && session != null) {
                     lastKa = now;
                     session.send(UltraLinkProtocol.buildKeepalivePacket(false, connId, now, (int) lastRttMs));
                 }

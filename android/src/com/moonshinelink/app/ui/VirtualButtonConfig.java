@@ -146,7 +146,7 @@ public class VirtualButtonConfig {
             String sid = o.optString("id", "");
             if (!sid.isEmpty()) c.id = sid;
             c.scale = Math.max(0.50f, Math.min(2.20f, (float) o.optDouble("scale", 1.0)));
-            c.opacity = Math.max(0.25f, Math.min(1.0f, (float) o.optDouble("opacity", 1.0)));
+            c.opacity = Math.max(0.0f, Math.min(1.0f, (float) o.optDouble("opacity", 1.0)));
             return c;
         }
     }

@@ -137,13 +137,13 @@ public class StreamActivity extends Activity {
     private static final int HIDE_FADE_3S = 1;    // 悬浮开关（3秒淡出，默认）
     private static final int HIDE_COLLAPSE = 2;   // 极简边缘小条
 
-    // Signature MoonShine Obsidian Glass & Aurora Accent Palette
-    private static final int COL_PANEL_BG       = 0xE6151922;
-    private static final int COL_RAIL_BG        = 0xDC11151D;
-    private static final int COL_CARD_BG        = 0xCC232936;
-    private static final int COL_CARD_SUB       = 0xFF1B202B;
-    private static final int COL_CARD_STROKE    = 0x1EFFFFFF;
-    private static final int COL_ACCENT_BLUE    = 0xFF0EA5E9;
+    // Signature NovaLink Cosmic-Obsidian Glass & Sapphire Accent Palette
+    private static final int COL_PANEL_BG       = 0xEC0B1324;
+    private static final int COL_RAIL_BG        = 0xE2080E1C;
+    private static final int COL_CARD_BG        = 0xCC162238;
+    private static final int COL_CARD_SUB       = 0xFF111B2E;
+    private static final int COL_CARD_STROKE    = 0x2638BDF8;
+    private static final int COL_ACCENT_BLUE    = 0xFF38BDF8;
     private static final int COL_ACCENT_TEAL    = 0xFF10B981;
     private static final int COL_TEXT_PRIMARY   = 0xFFF8FAFC;
     private static final int COL_TEXT_SECONDARY = 0xFF94A3B8;
@@ -1226,6 +1226,7 @@ public class StreamActivity extends Activity {
         panelContainer = new FrameLayout(this);
         GradientDrawable panelBg = new GradientDrawable();
         panelBg.setColor(COL_PANEL_BG);
+        panelBg.setStroke(dp(1), 0x3338BDF8);
         panelContainer.setBackground(panelBg);
         panelContainer.setClickable(true);
         panelContainer.setVisibility(View.GONE);
@@ -1258,20 +1259,46 @@ public class StreamActivity extends Activity {
             if (miniFloatToggle != null) miniFloatToggle.setVisibility(View.GONE);
             if (dockHandleTab != null) dockHandleTab.setVisibility(View.GONE);
             if (rightDockRail != null) {
+                rightDockRail.animate().cancel();
                 rightDockRail.setVisibility(View.VISIBLE);
-                rightDockRail.setAlpha(1f);
+                rightDockRail.setAlpha(0f);
+                rightDockRail.animate().alpha(1f).setDuration(180).start();
             }
+            panelBackdrop.animate().cancel();
             panelBackdrop.setVisibility(View.VISIBLE);
+            panelBackdrop.setAlpha(0f);
+            panelBackdrop.animate().alpha(1f).setDuration(180).start();
+
+            panelContainer.animate().cancel();
             panelContainer.setVisibility(View.VISIBLE);
             panelContainer.setAlpha(0f);
-            panelContainer.setTranslationX(dp(24));
-            panelContainer.animate().alpha(1f).translationX(0f).setDuration(190).start();
+            panelContainer.setTranslationX(dp(36));
+            panelContainer.animate().alpha(1f).translationX(0f)
+                    .setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
             refreshAllPanelWidgets();
             fetchPcDisplaysAsync();
         } else {
-            panelBackdrop.setVisibility(View.GONE);
-            panelContainer.setVisibility(View.GONE);
-            if (rightDockRail != null) rightDockRail.setVisibility(View.GONE);
+            panelBackdrop.animate().cancel();
+            panelBackdrop.animate().alpha(0f).setDuration(150).withEndAction(() -> {
+                if (!panelOpen) panelBackdrop.setVisibility(View.GONE);
+            }).start();
+
+            panelContainer.animate().cancel();
+            panelContainer.animate().alpha(0f).translationX(dp(30))
+                    .setDuration(160).setInterpolator(new android.view.animation.AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (!panelOpen) {
+                            panelContainer.setVisibility(View.GONE);
+                            panelContainer.setTranslationX(0f);
+                        }
+                    }).start();
+
+            if (rightDockRail != null) {
+                rightDockRail.animate().cancel();
+                rightDockRail.animate().alpha(0f).setDuration(140).withEndAction(() -> {
+                    if (!panelOpen) rightDockRail.setVisibility(View.GONE);
+                }).start();
+            }
             boolean editing = virtualControls != null && virtualControls.isEditMode();
             if (!editing) {
                 if (miniFloatToggle != null) {
@@ -1283,14 +1310,31 @@ public class StreamActivity extends Activity {
             scheduleDockAutoHide();
         }
         if (dockOpTile != null) {
-            dockOpTile.setBackground(open ? roundedBg(0x2A0EA5E9, 10, 0) : null);
+            dockOpTile.setBackground(open ? roundedBg(0x3338BDF8, 10, 0) : null);
         }
     }
 
     private void showPanelPage(int pageIdx) {
+        boolean changed = (currentPanelPage != pageIdx);
         currentPanelPage = pageIdx;
         for (int i = 0; i < panelPages.length; i++) {
-            panelPages[i].setVisibility(i == pageIdx ? View.VISIBLE : View.GONE);
+            panelPages[i].animate().cancel();
+            if (i == pageIdx) {
+                panelPages[i].setVisibility(View.VISIBLE);
+                if (changed) {
+                    panelPages[i].setTranslationX(dp(18));
+                    panelPages[i].setAlpha(0f);
+                    panelPages[i].animate().translationX(0f).alpha(1f)
+                            .setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+                } else {
+                    panelPages[i].setTranslationX(0f);
+                    panelPages[i].setAlpha(1f);
+                }
+            } else {
+                panelPages[i].setVisibility(View.GONE);
+                panelPages[i].setTranslationX(0f);
+                panelPages[i].setAlpha(1f);
+            }
         }
         refreshAllPanelWidgets();
     }
@@ -2971,8 +3015,8 @@ public class StreamActivity extends Activity {
         fps = requestedFps;
         bitrateKbps = requestedBitrateKbps;
         if (!isWanPenetration || !p2pSmartOpt) return;
-        // Start bufferbloat-free inside typical 30-50Mbps home fiber upload; PC delay-gradient ABR ramps smoothly up to 55Mbps!
-        int wanStartKbps = qualityLevel == 0 ? 28000 : (qualityLevel == 1 ? 18000 : (qualityLevel == 2 ? 12000 : 6000));
+        // Start bufferbloat-free inside typical home broadband upload; PC 500ms delay-gradient ABR ramps smoothly up to 55Mbps!
+        int wanStartKbps = qualityLevel == 0 ? 18000 : (qualityLevel == 1 ? 12000 : (qualityLevel == 2 ? 8000 : 5000));
         bitrateKbps = Math.min(requestedBitrateKbps, wanStartKbps);
     }
 

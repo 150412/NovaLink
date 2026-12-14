@@ -38,9 +38,13 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowMetrics;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -129,8 +133,10 @@ public class MainActivity extends Activity {
     private LinearLayout mainShell;
     private View tabPage0, tabPage1, tabPage2, tabPage3;
     private final LinearLayout[] navItems = new LinearLayout[4];
+    private final FrameLayout[] navIconCapsules = new FrameLayout[4];
     private final ImageView[] navIconViews = new ImageView[4];
     private final TextView[] navLabels = new TextView[4];
+    private boolean uiReadyForAnim = false;
 
     // Tab 0 (可控设备)
     private TextView lblOnlineHeader, lblOfflineHeader;
@@ -276,32 +282,49 @@ public class MainActivity extends Activity {
 
     private void applyThemePalette() {
         if (darkTheme) {
-            cBg = 0xFF0B111E;
-            cCard = 0xFF141D2F;
-            cSubCard = 0xFF1A253A;
-            cPillBg = 0xFF1F2B42;
-            cBorder = 0xFF24324A;
+            cBg = 0xFF080D1A;
+            cCard = 0xFF111B2E;
+            cSubCard = 0xFF17243D;
+            cPillBg = 0xFF1B2B48;
+            cBorder = 0xFF223454;
             cText = 0xFFF8FAFC;
             cSubText = 0xFF94A3B8;
-            cAccent = 0xFF2486FF;
-            cAccentDark = 0xFF1677FF;
-            cAccentSoft = 0xFF162A47;
-            cInput = 0xFF0F1729;
-            cNavBg = 0xFF111929;
+            cAccent = 0xFF3B82F6;
+            cAccentDark = 0xFF06B6D4;
+            cAccentSoft = 0xFF15294A;
+            cInput = 0xFF0D1628;
+            cNavBg = 0xFF0D1526;
         } else {
-            cBg = 0xFFF4F6F9;
+            cBg = 0xFFF2F5FA;
             cCard = 0xFFFFFFFF;
-            cSubCard = 0xFFF7F8FA;
-            cPillBg = 0xFFE8ECF2;
-            cBorder = 0xFFEAECEF;
-            cText = 0xFF1D2129;
-            cSubText = 0xFF86909C;
-            cAccent = 0xFF1677FF;
-            cAccentDark = 0xFF0958D9;
-            cAccentSoft = 0xFFEDF4FF;
-            cInput = 0xFFF7F8FA;
+            cSubCard = 0xFFF6F9FE;
+            cPillBg = 0xFFE6ECF6;
+            cBorder = 0xFFE2E8F0;
+            cText = 0xFF0F172A;
+            cSubText = 0xFF64748B;
+            cAccent = 0xFF2563EB;
+            cAccentDark = 0xFF0EA5E9;
+            cAccentSoft = 0xFFE8F1FF;
+            cInput = 0xFFF5F8FD;
             cNavBg = 0xFFFFFFFF;
         }
+    }
+
+    private void attachPressSpring(View v, float pressedScale) {
+        if (v == null) return;
+        v.setOnTouchListener((view, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                view.animate().cancel();
+                view.animate().scaleX(pressedScale).scaleY(pressedScale).alpha(0.92f)
+                        .setDuration(85).setInterpolator(new DecelerateInterpolator()).start();
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                view.animate().cancel();
+                view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(190).setInterpolator(new OvershootInterpolator(1.6f)).start();
+            }
+            return false;
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -371,10 +394,11 @@ public class MainActivity extends Activity {
         contentFrame.addView(tabPage3);
         mainShell.addView(contentFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Crisp White 4-Tab Bottom Navigation Bar (Exact UU Screenshot 3!)
+        // Elevated 4-Tab Bottom Navigation Bar with Animated Pill Capsule
         LinearLayout bottomWrap = new LinearLayout(this);
         bottomWrap.setOrientation(LinearLayout.VERTICAL);
         bottomWrap.setBackgroundColor(cNavBg);
+        bottomWrap.setElevation(dp(10));
 
         View navTopLine = new View(this);
         navTopLine.setBackgroundColor(cBorder);
@@ -382,7 +406,7 @@ public class MainActivity extends Activity {
 
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setPadding(dp(6), dp(7), dp(6), dp(8));
+        bottomBar.setPadding(dp(8), dp(6), dp(8), dp(8));
 
         final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.CLOUD, StreamIcons.WINDOWS, StreamIcons.USER_CHECK };
         final String[] labels = { "我的设备", "异地组网", "远程协助", "我的" };
@@ -391,14 +415,17 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(4), dp(3), dp(4), dp(3));
+            item.setPadding(dp(4), dp(2), dp(4), dp(2));
+            attachPressSpring(item, 0.92f);
             item.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
                 switchTab(tabIdx);
             });
 
+            FrameLayout capsule = new FrameLayout(this);
             ImageView iv = new ImageView(this);
-            iv.setImageDrawable(StreamIcons.create(navIconKinds[i], cSubText, dp(22)));
+            iv.setImageDrawable(StreamIcons.create(navIconKinds[i], cSubText, dp(21)));
+            capsule.addView(iv, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
 
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
@@ -406,9 +433,10 @@ public class MainActivity extends Activity {
             lb.setGravity(Gravity.CENTER);
             lb.setPadding(0, dp(3), 0, 0);
 
-            item.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            item.addView(capsule, new LinearLayout.LayoutParams(dp(52), dp(30)));
             item.addView(lb);
             navItems[i] = item;
+            navIconCapsules[i] = capsule;
             navIconViews[i] = iv;
             navLabels[i] = lb;
             bottomBar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -418,27 +446,59 @@ public class MainActivity extends Activity {
 
         rootStack.addView(mainShell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Device Detail Overlay (Exact UU Screenshot 4!)
+        // Device Detail Overlay
         detailOverlay = buildDeviceDetailOverlay();
         detailOverlay.setVisibility(View.GONE);
         rootStack.addView(detailOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(rootStack);
         DisplayScaleHelper.applyEdgeToEdge(this, darkTheme, rootStack, mainShell, bottomWrap);
+        uiReadyForAnim = false;
         switchTab(currentTab);
+        uiReadyForAnim = true;
     }
 
     private void switchTab(int idx) {
+        int prevTab = currentTab;
+        boolean animate = uiReadyForAnim && prevTab != idx;
         currentTab = idx;
-        tabPage0.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
-        tabPage1.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        tabPage2.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        tabPage3.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        View[] pages = { tabPage0, tabPage1, tabPage2, tabPage3 };
+        for (int i = 0; i < pages.length; i++) {
+            if (pages[i] == null) continue;
+            pages[i].animate().cancel();
+            if (i == idx) {
+                pages[i].setVisibility(View.VISIBLE);
+                if (animate) {
+                    float startX = (idx > prevTab) ? dp(24) : -dp(24);
+                    pages[i].setTranslationX(startX);
+                    pages[i].setAlpha(0f);
+                    pages[i].animate().translationX(0f).alpha(1f)
+                            .setDuration(220).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                } else {
+                    pages[i].setTranslationX(0f);
+                    pages[i].setAlpha(1f);
+                }
+            } else {
+                pages[i].setVisibility(View.GONE);
+                pages[i].setTranslationX(0f);
+                pages[i].setAlpha(1f);
+            }
+        }
         final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.CLOUD, StreamIcons.WINDOWS, StreamIcons.USER_CHECK };
         for (int i = 0; i < 4; i++) {
             boolean active = (i == idx);
             int col = active ? cAccent : cSubText;
-            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], col, dp(22)));
+            if (navIconCapsules[i] != null) {
+                navIconCapsules[i].setBackground(active ? roundedBg(cAccentSoft, 15) : null);
+                if (active && animate) {
+                    navIconCapsules[i].animate().cancel();
+                    navIconCapsules[i].setScaleX(0.75f);
+                    navIconCapsules[i].setScaleY(0.85f);
+                    navIconCapsules[i].animate().scaleX(1f).scaleY(1f)
+                            .setDuration(210).setInterpolator(new OvershootInterpolator(1.8f)).start();
+                }
+            }
+            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], col, dp(21)));
             if (navLabels[i] != null) {
                 navLabels[i].setTextColor(col);
                 navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
@@ -458,27 +518,39 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(14), dp(16), dp(20));
 
-        // Top Header: "可控设备" + Pill "全部设备"
+        // Top Header: "可控设备" + subtitle + Pill "全部设备" + Scan
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
         headRow.setGravity(Gravity.CENTER_VERTICAL);
         headRow.setPadding(dp(2), dp(4), dp(2), dp(14));
 
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView tvTitle = new TextView(this);
         tvTitle.setText("可控设备");
         tvTitle.setTextColor(cText);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         tvTitle.setTypeface(null, Typeface.BOLD);
-        headRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvSub = new TextView(this);
+        tvSub.setText("星驰远控 · UltraLink v7 直连引擎");
+        tvSub.setTextColor(cAccent);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        tvSub.setPadding(0, dp(2), 0, 0);
+        titleCol.addView(tvTitle);
+        titleCol.addView(tvSub);
+        headRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Soft-gray pill button "全部设备" (tap to refresh, long-press to scan QR)
+        // Soft elevated pill button "全部设备"
         LinearLayout allPill = new LinearLayout(this);
         allPill.setOrientation(LinearLayout.HORIZONTAL);
         allPill.setGravity(Gravity.CENTER_VERTICAL);
-        allPill.setBackground(roundedBg(cPillBg, 18));
+        GradientDrawable pillBg = roundedBg(cCard, 18);
+        pillBg.setStroke(dp(0.8f), cBorder);
+        allPill.setBackground(pillBg);
+        allPill.setElevation(darkTheme ? dp(1) : dp(2));
         allPill.setPadding(dp(12), dp(7), dp(13), dp(7));
         ImageView allIv = new ImageView(this);
-        allIv.setImageDrawable(StreamIcons.create(StreamIcons.DEVICES_DUAL, cText, dp(16)));
+        allIv.setImageDrawable(StreamIcons.create(StreamIcons.DEVICES_DUAL, cAccent, dp(16)));
         TextView allTv = new TextView(this);
         allTv.setText("全部设备");
         allTv.setTextColor(cText);
@@ -486,6 +558,7 @@ public class MainActivity extends Activity {
         allTv.setPadding(dp(6), 0, 0, 0);
         allPill.addView(allIv, new LinearLayout.LayoutParams(dp(16), dp(16)));
         allPill.addView(allTv);
+        attachPressSpring(allPill, 0.94f);
         allPill.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             scanLanHosts();
@@ -494,14 +567,18 @@ public class MainActivity extends Activity {
         headRow.addView(allPill);
 
         ImageView quickScanBtn = new ImageView(this);
-        quickScanBtn.setImageDrawable(StreamIcons.create(StreamIcons.SCAN, cText, dp(20)));
-        quickScanBtn.setBackground(roundedBg(cPillBg, 18));
+        quickScanBtn.setImageDrawable(StreamIcons.create(StreamIcons.SCAN, cAccent, dp(20)));
+        GradientDrawable scanBg = roundedBg(cCard, 18);
+        scanBg.setStroke(dp(0.8f), cBorder);
+        quickScanBtn.setBackground(scanBg);
+        quickScanBtn.setElevation(darkTheme ? dp(1) : dp(2));
         quickScanBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        attachPressSpring(quickScanBtn, 0.90f);
         quickScanBtn.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
         });
-        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         scLp.leftMargin = dp(8);
         headRow.addView(quickScanBtn, scLp);
         root.addView(headRow);
@@ -523,8 +600,15 @@ public class MainActivity extends Activity {
         onHeaderRow.addView(ivOnlineChev, ocLp);
         onHeaderRow.setOnClickListener(v -> {
             onlineSectionExpanded = !onlineSectionExpanded;
-            onlineDevicesContainer.setVisibility(onlineSectionExpanded ? View.VISIBLE : View.GONE);
-            ivOnlineChev.setImageDrawable(StreamIcons.create(onlineSectionExpanded ? StreamIcons.CHEVRON_UP : StreamIcons.CHEVRON_DOWN, cSubText, dp(16)));
+            ivOnlineChev.animate().rotation(onlineSectionExpanded ? 0f : 180f).setDuration(200).start();
+            if (onlineSectionExpanded) {
+                onlineDevicesContainer.setVisibility(View.VISIBLE);
+                onlineDevicesContainer.setAlpha(0f);
+                onlineDevicesContainer.setTranslationY(-dp(8));
+                onlineDevicesContainer.animate().alpha(1f).translationY(0f).setDuration(200).start();
+            } else {
+                onlineDevicesContainer.setVisibility(View.GONE);
+            }
         });
         root.addView(onHeaderRow);
 
@@ -549,8 +633,15 @@ public class MainActivity extends Activity {
         offHeaderRow.addView(ivOfflineChev, fcLp);
         offHeaderRow.setOnClickListener(v -> {
             offlineSectionExpanded = !offlineSectionExpanded;
-            offlineDevicesContainer.setVisibility(offlineSectionExpanded ? View.VISIBLE : View.GONE);
-            ivOfflineChev.setImageDrawable(StreamIcons.create(offlineSectionExpanded ? StreamIcons.CHEVRON_UP : StreamIcons.CHEVRON_DOWN, cSubText, dp(16)));
+            ivOfflineChev.animate().rotation(offlineSectionExpanded ? 0f : 180f).setDuration(200).start();
+            if (offlineSectionExpanded) {
+                offlineDevicesContainer.setVisibility(View.VISIBLE);
+                offlineDevicesContainer.setAlpha(0f);
+                offlineDevicesContainer.setTranslationY(-dp(8));
+                offlineDevicesContainer.animate().alpha(1f).translationY(0f).setDuration(200).start();
+            } else {
+                offlineDevicesContainer.setVisibility(View.GONE);
+            }
         });
         root.addView(offHeaderRow);
 
@@ -613,13 +704,13 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable bg = roundedBg(cCard, 14);
+        GradientDrawable bg = roundedBg(cCard, 16);
         bg.setStroke(dp(0.8f), cBorder);
         card.setBackground(bg);
         card.setClipToOutline(true);
-        card.setElevation(darkTheme ? dp(1) : dp(2));
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(94));
-        cLp.bottomMargin = dp(10);
+        card.setElevation(darkTheme ? dp(2) : dp(3));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96));
+        cLp.bottomMargin = dp(11);
         card.setLayoutParams(cLp);
 
         // Left Thumbnail Preview (138dp wide, full height)
@@ -697,6 +788,7 @@ public class MainActivity extends Activity {
         chLp.rightMargin = dp(14);
         card.addView(chev, chLp);
 
+        attachPressSpring(card, 0.975f);
         card.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             openDeviceDetail(ep, isOnline);
@@ -721,6 +813,7 @@ public class MainActivity extends Activity {
         ImageView btnBack = new ImageView(this);
         btnBack.setImageDrawable(StreamIcons.create(StreamIcons.BACK, cText, dp(22)));
         btnBack.setPadding(dp(8), dp(8), dp(8), dp(8));
+        attachPressSpring(btnBack, 0.88f);
         btnBack.setOnClickListener(v -> closeDeviceDetail());
         topBar.addView(btnBack, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
@@ -797,6 +890,7 @@ public class MainActivity extends Activity {
         scrim.addView(enterTv);
         heroPreviewFrame.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72), Gravity.BOTTOM));
 
+        attachPressSpring(heroPreviewFrame, 0.985f);
         heroPreviewFrame.setOnClickListener(v -> {
             if (detailDevice == null) return;
             DisplayScaleHelper.vibrateTick(v, this, false);
@@ -890,6 +984,7 @@ public class MainActivity extends Activity {
         tv.setPadding(0, dp(6), 0, 0);
         cell.addView(tv);
 
+        attachPressSpring(cell, 0.93f);
         cell.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             click.onClick(v);
@@ -917,14 +1012,30 @@ public class MainActivity extends Activity {
 
         Bitmap bmp = previewBitmapCache.get(ep.stableKey());
         detailHeroImage.setImageBitmap(bmp);
+        detailOverlay.animate().cancel();
         detailOverlay.setVisibility(View.VISIBLE);
+        detailOverlay.setTranslationX(dp(34));
+        detailOverlay.setScaleX(0.98f);
+        detailOverlay.setScaleY(0.98f);
+        detailOverlay.setAlpha(0f);
+        detailOverlay.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
         renderDetailQuickLaunchApps(null);
         fetchPcQuickLaunchAppsAsync(ep);
     }
 
     private void closeDeviceDetail() {
-        detailOverlay.setVisibility(View.GONE);
         detailDevice = null;
+        detailOverlay.animate().cancel();
+        detailOverlay.animate().translationX(dp(32)).alpha(0f)
+                .setDuration(170).setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (detailDevice == null) {
+                        detailOverlay.setVisibility(View.GONE);
+                        detailOverlay.setTranslationX(0f);
+                        detailOverlay.setAlpha(1f);
+                    }
+                }).start();
     }
 
     private void renderDetailQuickLaunchApps(JSONArray apps) {
@@ -1178,6 +1289,7 @@ public class MainActivity extends Activity {
         toggleBg.setStroke(dp(1), cAccent);
         btnVpnToggle.setBackground(toggleBg);
         btnVpnToggle.setPadding(dp(10), dp(11), dp(10), dp(11));
+        attachPressSpring(btnVpnToggle, 0.95f);
         btnVpnToggle.setOnClickListener(v -> toggleVpnFromCard());
 
         btnVpnConnectNow = new Button(this);
@@ -1187,7 +1299,9 @@ public class MainActivity extends Activity {
         btnVpnConnectNow.setTypeface(null, Typeface.BOLD);
         btnVpnConnectNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         btnVpnConnectNow.setBackground(makePrimaryGradient(11));
+        btnVpnConnectNow.setElevation(dp(3));
         btnVpnConnectNow.setPadding(dp(10), dp(11), dp(10), dp(11));
+        attachPressSpring(btnVpnConnectNow, 0.95f);
         btnVpnConnectNow.setOnClickListener(v -> connectByPenetrationHost());
 
         LinearLayout.LayoutParams vb1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1269,7 +1383,9 @@ public class MainActivity extends Activity {
         btnSend.setTextColor(Color.WHITE);
         btnSend.setTypeface(null, Typeface.BOLD);
         btnSend.setBackground(makePrimaryGradient(10));
+        btnSend.setElevation(dp(3));
         btnSend.setPadding(dp(10), dp(10), dp(10), dp(10));
+        attachPressSpring(btnSend, 0.95f);
         btnSend.setOnClickListener(v -> pickFileToUpload());
 
         Button btnRef = new Button(this);
@@ -1279,6 +1395,7 @@ public class MainActivity extends Activity {
         btnRef.setTypeface(null, Typeface.BOLD);
         btnRef.setBackground(roundedBg(cAccentSoft, 10));
         btnRef.setPadding(dp(10), dp(10), dp(10), dp(10));
+        attachPressSpring(btnRef, 0.95f);
         btnRef.setOnClickListener(v -> refreshTransferPcFiles());
 
         LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
@@ -1322,8 +1439,40 @@ public class MainActivity extends Activity {
         tvTitle.setTextColor(cText);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         tvTitle.setTypeface(null, Typeface.BOLD);
-        tvTitle.setPadding(dp(2), dp(4), dp(2), dp(14));
+        tvTitle.setPadding(dp(2), dp(4), dp(2), dp(12));
         root.addView(tvTitle);
+
+        // NovaLink Brand Identity Hero Card
+        LinearLayout brandCard = new LinearLayout(this);
+        brandCard.setOrientation(LinearLayout.HORIZONTAL);
+        brandCard.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bBg = roundedBg(cCard, 16);
+        bBg.setStroke(dp(0.8f), cBorder);
+        brandCard.setBackground(bBg);
+        brandCard.setElevation(darkTheme ? dp(2) : dp(3));
+        brandCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        ImageView brandLogo = new ImageView(this);
+        brandLogo.setImageResource(R.mipmap.ic_launcher);
+        brandCard.addView(brandLogo, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        LinearLayout brandInfo = new LinearLayout(this);
+        brandInfo.setOrientation(LinearLayout.VERTICAL);
+        brandInfo.setPadding(dp(13), 0, 0, 0);
+        TextView brandName = new TextView(this);
+        brandName.setText("星驰远控 NovaLink");
+        brandName.setTextColor(cText);
+        brandName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        brandName.setTypeface(null, Typeface.BOLD);
+        TextView brandTag = new TextView(this);
+        brandTag.setText("v1.0.07 · 零VPN 2K 120Hz 超低延迟直连");
+        brandTag.setTextColor(cAccent);
+        brandTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        brandTag.setPadding(0, dp(3), 0, 0);
+        brandInfo.addView(brandName);
+        brandInfo.addView(brandTag);
+        brandCard.addView(brandInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(brandCard);
 
         // Clean Settings List Card
         LinearLayout listCard = makeCard();
@@ -1390,7 +1539,7 @@ public class MainActivity extends Activity {
         refreshSettingsWidgets();
 
         TextView verTv = new TextView(this);
-        verTv.setText("星驰远控 NovaLink v6.0.6 · 适配 " + phoneNativeW + "×" + phoneNativeH);
+        verTv.setText("星驰远控 NovaLink v1.0.07 · 适配 " + phoneNativeW + "×" + phoneNativeH);
         verTv.setTextColor(cSubText);
         verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         verTv.setGravity(Gravity.CENTER);
@@ -1407,6 +1556,10 @@ public class MainActivity extends Activity {
         applyThemePalette();
         buildUi();
         renderControllableDevices();
+        if (rootStack != null) {
+            rootStack.setAlpha(0.72f);
+            rootStack.animate().alpha(1f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+        }
     }
 
     // ==================== CORE NETWORKING, DISCOVERY, VPN & FILE TRANSFER ====================
@@ -2065,9 +2218,10 @@ public class MainActivity extends Activity {
     private LinearLayout makeFeatureTile(int iconKind, int badgeColor, String title, String sub, View.OnClickListener click) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = roundedBg(cCard, 14);
+        GradientDrawable bg = roundedBg(cCard, 16);
         bg.setStroke(dp(0.8f), cBorder);
         tile.setBackground(bg);
+        tile.setElevation(darkTheme ? dp(1.5f) : dp(2.5f));
         tile.setPadding(dp(14), dp(13), dp(14), dp(12));
 
         LinearLayout head = new LinearLayout(this);
@@ -2097,6 +2251,7 @@ public class MainActivity extends Activity {
         s.setPadding(0, dp(7), 0, 0);
         tile.addView(s);
 
+        attachPressSpring(tile, 0.96f);
         tile.setOnClickListener(v -> { DisplayScaleHelper.vibrateTick(v, this, false); click.onClick(v); });
         return tile;
     }
@@ -2131,6 +2286,7 @@ public class MainActivity extends Activity {
         chev.setImageDrawable(StreamIcons.create(StreamIcons.CHEVRON, cSubText, dp(14)));
         row.addView(chev, new LinearLayout.LayoutParams(dp(14), dp(14)));
 
+        attachPressSpring(row, 0.985f);
         row.setOnClickListener(v -> { DisplayScaleHelper.vibrateTick(v, this, false); click.onClick(v); });
         return row;
     }
@@ -2154,6 +2310,7 @@ public class MainActivity extends Activity {
         row.addView(t, tLp);
 
         row.addView(sw);
+        attachPressSpring(row, 0.985f);
         View.OnClickListener click = v -> { DisplayScaleHelper.vibrateTick(v, this, false); onToggle.run(); };
         row.setOnClickListener(click);
         sw.setOnClickListener(click);
@@ -2202,9 +2359,10 @@ public class MainActivity extends Activity {
     private LinearLayout makeCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = roundedBg(cCard, 14);
+        GradientDrawable bg = roundedBg(cCard, 16);
         bg.setStroke(dp(0.8f), cBorder);
         card.setBackground(bg);
+        card.setElevation(darkTheme ? dp(1.5f) : dp(2.5f));
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         return card;
     }
