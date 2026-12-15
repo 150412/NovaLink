@@ -849,7 +849,7 @@ public final class NativeStreamClient {
         long lastBw = System.currentTimeMillis();
         while (!closed.get()) {
             try {
-                Thread.sleep(25);
+                Thread.sleep(10);
                 if (relChannel != null) relChannel.pumpRetransmits();
                 long now = System.currentTimeMillis();
                 if (now - lastKa >= 250 && session != null) {
@@ -952,7 +952,8 @@ public final class NativeStreamClient {
         UltraLinkProtocol.writeUInt16(p, 6, ux);
         UltraLinkProtocol.writeUInt16(p, 8, uy);
         UltraLinkProtocol.writeUInt16(p, 10, up);
-        if (eventType == 0x02 /* MOVE */) sendUnreliableInput(p);
+        // 0x03 = LI_TOUCH_EVENT_MOVE, 0x00 = HOVER -> unreliable zero-HOL; DOWN (0x01) & UP (0x02) & CANCEL (0x04/0x07) MUST be reliable!
+        if (eventType == 0x03 || eventType == 0x00) sendUnreliableInput(p);
         else sendReliableInput(p);
     }
 

@@ -62,6 +62,7 @@ public sealed class NativeInputInjector
         public int PixelX;
         public int PixelY;
         public uint Pressure;
+        public long LastUpdateMs;
     }
 
     public void SendAbsoluteMouse(int x, int y, int refW, int refH, int monLeft, int monTop, int monWidth, int monHeight)
@@ -304,12 +305,31 @@ public sealed class NativeInputInjector
                 return;
             }
 
+            long nowMs = Environment.TickCount64;
+            // Prune any phantom stale contacts idle > 10s so Windows InjectTouchInput never rejects fresh touches
+            if (_activeTouches.Count > 0)
+            {
+                List<int>? staleIds = null;
+                foreach (var kv in _activeTouches)
+                {
+                    if (kv.Key != androidPointerId && (nowMs - kv.Value.LastUpdateMs) > 10000)
+                    {
+                        staleIds ??= new List<int>();
+                        staleIds.Add(kv.Key);
+                    }
+                }
+                if (staleIds != null)
+                {
+                    foreach (int sid in staleIds) _activeTouches.Remove(sid);
+                }
+            }
+
             bool newlyAdded = false;
             if (!_activeTouches.TryGetValue(androidPointerId, out var contact))
             {
                 if (_activeTouches.Count >= MAX_TOUCH_CONTACTS) return;
                 uint freeId = FindFreeWinPointerIdLocked();
-                contact = new TouchContact { WinPointerId = freeId, PixelX = px, PixelY = py, Pressure = pres };
+                contact = new TouchContact { WinPointerId = freeId, PixelX = px, PixelY = py, Pressure = pres, LastUpdateMs = nowMs };
                 _activeTouches[androidPointerId] = contact;
                 newlyAdded = true;
             }
@@ -318,6 +338,7 @@ public sealed class NativeInputInjector
                 contact.PixelX = px;
                 contact.PixelY = py;
                 contact.Pressure = pres;
+                contact.LastUpdateMs = nowMs;
             }
 
             if (isDown || isMove)
@@ -332,8 +353,14 @@ public sealed class NativeInputInjector
                 }
                 if (!InjectTouchInput((uint)batch.Count, batch.ToArray()))
                 {
-                    // Re-sync if Windows invalidated a stale contact state (e.g. UAC transition)
+                    // Re-sync if Windows invalidated a stale contact state (e.g. UAC transition) and retry fresh DOWN once!
                     CancelAllTouchesLocked();
+                    if (isDown)
+                    {
+                        var fresh = new TouchContact { WinPointerId = 0, PixelX = px, PixelY = py, Pressure = pres, LastUpdateMs = nowMs };
+                        _activeTouches[androidPointerId] = fresh;
+                        InjectTouchInput(1, new[] { BuildTouchInfo(fresh, POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT) });
+                    }
                 }
             }
         }

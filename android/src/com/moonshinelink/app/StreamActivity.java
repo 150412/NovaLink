@@ -237,9 +237,11 @@ public class StreamActivity extends Activity {
             if (streamStarted.get() && clipboardSyncEnabled) {
                 pullClipboardFromPc(false);
             }
-            mainHandler.postDelayed(this, 2200);
+            mainHandler.postDelayed(this, 4000);
         }
     };
+    private Runnable pendingMouseUpRunnable = null;
+    private byte pendingMouseUpBtn = 0;
 
     // Live-bound widgets inside control panel
     private TextView lblMainStatusBanner;
@@ -840,6 +842,7 @@ public class StreamActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         rootLayout.setOnTouchListener((v, event) -> handleRootTouch(event));
+        rootLayout.setMotionEventSplittingEnabled(true);
 
         // 2. Pro Multi-Touch Virtual Controls Overlay
         cam3dConfig = VirtualButtonConfig.loadCam3dConfig(this);
@@ -906,6 +909,8 @@ public class StreamActivity extends Activity {
         hudTelemetryText.setLineSpacing(dp(1.5f), 1f);
         hudTelemetryText.setShadowLayer(dp(2.5f), 0f, dp(1f), 0xCC000000);
         hudTelemetryText.setText("00:00:00\n连接中...");
+        hudTelemetryText.setClickable(false);
+        hudTelemetryText.setFocusable(false);
         hudTelemetryText.setVisibility(showHud ? View.VISIBLE : View.GONE);
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
@@ -2726,7 +2731,7 @@ public class StreamActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         mainHandler.removeCallbacks(clipPollRunnable);
-        mainHandler.postDelayed(clipPollRunnable, 2200);
+        mainHandler.postDelayed(clipPollRunnable, 4000);
     }
 
     private void toggleClipboardAutoSync() {
@@ -2886,12 +2891,15 @@ public class StreamActivity extends Activity {
         if (cam3dConfig != null && cam3dConfig.enabled) {
             int rootW = Math.max(1, rootLayout.getWidth());
             switch (action) {
-                case MotionEvent.ACTION_DOWN: {
-                    float x0 = event.getX(0);
-                    float y0 = event.getY(0);
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    int idx = event.getActionIndex();
+                    float x0 = event.getX(idx);
+                    float y0 = event.getY(idx);
                     boolean inRegion = (cam3dConfig.region == 0) || (x0 >= rootW * 0.5f);
-                    if (inRegion) {
-                        bgPointerId = event.getPointerId(0);
+                    if (!cam3dDragActive && inRegion) {
+                        cancelPendingMouseUp(true);
+                        bgPointerId = event.getPointerId(idx);
                         lastTouchX = x0;
                         lastTouchY = y0;
                         downX = x0;
@@ -2903,8 +2911,7 @@ public class StreamActivity extends Activity {
                         cam3dMoved = false;
                         cam3dHeldMouseBtn = 0;
                         return true;
-                    } else if (cam3dConfig.disableBgClick) {
-                        cam3dDragActive = false;
+                    } else if (cam3dDragActive || cam3dConfig.disableBgClick) {
                         return true;
                     }
                     break;
@@ -2912,6 +2919,19 @@ public class StreamActivity extends Activity {
                 case MotionEvent.ACTION_MOVE: {
                     if (cam3dDragActive) {
                         int idx = event.findPointerIndex(bgPointerId);
+                        if (idx < 0 && event.getPointerCount() > 0) {
+                            // Self-heal if tracked pointer disappeared unexpectedly
+                            for (int i = 0; i < event.getPointerCount(); i++) {
+                                float cx = event.getX(i);
+                                if (cam3dConfig.region == 0 || cx >= rootW * 0.5f) {
+                                    bgPointerId = event.getPointerId(i);
+                                    lastTouchX = cx;
+                                    lastTouchY = event.getY(i);
+                                    idx = i;
+                                    break;
+                                }
+                            }
+                        }
                         if (idx >= 0) {
                             float x = event.getX(idx);
                             float y = event.getY(idx);
@@ -2921,6 +2941,7 @@ public class StreamActivity extends Activity {
                                         : (cam3dConfig.triggerMode == 2 ? (byte) 0x03
                                         : (cam3dConfig.triggerMode == 3 ? (byte) 0x02 : 0));
                                 if (btn != 0) {
+                                    cancelPendingMouseUp(true);
                                     cam3dHeldMouseBtn = btn;
                                     StreamInputRouter.sendMouseButton((byte) 0x07, btn);
                                 }
@@ -2943,6 +2964,36 @@ public class StreamActivity extends Activity {
                     }
                     break;
                 }
+                case MotionEvent.ACTION_POINTER_UP: {
+                    if (cam3dDragActive) {
+                        int upIdx = event.getActionIndex();
+                        if (event.getPointerId(upIdx) == bgPointerId) {
+                            // Try handing off to another pointer still inside the 3D region
+                            int handoff = -1;
+                            for (int i = 0; i < event.getPointerCount(); i++) {
+                                if (i == upIdx) continue;
+                                if (cam3dConfig.region == 0 || event.getX(i) >= rootW * 0.5f) {
+                                    handoff = i;
+                                    break;
+                                }
+                            }
+                            if (handoff >= 0) {
+                                bgPointerId = event.getPointerId(handoff);
+                                lastTouchX = event.getX(handoff);
+                                lastTouchY = event.getY(handoff);
+                            } else {
+                                if (cam3dHeldMouseBtn != 0) {
+                                    StreamInputRouter.sendMouseButton((byte) 0x08, cam3dHeldMouseBtn);
+                                    cam3dHeldMouseBtn = 0;
+                                }
+                                cam3dDragActive = false;
+                                bgPointerId = MotionEvent.INVALID_POINTER_ID;
+                            }
+                        }
+                        return true;
+                    }
+                    break;
+                }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
                     if (cam3dDragActive) {
@@ -2950,10 +3001,9 @@ public class StreamActivity extends Activity {
                             StreamInputRouter.sendMouseButton((byte) 0x08, cam3dHeldMouseBtn);
                             cam3dHeldMouseBtn = 0;
                         } else if (action == MotionEvent.ACTION_UP && !cam3dMoved && !cam3dConfig.disableBgClick) {
+                            cancelPendingMouseUp(true);
                             StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                            mainHandler.postDelayed(() -> {
-                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                            }, 55);
+                            scheduleDelayedMouseUp((byte) 0x01, 55);
                         }
                         cam3dDragActive = false;
                         bgPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -2986,6 +3036,7 @@ public class StreamActivity extends Activity {
             switch (action) {
                 case MotionEvent.ACTION_DOWN: {
                     cancelPendingMouseDown();
+                    cancelPendingMouseUp(true);
                     bgPointerId = event.getPointerId(0);
                     downX = event.getX(0) - svLeft;
                     downY = event.getY(0) - svTop;
@@ -2998,6 +3049,7 @@ public class StreamActivity extends Activity {
                     StreamInputRouter.sendMouseMove((short) -1, (short) 0);
                     pendingMouseDownRunnable = () -> {
                         if (streamStarted.get() && bgPointerId != MotionEvent.INVALID_POINTER_ID && maxPointerCount == 1) {
+                            cancelPendingMouseUp(true);
                             sendAbsoluteMousePos(downX, downY, svW, svH);
                             StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                             directMouseLeftHeld = true;
@@ -3028,12 +3080,28 @@ public class StreamActivity extends Activity {
                         }
                     } else {
                         int idx = event.findPointerIndex(bgPointerId);
+                        if (idx < 0 && event.getPointerCount() > 0) {
+                            idx = 0;
+                            bgPointerId = event.getPointerId(0);
+                        }
                         if (idx >= 0) {
                             float mx = event.getX(idx) - svLeft;
                             float my = event.getY(idx) - svTop;
                             downX = mx; downY = my;
                             lastTouchX = mx; lastTouchY = my;
                             sendAbsoluteMousePos(mx, my, svW, svH);
+                        }
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int upIdx = event.getActionIndex();
+                    if (event.getPointerId(upIdx) == bgPointerId) {
+                        int newIdx = upIdx == 0 ? 1 : 0;
+                        if (newIdx < event.getPointerCount()) {
+                            bgPointerId = event.getPointerId(newIdx);
+                            lastTouchX = event.getX(newIdx) - svLeft;
+                            lastTouchY = event.getY(newIdx) - svTop;
                         }
                     }
                     break;
@@ -3047,27 +3115,23 @@ public class StreamActivity extends Activity {
 
                     if (directMouseLeftHeld) {
                         long heldMs = System.currentTimeMillis() - downTimeMs;
-                        long extraReleaseDelay = heldMs < 60 ? (60 - heldMs) : 0;
+                        long extraReleaseDelay = heldMs < 50 ? (50 - heldMs) : 0;
                         directMouseLeftHeld = false;
                         if (extraReleaseDelay > 0) {
-                            mainHandler.postDelayed(() -> {
-                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                            }, extraReleaseDelay);
+                            scheduleDelayedMouseUp((byte) 0x01, extraReleaseDelay);
                         } else {
                             StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
                         }
                     } else if (action == MotionEvent.ACTION_UP && maxPointerCount == 1 && wasPending) {
+                        cancelPendingMouseUp(true);
                         StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                        mainHandler.postDelayed(() -> {
-                            if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                        }, 60);
+                        scheduleDelayedMouseUp((byte) 0x01, 55);
                     } else if (action == MotionEvent.ACTION_UP && maxPointerCount >= 2) {
                         long dt = System.currentTimeMillis() - downTimeMs;
                         if (dt < 320) {
+                            cancelPendingMouseUp(true);
                             StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x03);
-                            mainHandler.postDelayed(() -> {
-                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x03);
-                            }, 60);
+                            scheduleDelayedMouseUp((byte) 0x03, 55);
                         }
                     }
                     bgPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -3090,6 +3154,7 @@ public class StreamActivity extends Activity {
                 downTimeMs = System.currentTimeMillis();
                 maxPointerCount = 1;
                 if ((downTimeMs - lastTapUpTimeMs) < 260) {
+                    cancelPendingMouseUp(true);
                     StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
                     trackpadDragHeld = true;
                 }
@@ -3160,10 +3225,9 @@ public class StreamActivity extends Activity {
                     float dist = (float) Math.hypot(endX - downX, endY - downY);
                     if (dt < 250 && dist < dp(14)) {
                         byte btn = maxPointerCount >= 2 ? (byte) 0x03 : (byte) 0x01;
+                        cancelPendingMouseUp(true);
                         StreamInputRouter.sendMouseButton((byte) 0x07, btn);
-                        mainHandler.postDelayed(() -> {
-                            if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, btn);
-                        }, 60);
+                        scheduleDelayedMouseUp(btn, 55);
                         if (maxPointerCount == 1) lastTapUpTimeMs = now;
                     }
                 }
@@ -3177,6 +3241,29 @@ public class StreamActivity extends Activity {
         if (pendingMouseDownRunnable != null) {
             mainHandler.removeCallbacks(pendingMouseDownRunnable);
             pendingMouseDownRunnable = null;
+        }
+    }
+
+    private void scheduleDelayedMouseUp(final byte btn, long delayMs) {
+        cancelPendingMouseUp(false);
+        pendingMouseUpBtn = btn;
+        pendingMouseUpRunnable = () -> {
+            pendingMouseUpRunnable = null;
+            pendingMouseUpBtn = 0;
+            if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, btn);
+        };
+        mainHandler.postDelayed(pendingMouseUpRunnable, delayMs);
+    }
+
+    private void cancelPendingMouseUp(boolean flushRelease) {
+        if (pendingMouseUpRunnable != null) {
+            mainHandler.removeCallbacks(pendingMouseUpRunnable);
+            pendingMouseUpRunnable = null;
+            byte btn = pendingMouseUpBtn;
+            pendingMouseUpBtn = 0;
+            if (flushRelease && btn != 0 && streamStarted.get()) {
+                StreamInputRouter.sendMouseButton((byte) 0x08, btn);
+            }
         }
     }
 

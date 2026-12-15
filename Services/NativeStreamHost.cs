@@ -1051,8 +1051,13 @@ public sealed class NativeStreamHost : IDisposable
 
         public void HandleUnreliableInput(uint seq, ReadOnlySpan<byte> payload)
         {
-            if (seq != 0 && seq <= _lastInputSeq && (_lastInputSeq - seq) < 100000) return;
-            _lastInputSeq = seq;
+            if (payload.Length == 0) return;
+            // Only discard stale out-of-order absolute cursor jumps; NEVER drop slightly reordered relative mouse deltas, scrolls, or multi-finger touch moves!
+            if (payload[0] == IN_ABS_MOUSE)
+            {
+                if (seq != 0 && seq <= _lastInputSeq && (_lastInputSeq - seq) < 100000) return;
+                _lastInputSeq = seq;
+            }
             HandleInputPayload(payload);
         }
 

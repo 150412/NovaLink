@@ -665,10 +665,12 @@ public class MainActivity extends Activity {
         root.addView(lblEmptyDevicesHint);
 
         scroll.addView(root);
-        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
-            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
+        final PullToRefreshLayout[] holder = new PullToRefreshLayout[1];
+        holder[0] = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (holder[0] != null) holder[0].finishRefresh();
         }));
-        return devicesPullRefresh;
+        devicesPullRefresh = holder[0];
+        return holder[0];
     }
 
     private void renderControllableDevices() {
@@ -1346,10 +1348,7 @@ public class MainActivity extends Activity {
         refreshVpnCardUi();
 
         scroll.addView(root);
-        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
-            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
-        }));
-        return devicesPullRefresh;
+        return scroll;
     }
 
     // ==================== TAB 2: 远程协助 & 双向文件传输 ====================
@@ -1487,10 +1486,7 @@ public class MainActivity extends Activity {
         root.addView(logCard, cardLp());
 
         scroll.addView(root);
-        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
-            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
-        }));
-        return devicesPullRefresh;
+        return scroll;
     }
 
     // ==================== TAB 3: 我的 (账号 + 极简设置) ====================
@@ -1615,10 +1611,7 @@ public class MainActivity extends Activity {
         root.addView(verTv);
 
         scroll.addView(root);
-        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
-            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
-        }));
-        return devicesPullRefresh;
+        return scroll;
     }
 
     private void toggleTheme() {
@@ -1641,15 +1634,23 @@ public class MainActivity extends Activity {
 
     private void scanLanHosts(final Runnable onDone) {
         new Thread(() -> {
-            List<HostEndpoint> hosts = LanScanner.scan(1000);
+            List<HostEndpoint> hosts = new ArrayList<>();
+            try {
+                List<HostEndpoint> scanned = LanScanner.scan(1000);
+                if (scanned != null) hosts = scanned;
+            } catch (Throwable ignored) {}
+            final List<HostEndpoint> finalHosts = hosts;
             runOnUiThread(() -> {
-                discoveredHosts.clear();
-                discoveredHosts.addAll(hosts);
-                if (!hosts.isEmpty() && activeTransferHost == null) {
-                    activeTransferHost = hosts.get(0);
+                try {
+                    discoveredHosts.clear();
+                    discoveredHosts.addAll(finalHosts);
+                    if (!finalHosts.isEmpty() && activeTransferHost == null) {
+                        activeTransferHost = finalHosts.get(0);
+                    }
+                    renderControllableDevices();
+                } finally {
+                    if (onDone != null) onDone.run();
                 }
-                renderControllableDevices();
-                if (onDone != null) onDone.run();
             });
         }, "MoonShine-LanScan").start();
     }
@@ -2814,12 +2815,19 @@ public class MainActivity extends Activity {
             return super.onTouchEvent(ev);
         }
 
+        private final Runnable safetyTimeoutRunnable = this::finishRefresh;
+
         private void startRefresh() {
             refreshing = true;
             refreshStartMs = System.currentTimeMillis();
+            removeCallbacks(safetyTimeoutRunnable);
+            postDelayed(safetyTimeoutRunnable, 4000L);
+            lblIcon.animate().cancel();
             lblIcon.setRotation(0f);
             lblIcon.setText("↻");
             lblState.setText("正在扫描设备...");
+            childScroll.animate().cancel();
+            headerPill.animate().cancel();
             childScroll.animate().translationY(dp(54)).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
             headerPill.animate().alpha(1f).translationY(dp(6)).setDuration(180).start();
             lblIcon.animate().rotationBy(720f).setDuration(1200).start();
@@ -2827,20 +2835,29 @@ public class MainActivity extends Activity {
         }
 
         public void finishRefresh() {
+            if (!refreshing) return;
+            removeCallbacks(safetyTimeoutRunnable);
             long elapsed = System.currentTimeMillis() - refreshStartMs;
-            long delay = Math.max(0L, 650L - elapsed);
+            long delay = Math.max(0L, 500L - elapsed);
             postDelayed(() -> {
+                if (!refreshing) return;
+                lblIcon.animate().cancel();
                 lblIcon.setText("✓");
                 lblIcon.setRotation(0f);
                 lblState.setText("设备列表已刷新");
                 postDelayed(() -> {
                     refreshing = false;
                     resetHeader();
-                }, 420L);
+                }, 380L);
             }, delay);
         }
 
         private void resetHeader() {
+            removeCallbacks(safetyTimeoutRunnable);
+            refreshing = false;
+            lblIcon.animate().cancel();
+            childScroll.animate().cancel();
+            headerPill.animate().cancel();
             childScroll.animate().translationY(0f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
             headerPill.animate().alpha(0f).translationY(-dp(48)).setDuration(200)
                     .withEndAction(() -> {

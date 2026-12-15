@@ -327,6 +327,7 @@ public final class UltraLinkProtocol {
         private final Object rxLock = new Object();
         private final TreeMap<Long, InFrag> rxBuf = new TreeMap<>();
         private long nextRxSeq = 1L;
+        private long rxGapStartMs = 0L;
         private final List<byte[]> reassembly = new ArrayList<>();
         private byte reassemblyType = 0;
         private int reassemblyTotal = 0;
@@ -401,33 +402,21 @@ public final class UltraLinkProtocol {
                     rxBuf.put(seq, fr);
                 }
 
-                while (rxBuf.containsKey(nextRxSeq)) {
-                    InFrag fr = rxBuf.remove(nextRxSeq);
-                    nextRxSeq++;
-                    if (fr.fragTotal == 1) {
-                        ready.add(new Object[]{ fr.msgType, fr.payload });
-                    } else {
-                        if (fr.fragIdx == 0) {
-                            reassembly.clear();
-                            reassemblyType = fr.msgType;
-                            reassemblyTotal = fr.fragTotal;
-                        }
-                        if (fr.fragIdx == reassembly.size() && fr.fragTotal == reassemblyTotal) {
-                            reassembly.add(fr.payload);
-                            if (reassembly.size() == reassemblyTotal) {
-                                int totalBytes = 0;
-                                for (byte[] b : reassembly) totalBytes += b.length;
-                                byte[] full = new byte[totalBytes];
-                                int pos = 0;
-                                for (byte[] b : reassembly) {
-                                    System.arraycopy(b, 0, full, pos, b.length);
-                                    pos += b.length;
-                                }
-                                ready.add(new Object[]{ reassemblyType, full });
-                                reassembly.clear();
-                                reassemblyTotal = 0;
-                            }
-                        }
+                drainConsecutiveRxLocked(ready);
+                if (rxBuf.isEmpty()) {
+                    rxGapStartMs = 0L;
+                } else {
+                    long nowMs = System.currentTimeMillis();
+                    if (rxGapStartMs == 0L) {
+                        rxGapStartMs = nowMs;
+                    } else if (nowMs - rxGapStartMs >= 650L) {
+                        // Auto-recover from a permanently dropped/expired sequence so reliable channel never deadlocks!
+                        nextRxSeq = rxBuf.firstKey();
+                        reassembly.clear();
+                        reassemblyTotal = 0;
+                        rxGapStartMs = 0L;
+                        drainConsecutiveRxLocked(ready);
+                        if (!rxBuf.isEmpty()) rxGapStartMs = nowMs;
                     }
                 }
 
@@ -448,6 +437,38 @@ public final class UltraLinkProtocol {
 
             for (Object[] item : ready) {
                 try { listener.onMessage((Byte) item[0], (byte[]) item[1]); } catch (Throwable ignored) {}
+            }
+        }
+
+        private void drainConsecutiveRxLocked(List<Object[]> ready) {
+            while (rxBuf.containsKey(nextRxSeq)) {
+                InFrag fr = rxBuf.remove(nextRxSeq);
+                nextRxSeq++;
+                if (fr.fragTotal == 1) {
+                    ready.add(new Object[]{ fr.msgType, fr.payload });
+                } else {
+                    if (fr.fragIdx == 0) {
+                        reassembly.clear();
+                        reassemblyType = fr.msgType;
+                        reassemblyTotal = fr.fragTotal;
+                    }
+                    if (fr.fragIdx == reassembly.size() && fr.fragTotal == reassemblyTotal) {
+                        reassembly.add(fr.payload);
+                        if (reassembly.size() == reassemblyTotal) {
+                            int totalBytes = 0;
+                            for (byte[] b : reassembly) totalBytes += b.length;
+                            byte[] full = new byte[totalBytes];
+                            int pos = 0;
+                            for (byte[] b : reassembly) {
+                                System.arraycopy(b, 0, full, pos, b.length);
+                                pos += b.length;
+                            }
+                            ready.add(new Object[]{ reassemblyType, full });
+                            reassembly.clear();
+                            reassemblyTotal = 0;
+                        }
+                    }
+                }
             }
         }
 
@@ -472,7 +493,7 @@ public final class UltraLinkProtocol {
 
         public void pumpRetransmits() {
             long now = System.currentTimeMillis();
-            int rto = Math.max(18, Math.min(150, (int) (srttMs * 1.6f)));
+            int rto = Math.max(12, Math.min(120, (int) (srttMs * 1.4f)));
             List<byte[]> resend = new ArrayList<>();
             List<Long> expired = new ArrayList<>();
 
@@ -481,7 +502,7 @@ public final class UltraLinkProtocol {
                     OutPacket op = e.getValue();
                     if (now - op.lastSentMs >= rto) {
                         op.retries++;
-                        if (op.retries > 25) {
+                        if (op.retries > 60) {
                             expired.add(e.getKey());
                             continue;
                         }

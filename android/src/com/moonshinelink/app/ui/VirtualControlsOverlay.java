@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -129,6 +130,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         super(context);
         setClipChildren(false);
         setClipToPadding(false);
+        setMotionEventSplittingEnabled(true);
 
         globalScale = VirtualButtonConfig.loadGlobalScale(context);
         globalAlpha = VirtualButtonConfig.loadGlobalAlpha(context);
@@ -139,6 +141,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         controlsCanvas = new EditGridCanvas(context);
         controlsCanvas.setClipChildren(false);
         controlsCanvas.setClipToPadding(false);
+        controlsCanvas.setMotionEventSplittingEnabled(true);
         addView(controlsCanvas, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -157,9 +160,38 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
-                rebuildViews();
+                // Reposition existing views in-place instead of removeAllViews() so active touches NEVER cancel mid-gesture!
+                repositionViewsInPlace();
             }
         });
+    }
+
+    private void repositionViewsInPlace() {
+        if (items.isEmpty()) return;
+        if (itemViews.isEmpty()) {
+            rebuildViews();
+            return;
+        }
+        int cw = getWidth();
+        int ch = getHeight();
+        if (cw <= 0 || ch <= 0) return;
+        for (ControlItem item : items) {
+            View v = itemViews.get(item.id);
+            if (v == null) continue;
+            int wPx = Math.max(dp(28), Math.round(dpf(item.widthDp) * item.scale * globalScale));
+            int hPx = Math.max(dp(28), Math.round(dpf(item.heightDp) * item.scale * globalScale));
+            int left = Math.max(0, Math.min(cw - wPx, Math.round(item.xPct * cw - wPx * 0.5f)));
+            int top = Math.max(0, Math.min(ch - hPx, Math.round(item.yPct * ch - hPx * 0.5f)));
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            if (lp != null && (lp.width != wPx || lp.height != hPx || lp.leftMargin != left || lp.topMargin != top)) {
+                lp.width = wPx;
+                lp.height = hPx;
+                lp.leftMargin = left;
+                lp.topMargin = top;
+                v.setLayoutParams(lp);
+            }
+        }
+        positionResizeHandle();
     }
 
     public void setOnProfileStateListener(OnProfileStateListener l) {
@@ -482,6 +514,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = v.getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
                     if (activePid[0] == MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.getActionIndex();
                         activePid[0] = ev.getPointerId(idx);
@@ -498,9 +532,15 @@ public class VirtualControlsOverlay extends FrameLayout {
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    if (item.aimOnDrag && streamActive && activePid[0] != MotionEvent.INVALID_POINTER_ID) {
+                    if (activePid[0] != MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.findPointerIndex(activePid[0]);
-                        if (idx >= 0) {
+                        if (idx < 0) {
+                            activePid[0] = MotionEvent.INVALID_POINTER_ID;
+                            if (!isFullyInvisible(item)) {
+                                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                            }
+                            onControlUp(tv, item);
+                        } else if (item.aimOnDrag && streamActive) {
                             float x = ev.getX(idx);
                             float y = ev.getY(idx);
                             float sens = Math.max(0.4f, item.sensitivity) * cameraSensitivity;
@@ -1733,6 +1773,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
                     if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.getActionIndex();
                         activePointerId = ev.getPointerId(idx);
@@ -1742,8 +1784,11 @@ public class VirtualControlsOverlay extends FrameLayout {
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    int idx = ev.findPointerIndex(activePointerId);
-                    if (idx >= 0) updateFromPointer(ev.getX(idx), ev.getY(idx));
+                    if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                        int idx = ev.findPointerIndex(activePointerId);
+                        if (idx >= 0) updateFromPointer(ev.getX(idx), ev.getY(idx));
+                        else resetWheel();
+                    }
                     return true;
                 }
                 case MotionEvent.ACTION_POINTER_UP: {
@@ -1822,6 +1867,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         private float lastX, lastY, downX, downY;
         private float remX = 0f, remY = 0f;
         private long downTimeMs = 0L;
+        private Runnable pendingTapUp = null;
 
         CameraLookPadView(Context ctx, ControlItem item, boolean selected) {
             super(ctx);
@@ -1871,6 +1917,13 @@ public class VirtualControlsOverlay extends FrameLayout {
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
+                    if (pendingTapUp != null) {
+                        mainHandler.removeCallbacks(pendingTapUp);
+                        pendingTapUp = null;
+                        if (streamActive) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
+                    }
                     if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.getActionIndex();
                         activePointerId = ev.getPointerId(idx);
@@ -1884,23 +1937,27 @@ public class VirtualControlsOverlay extends FrameLayout {
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    int idx = ev.findPointerIndex(activePointerId);
-                    if (idx >= 0 && streamActive) {
-                        float x = ev.getX(idx);
-                        float y = ev.getY(idx);
-                        float sens = Math.max(0.4f, item.sensitivity) * cameraSensitivity;
-                        remX += (x - lastX) * sens;
-                        remY += (y - lastY) * sens;
-                        lastX = x;
-                        lastY = y;
-                        int ix = Math.round(remX);
-                        int iy = Math.round(remY);
-                        if (ix != 0 || iy != 0) {
-                            remX -= ix;
-                            remY -= iy;
-                            StreamInputRouter.sendMouseMove(
-                                    (short) Math.max(-32000, Math.min(32000, ix)),
-                                    (short) Math.max(-32000, Math.min(32000, iy)));
+                    if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                        int idx = ev.findPointerIndex(activePointerId);
+                        if (idx >= 0 && streamActive) {
+                            float x = ev.getX(idx);
+                            float y = ev.getY(idx);
+                            float sens = Math.max(0.4f, item.sensitivity) * cameraSensitivity;
+                            remX += (x - lastX) * sens;
+                            remY += (y - lastY) * sens;
+                            lastX = x;
+                            lastY = y;
+                            int ix = Math.round(remX);
+                            int iy = Math.round(remY);
+                            if (ix != 0 || iy != 0) {
+                                remX -= ix;
+                                remY -= iy;
+                                StreamInputRouter.sendMouseMove(
+                                        (short) Math.max(-32000, Math.min(32000, ix)),
+                                        (short) Math.max(-32000, Math.min(32000, iy)));
+                            }
+                        } else if (idx < 0) {
+                            activePointerId = MotionEvent.INVALID_POINTER_ID;
                         }
                     }
                     return true;
@@ -1931,10 +1988,16 @@ public class VirtualControlsOverlay extends FrameLayout {
             long dt = System.currentTimeMillis() - downTimeMs;
             float dist = (float) Math.hypot(ex - downX, ey - downY);
             if (dt < 180 && dist < dp(10)) {
+                if (pendingTapUp != null) {
+                    mainHandler.removeCallbacks(pendingTapUp);
+                    pendingTapUp = null;
+                }
                 StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                mainHandler.postDelayed(() -> {
+                pendingTapUp = () -> {
+                    pendingTapUp = null;
                     if (streamActive) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                }, 60);
+                };
+                mainHandler.postDelayed(pendingTapUp, 55);
             }
         }
     }
@@ -2007,6 +2070,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
                     if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.getActionIndex();
                         activePointerId = ev.getPointerId(idx);
@@ -2016,8 +2081,11 @@ public class VirtualControlsOverlay extends FrameLayout {
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    int idx = ev.findPointerIndex(activePointerId);
-                    if (idx >= 0) updateStick(ev.getX(idx), ev.getY(idx));
+                    if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                        int idx = ev.findPointerIndex(activePointerId);
+                        if (idx >= 0) updateStick(ev.getX(idx), ev.getY(idx));
+                        else resetStick();
+                    }
                     return true;
                 }
                 case MotionEvent.ACTION_POINTER_UP: {

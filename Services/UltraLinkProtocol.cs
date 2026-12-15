@@ -361,6 +361,7 @@ public sealed class ReliableUdpChannel
     private readonly object _rxLock = new();
     private readonly SortedDictionary<uint, InFragment> _rxBuf = new();
     private uint _nextRxSeq = 1;
+    private long _rxGapStartMs = 0;
     private readonly List<byte[]> _reassembly = new();
     private byte _reassemblyType;
     private int _reassemblyTotal;
@@ -439,42 +440,66 @@ public sealed class ReliableUdpChannel
                 _rxBuf[seq] = new InFragment { MsgType = msgType, FragIdx = fragIdx, FragTotal = fragTotal, Payload = body };
             }
 
-            while (_rxBuf.TryGetValue(_nextRxSeq, out var frag))
+            void DrainConsecutive()
             {
-                _rxBuf.Remove(_nextRxSeq);
-                _nextRxSeq++;
+                while (_rxBuf.TryGetValue(_nextRxSeq, out var frag))
+                {
+                    _rxBuf.Remove(_nextRxSeq);
+                    _nextRxSeq++;
 
-                if (frag.FragTotal == 1)
-                {
-                    ready.Add((frag.MsgType, frag.Payload));
-                }
-                else
-                {
-                    if (frag.FragIdx == 0)
+                    if (frag.FragTotal == 1)
                     {
-                        _reassembly.Clear();
-                        _reassemblyType = frag.MsgType;
-                        _reassemblyTotal = frag.FragTotal;
+                        ready.Add((frag.MsgType, frag.Payload));
                     }
-                    if (frag.FragIdx == _reassembly.Count && frag.FragTotal == _reassemblyTotal)
+                    else
                     {
-                        _reassembly.Add(frag.Payload);
-                        if (_reassembly.Count == _reassemblyTotal)
+                        if (frag.FragIdx == 0)
                         {
-                            int totalLen = 0;
-                            for (int i = 0; i < _reassembly.Count; i++) totalLen += _reassembly[i].Length;
-                            byte[] full = new byte[totalLen];
-                            int pos = 0;
-                            for (int i = 0; i < _reassembly.Count; i++)
-                            {
-                                Buffer.BlockCopy(_reassembly[i], 0, full, pos, _reassembly[i].Length);
-                                pos += _reassembly[i].Length;
-                            }
-                            ready.Add((_reassemblyType, full));
                             _reassembly.Clear();
-                            _reassemblyTotal = 0;
+                            _reassemblyType = frag.MsgType;
+                            _reassemblyTotal = frag.FragTotal;
+                        }
+                        if (frag.FragIdx == _reassembly.Count && frag.FragTotal == _reassemblyTotal)
+                        {
+                            _reassembly.Add(frag.Payload);
+                            if (_reassembly.Count == _reassemblyTotal)
+                            {
+                                int totalLen = 0;
+                                for (int i = 0; i < _reassembly.Count; i++) totalLen += _reassembly[i].Length;
+                                byte[] full = new byte[totalLen];
+                                int pos = 0;
+                                for (int i = 0; i < _reassembly.Count; i++)
+                                {
+                                    Buffer.BlockCopy(_reassembly[i], 0, full, pos, _reassembly[i].Length);
+                                    pos += _reassembly[i].Length;
+                                }
+                                ready.Add((_reassemblyType, full));
+                                _reassembly.Clear();
+                                _reassemblyTotal = 0;
+                            }
                         }
                     }
+                }
+            }
+
+            DrainConsecutive();
+            if (_rxBuf.Count == 0)
+            {
+                _rxGapStartMs = 0;
+            }
+            else
+            {
+                long nowMs = Environment.TickCount64;
+                if (_rxGapStartMs == 0) _rxGapStartMs = nowMs;
+                else if (nowMs - _rxGapStartMs >= 650)
+                {
+                    // Auto-recover from a permanently dropped/expired sequence so input never deadlocks!
+                    foreach (uint firstKey in _rxBuf.Keys) { _nextRxSeq = firstKey; break; }
+                    _reassembly.Clear();
+                    _reassemblyTotal = 0;
+                    _rxGapStartMs = 0;
+                    DrainConsecutive();
+                    if (_rxBuf.Count > 0) _rxGapStartMs = nowMs;
                 }
             }
 
@@ -534,7 +559,7 @@ public sealed class ReliableUdpChannel
     public void PumpRetransmits()
     {
         long now = Environment.TickCount64;
-        int rto = Math.Clamp((int)(_srttMs * 1.6), 18, 150);
+        int rto = Math.Clamp((int)(_srttMs * 1.4), 12, 120);
         var resend = new List<byte[]>();
 
         lock (_txLock)
@@ -546,7 +571,7 @@ public sealed class ReliableUdpChannel
                 if (now - p.LastSentMs >= rto)
                 {
                     p.Retries++;
-                    if (p.Retries > 25)
+                    if (p.Retries > 60)
                     {
                         expired.Add(kv.Key);
                         continue;
