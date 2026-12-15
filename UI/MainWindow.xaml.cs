@@ -47,6 +47,19 @@ public partial class MainWindow : Window
     private bool _termBusy = false;
     private TrayIconManager? _tray;
     private VirtualKeyPadWindow? _virtualKeyPad;
+    private string _cachedControlledVddLabel = "";
+    private static readonly bool _isAdminCached = SystemIntegrationService.IsRunningAsAdministrator();
+    private static readonly SolidColorBrush _dotGreen = CreateFrozenBrush(0, 180, 42);
+    private static readonly SolidColorBrush _dotAmber = CreateFrozenBrush(245, 158, 11);
+    private static readonly SolidColorBrush _dotRed = CreateFrozenBrush(239, 68, 68);
+    private static readonly SolidColorBrush _dotSlate = CreateFrozenBrush(148, 163, 184);
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var br = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        br.Freeze();
+        return br;
+    }
 
     private sealed class DeviceCardModel
     {
@@ -116,7 +129,12 @@ public partial class MainWindow : Window
         _initializing = false;
 
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _statusTimer.Tick += (_, _) => { UpdateStatusPills(); UpdateControlledHeroUi(); };
+        _statusTimer.Tick += (_, _) =>
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            UpdateStatusPills();
+            UpdateControlledHeroUi();
+        };
         _statusTimer.Start();
 
         _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
@@ -573,34 +591,34 @@ public partial class MainWindow : Window
     {
         if (_sunshine.IsReady)
         {
-            TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
-            string privTag = SystemIntegrationService.IsRunningAsAdministrator() ? "高权限" : "普通权限";
+            TopDotStatus.Fill = _dotGreen;
+            string privTag = _isAdminCached ? "高权限" : "普通权限";
             BtnTopStatusBell.ToolTip = $"UltraLink v7 就绪 ({privTag}) · {_wan.StatusBadgeText} · 点击查看日志";
         }
         else if (_sunshine.IsRunning)
         {
-            TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
+            TopDotStatus.Fill = _dotAmber;
             BtnTopStatusBell.ToolTip = "串流内核初始化中...";
         }
         else
         {
-            TopDotStatus.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68));
+            TopDotStatus.Fill = _dotRed;
             BtnTopStatusBell.ToolTip = "串流内核未运行";
         }
 
         if (_wan.IsHostRunning && _settings.Current.EnableWanDirect && (!string.IsNullOrEmpty(_wan.PublicIpv6) || !string.IsNullOrEmpty(_wan.StunPublicIpv4)))
         {
-            TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
+            TopDotP2p.Fill = _dotGreen;
             LblSidebarP2pBadge.Text = _wan.StatusBadgeText;
         }
         else if (_wan.IsHostRunning && _settings.Current.EnableWanDirect)
         {
-            TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
+            TopDotP2p.Fill = _dotAmber;
             LblSidebarP2pBadge.Text = "直连探测中...";
         }
         else
         {
-            TopDotP2p.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+            TopDotP2p.Fill = _dotSlate;
             LblSidebarP2pBadge.Text = "仅局域网";
         }
 
@@ -625,9 +643,8 @@ public partial class MainWindow : Window
             LblControlledTimer.Text = ts;
             string client = string.IsNullOrWhiteSpace(_sunshine.ActiveClientLabel) ? "远程控制端" : _sunshine.ActiveClientLabel;
 
-            var vdd = VirtualDisplayManager.InspectStatus();
-            LblControlledSub.Text = vdd.HasActiveMttVdd
-                ? $"当前设备 {client} 正在远控 · 虚拟屏 {vdd.ActiveVirtualDisplayName} ({vdd.ActiveVirtualMode})"
+            LblControlledSub.Text = !string.IsNullOrEmpty(_cachedControlledVddLabel)
+                ? $"当前设备 {client} 正在远控 · 虚拟屏 {_cachedControlledVddLabel}"
                 : $"当前设备 {client} 正在控制此电脑";
         }
     }
@@ -1298,6 +1315,7 @@ public partial class MainWindow : Window
         {
             var st = VirtualDisplayManager.InspectStatus();
             TxtVddDetailStatus.Text = st.StatusSummary;
+            _cachedControlledVddLabel = st.HasActiveMttVdd ? $"{st.ActiveVirtualDisplayName} ({st.ActiveVirtualMode})" : "";
 
             if (st.HasActiveVirtualDisplay)
             {

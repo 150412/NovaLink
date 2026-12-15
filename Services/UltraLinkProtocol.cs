@@ -267,6 +267,30 @@ public static class XorFecCodec
         return parity;
     }
 
+    public static int BuildParitySpan(ReadOnlySpan<byte> annexB, int groupStart, int groupCount, int maxPayload, Span<byte> dest)
+    {
+        int maxLen = 0;
+        for (int k = 0; k < groupCount; k++)
+        {
+            int off = (groupStart + k) * maxPayload;
+            int len = Math.Min(maxPayload, Math.Max(0, annexB.Length - off));
+            if (len > maxLen) maxLen = len;
+        }
+        int outLen = 2 + maxLen;
+        if (dest.Length < outLen) return 0;
+        dest.Slice(0, outLen).Clear();
+        for (int k = 0; k < groupCount; k++)
+        {
+            int off = (groupStart + k) * maxPayload;
+            int len = Math.Min(maxPayload, Math.Max(0, annexB.Length - off));
+            dest[0] ^= (byte)(len >> 8);
+            dest[1] ^= (byte)(len & 0xFF);
+            var src = annexB.Slice(off, len);
+            for (int j = 0; j < len; j++) dest[2 + j] ^= src[j];
+        }
+        return outLen;
+    }
+
     public static byte[]? RecoverMissing(byte[]?[] groupPackets, byte[] parity)
     {
         if (parity.Length < 2) return null;

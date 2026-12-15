@@ -309,7 +309,7 @@ public final class NativeStreamClient {
         MediaCodec dec = MediaCodec.createDecoderByType(mime);
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 120));
+        fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 60));
         fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
         fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height * 2, 4 * 1024 * 1024));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -849,7 +849,7 @@ public final class NativeStreamClient {
         long lastBw = System.currentTimeMillis();
         while (!closed.get()) {
             try {
-                Thread.sleep(12);
+                Thread.sleep(25);
                 if (relChannel != null) relChannel.pumpRetransmits();
                 long now = System.currentTimeMillis();
                 if (now - lastKa >= 250 && session != null) {

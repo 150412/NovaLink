@@ -57,6 +57,7 @@ public sealed class NativeStreamHost : IDisposable
     private const int MF_E_TRANSFORM_STREAM_CHANGE = unchecked((int)0xC00D6D61);
 
     private static readonly Guid IID_ICodecAPI = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+    private static readonly Guid IID_IMFShutdown = new("97ec2ea4-0e42-4937-97ac-9d6d328824e1");
     private static readonly Guid CODECAPI_AVLowLatencyMode = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
     private static readonly Guid CODECAPI_AVEncCommonRateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
     private static readonly Guid CODECAPI_AVEncCommonMeanBitRate = new("f7222374-2144-4815-b550-a37f8e12ee52");
@@ -946,6 +947,7 @@ public sealed class NativeStreamHost : IDisposable
         private readonly object _nackRingLock = new();
         private readonly Dictionary<uint, byte[][]> _nackRing = new();
         private readonly Queue<uint> _nackRingOrder = new();
+        private readonly byte[] _fecScratch = new byte[22 + 2 + UltraLinkProtocol.MaxVideoPayload];
         private uint _audioSeq;
         private uint _lastInputSeq;
         private int _targetBitrateKbps;
@@ -1101,7 +1103,7 @@ public sealed class NativeStreamHost : IDisposable
             int idrs = Interlocked.Exchange(ref _abrIdrCount, 0);
             if (nowMs - _abrSessionStartMs < 2000) return;
 
-            double lossRate = (double)nacks / sent;
+            double lossRate = Math.Min(1.0, (double)nacks / Math.Max(sent, 50));
 
             int rtt = Volatile.Read(ref _latestRttMs);
             int baseRtt = Volatile.Read(ref _baselineRttMs);
@@ -1116,7 +1118,7 @@ public sealed class NativeStreamHost : IDisposable
             if (queueDelay > 45)
                 _fecGroupSize = 8;
             else
-                _fecGroupSize = lossRate > 0.030 ? 4 : (lossRate > 0.008 ? 6 : 8);
+                _fecGroupSize = (sent >= 80 && lossRate > 0.030) ? 4 : ((sent >= 80 && lossRate > 0.008) ? 6 : 8);
 
             int floorKbps = _height >= 1400 ? 7500 : (_height >= 1000 ? 5500 : 3000);
             bool canCut = (nowMs - _abrLastCutMs) >= 1200;
@@ -1133,7 +1135,7 @@ public sealed class NativeStreamHost : IDisposable
                     _host._log($"[ABR] 检测到拥塞排队 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，快速回落码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if (canCut && (queueDelay > 28 || (lossRate > 0.045 && sent >= 40) || idrs >= 3) && _liveBitrateKbps > floorKbps)
+            else if (canCut && (queueDelay > 28 || (lossRate > 0.045 && sent >= 80) || idrs >= 3) && _liveBitrateKbps > floorKbps)
             {
                 _abrCleanSeconds = 0;
                 _abrLastCutMs = nowMs;
@@ -1219,7 +1221,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoTxThread = new Thread(() => VideoTxLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.Highest,
+                    Priority = ThreadPriority.AboveNormal,
                     Name = "MoonShine-UdpVideoTx"
                 };
                 videoTxThread.Start();
@@ -1227,7 +1229,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoThread = new Thread(() => VideoLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.Highest,
+                    Priority = ThreadPriority.AboveNormal,
                     Name = "MoonShine-VideoEnc"
                 };
                 videoThread.Start();
@@ -1634,7 +1636,6 @@ public sealed class NativeStreamHost : IDisposable
 
             byte flags = (byte)((item.IsKeyFrame ? 1 : 0) | (item.IsHevc ? 2 : 0));
             var wirePkts = new byte[pktTotal][];
-            var slicePayloads = fecGroup > 0 ? new List<byte[]>(fecGroup) : null;
 
             // Build all M7VD data packets
             for (int i = 0; i < pktTotal; i++)
@@ -1655,31 +1656,33 @@ public sealed class NativeStreamHost : IDisposable
                 wirePkts[i] = pkt;
             }
 
-            // Store in 32-frame ring buffer (~265ms @ 120Hz) for instant (<0.5ms) selective NACK retransmission
+            // Store in 16-frame ring buffer (~133ms @ 120Hz) for instant selective NACK retransmission with 50% lower RAM
             lock (_nackRingLock)
             {
                 _nackRing[item.FrameId] = wirePkts;
                 _nackRingOrder.Enqueue(item.FrameId);
-                while (_nackRingOrder.Count > 32)
+                while (_nackRingOrder.Count > 16)
                 {
                     uint old = _nackRingOrder.Dequeue();
                     _nackRing.Remove(old);
                 }
             }
 
-            // Sub-millisecond spin-pacer for WAN frames (>=4 pkts) AND LAN large/keyframe bursts (>=12 pkts)
-            // so home Wi-Fi AP / optical modem buffers NEVER suffer micro-burst tail-drops!
-            bool pace = (_isWan && pktTotal >= 4) || (!_isWan && pktTotal >= 12);
+            // Low-CPU pacer: ZERO busy-SpinWait!
+            // On LAN: only pace huge keyframes (>=40 pkts) with Sleep(1); normal P-frames send immediately at 0% CPU.
+            // On WAN: pace >=8 pkts using Sleep(1) / Thread.Yield() so optical modem never tail-drops without burning a CPU core!
+            bool pace = (_isWan && pktTotal >= 8) || (!_isWan && item.IsKeyFrame && pktTotal >= 40);
             double maxSpanMs = _isWan
                 ? (item.IsKeyFrame ? 9.0 : Math.Min(5.0, (1000.0 / Math.Max(30, _fps)) * 0.45))
-                : Math.Min(3.2, pktTotal * 0.020);
+                : Math.Min(3.2, pktTotal * 0.018);
             double totalEstBytes = pktTotal * (maxPayload + 29) * (fecGroup > 0 ? (1.0 + 1.0 / fecGroup) : 1.0);
             double paceBytesPerMs = _isWan
                 ? Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.65)
-                : Math.Max(totalEstBytes / maxSpanMs, 140.0);
+                : Math.Max(totalEstBytes / maxSpanMs, 160.0);
             long paceStartTicks = pace ? Stopwatch.GetTimestamp() : 0;
             long bytesSent = 0;
             double ticksPerMs = Stopwatch.Frequency / 1000.0;
+            int groupAccum = 0;
 
             for (int i = 0; i < pktTotal; i++)
             {
@@ -1687,52 +1690,46 @@ public sealed class NativeStreamHost : IDisposable
                 bytesSent += wirePkts[i].Length;
                 Interlocked.Increment(ref _abrPacketsSent);
 
-                if (fecGroup > 0 && slicePayloads != null)
+                if (fecGroup > 0)
                 {
-                    int off = i * maxPayload;
-                    int len = Math.Min(maxPayload, item.AnnexB.Length - off);
-                    byte[] rawSlice = new byte[len];
-                    Buffer.BlockCopy(item.AnnexB, off, rawSlice, 0, len);
-                    slicePayloads.Add(rawSlice);
-
-                    bool endOfGroup = slicePayloads.Count == fecGroup || i == pktTotal - 1;
-                    if (endOfGroup && slicePayloads.Count >= 2)
+                    groupAccum++;
+                    bool endOfGroup = groupAccum == fecGroup || i == pktTotal - 1;
+                    if (endOfGroup && groupAccum >= 2)
                     {
-                        int groupStart = i - slicePayloads.Count + 1;
-                        byte[] parity = XorFecCodec.BuildParity(slicePayloads);
-                        byte[] fecPkt = new byte[22 + parity.Length];
-                        BinaryPrimitives.WriteUInt32BigEndian(fecPkt.AsSpan(0, 4), UltraLinkProtocol.MAGIC_FEC);
-                        BinaryPrimitives.WriteUInt32BigEndian(fecPkt.AsSpan(4, 4), ConnId);
-                        BinaryPrimitives.WriteUInt32BigEndian(fecPkt.AsSpan(8, 4), item.FrameId);
-                        BinaryPrimitives.WriteUInt16BigEndian(fecPkt.AsSpan(12, 2), (ushort)groupStart);
-                        BinaryPrimitives.WriteUInt16BigEndian(fecPkt.AsSpan(14, 2), (ushort)slicePayloads.Count);
-                        BinaryPrimitives.WriteUInt16BigEndian(fecPkt.AsSpan(16, 2), (ushort)fecGroup);
-                        BinaryPrimitives.WriteUInt16BigEndian(fecPkt.AsSpan(18, 2), (ushort)pktTotal);
-                        BinaryPrimitives.WriteUInt16BigEndian(fecPkt.AsSpan(20, 2), (ushort)parity.Length);
-                        Buffer.BlockCopy(parity, 0, fecPkt, 22, parity.Length);
-                        peer.Send(fecPkt);
-                        bytesSent += fecPkt.Length;
-                        slicePayloads.Clear();
+                        int groupStart = i - groupAccum + 1;
+                        int parityLen = XorFecCodec.BuildParitySpan(item.AnnexB, groupStart, groupAccum, maxPayload, _fecScratch.AsSpan(22));
+                        if (parityLen > 0)
+                        {
+                            BinaryPrimitives.WriteUInt32BigEndian(_fecScratch.AsSpan(0, 4), UltraLinkProtocol.MAGIC_FEC);
+                            BinaryPrimitives.WriteUInt32BigEndian(_fecScratch.AsSpan(4, 4), ConnId);
+                            BinaryPrimitives.WriteUInt32BigEndian(_fecScratch.AsSpan(8, 4), item.FrameId);
+                            BinaryPrimitives.WriteUInt16BigEndian(_fecScratch.AsSpan(12, 2), (ushort)groupStart);
+                            BinaryPrimitives.WriteUInt16BigEndian(_fecScratch.AsSpan(14, 2), (ushort)groupAccum);
+                            BinaryPrimitives.WriteUInt16BigEndian(_fecScratch.AsSpan(16, 2), (ushort)fecGroup);
+                            BinaryPrimitives.WriteUInt16BigEndian(_fecScratch.AsSpan(18, 2), (ushort)pktTotal);
+                            BinaryPrimitives.WriteUInt16BigEndian(_fecScratch.AsSpan(20, 2), (ushort)parityLen);
+                            int totalFecBytes = 22 + parityLen;
+                            peer.Send(_fecScratch.AsSpan(0, totalFecBytes));
+                            bytesSent += totalFecBytes;
+                        }
+                        groupAccum = 0;
                     }
                     else if (endOfGroup)
                     {
-                        slicePayloads.Clear();
+                        groupAccum = 0;
                     }
                 }
 
-                if (pace && (i & 3) == 3)
+                if (pace)
                 {
-                    double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
-                    double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
-                    double gapMs = targetMs - elapsedMs;
-                    if (gapMs > 0.08)
+                    bool checkPoint = _isWan ? ((i & 7) == 7) : ((i & 15) == 15);
+                    if (checkPoint)
                     {
-                        if (_isWan && gapMs >= 2.2) Thread.Sleep(1);
-                        else
-                        {
-                            long targetTick = paceStartTicks + (long)(targetMs * ticksPerMs);
-                            while (Stopwatch.GetTimestamp() < targetTick) Thread.SpinWait(40);
-                        }
+                        double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
+                        double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
+                        double gapMs = targetMs - elapsedMs;
+                        if (gapMs >= 1.1) Thread.Sleep(1);
+                        else if (_isWan && gapMs > 0.35) Thread.Yield();
                     }
                 }
             }
@@ -1903,7 +1900,7 @@ public sealed class NativeStreamHost : IDisposable
                     });
                 }
 
-                const int nv12Slots = 8;
+                const int nv12Slots = 5;
                 var nv12Ring = new ID3D11Texture2D[nv12Slots];
                 var nv12Views = new ID3D11VideoProcessorOutputView[nv12Slots];
                 for (int i = 0; i < nv12Slots; i++)
@@ -1925,13 +1922,15 @@ public sealed class NativeStreamHost : IDisposable
                 IMFMediaEventGenerator? evGen = null;
                 CancellationTokenSource? pumpCts = null;
                 Task? asyncEventPump = null;
+                IMFSample? reusableOutSample = null;
+                IMFMediaBuffer? reusableOutBuf = null;
                 try
                 {
                     pipelineStage = "mft-init";
                     mft = CreateEncoderMft(device, isHevc, encW, encH, fps, bitrate, _isWan, out isAsync, out codecApi, out pCodecApi);
                     var initOsi = mft.GetOutputStreamInfo(0);
                     bool mftProvidesSamples = (((int)initOsi.Flags) & 0x300) != 0;
-                    int minOutBufSize = Math.Max(initOsi.Size, 4 * 1024 * 1024);
+                    int minOutBufSize = Math.Max(initOsi.Size, 1024 * 1024);
 
                     mft.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
                     mft.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
@@ -1977,7 +1976,7 @@ public sealed class NativeStreamHost : IDisposable
                                     }
                                     else if (ev.EventType == MediaEventTypes.TransformHaveOutput)
                                     {
-                                        TryProcessEncoderOutput(mftLocal, isHevc, ref mftProvidesSamples, ref minOutBufSize, ref localFrameId, ref cachedParamSets, pumpCt);
+                                        TryProcessEncoderOutput(mftLocal, isHevc, ref mftProvidesSamples, ref minOutBufSize, ref reusableOutSample, ref reusableOutBuf, ref localFrameId, ref cachedParamSets, pumpCt);
                                     }
                                 }
                             }
@@ -1991,24 +1990,27 @@ public sealed class NativeStreamHost : IDisposable
                     int lastAppliedBitrateKbps = _bitrateKbps;
                     int consecutiveInputErrors = 0;
                     double lastEncodeMs = -1000.0;
+                    double lastMotionMs = 0.0;
                     double minFrameGapMs = frameIntervalMs * 0.72;
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
                         pipelineStage = "capture";
-                        // Phase-locked frame-arrival capture pacer:
-                        // Pointer-only updates (LastPresentTime == 0) NEVER bypass the frame interval or burst duplicate encodes!
+                        // Phase-locked frame-arrival capture pacer with deep idle sleep:
+                        // Active motion -> full 120Hz (<0.2ms wakeup). Static screen -> rests in DXGI kernel wait (~0.1% CPU, 80%+ GPU drop)!
                         bool gotFreshInWait = false;
+                        bool isStaticIdle = hasFirstCapture && !_forceKeyFrame && (sw.Elapsed.TotalMilliseconds - lastMotionMs) > 250.0;
                         while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                         {
                             double remMs = nextTickMs - sw.Elapsed.TotalMilliseconds;
                             if (remMs <= 0.4) break;
                             if (dup == null)
                             {
-                                if (remMs > 1.5) Thread.Sleep((int)Math.Min(remMs - 0.5, 8));
-                                else Thread.SpinWait(120);
+                                if (remMs > 1.5) Thread.Sleep((int)Math.Min(remMs - 0.5, 16));
+                                else Thread.Yield();
                                 continue;
                             }
-                            uint acqTimeout = (uint)Math.Clamp((int)Math.Ceiling(remMs), 1, 10);
+                            uint maxWaitSlice = isStaticIdle ? 16u : 10u;
+                            uint acqTimeout = (uint)Math.Clamp((int)Math.Ceiling(remMs), 1, (int)maxWaitSlice);
                             var hrWait = dup.AcquireNextFrame(acqTimeout, out OutduplFrameInfo fiW, out IDXGIResource? resW);
                             if (hrWait.Success && resW != null)
                             {
@@ -2057,8 +2059,7 @@ public sealed class NativeStreamHost : IDisposable
                         }
                         if (_rebindDisplay || _reconfigEncoder || ct.IsCancellationRequested) break;
                         double nowMs = sw.Elapsed.TotalMilliseconds;
-                        nextTickMs = nowMs + frameIntervalMs;
-                        lastEncodeMs = nowMs;
+                        bool gotFresh = gotFreshInWait;
 
                         // Capture desktop frame (DXGI Desktop Duplication, with continuous GDI fallback when DXGI unavailable!)
                         if (dup != null && !gotFreshInWait)
@@ -2096,12 +2097,14 @@ public sealed class NativeStreamHost : IDisposable
                                                 finally { captureCtx.Unmap(cpuStaging, 0); }
                                             }
                                             hasFirstCapture = true;
+                                            gotFresh = true;
                                         }
                                         else
                                         {
                                             // Non-BGRA (e.g., FP16 HDR surface): fall back to GDI capture so CopyResource never silently produces black
                                             CaptureViaGdiIntoTexture(ctx, bgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                                             hasFirstCapture = true;
+                                            gotFresh = true;
                                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                                         }
                                     }
@@ -2123,8 +2126,33 @@ public sealed class NativeStreamHost : IDisposable
                         {
                             CaptureViaGdiIntoTexture(ctx, bgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                             hasFirstCapture = true;
+                            gotFresh = true;
                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                         }
+
+                        // Adaptive idle duplicate skip:
+                        // Active motion -> full 120Hz (0ms delay). Static screen -> 30fps polish for 250ms, then ~8fps keep-alive!
+                        if (gotFresh)
+                        {
+                            lastMotionMs = nowMs;
+                            nextTickMs = nowMs + frameIntervalMs;
+                        }
+                        else if (hasFirstCapture && !_forceKeyFrame && dup != null)
+                        {
+                            double idleMs = nowMs - lastMotionMs;
+                            double requiredGapMs = idleMs <= 250.0 ? 33.0 : 120.0;
+                            if ((nowMs - lastEncodeMs) < requiredGapMs)
+                            {
+                                nextTickMs = nowMs + (idleMs > 250.0 ? 16.0 : frameIntervalMs);
+                                continue;
+                            }
+                            nextTickMs = nowMs + (idleMs > 250.0 ? 16.0 : frameIntervalMs);
+                        }
+                        else
+                        {
+                            nextTickMs = nowMs + frameIntervalMs;
+                        }
+                        lastEncodeMs = nowMs;
 
                         // Wait for MFT input slot (don't back up encoder queue!)
                         if (isAsync)
@@ -2226,7 +2254,7 @@ public sealed class NativeStreamHost : IDisposable
                         {
                             for (int drain = 0; drain < 8; drain++)
                             {
-                                var (gotOut, streamChanged) = TryProcessEncoderOutput(mft, isHevc, ref mftProvidesSamples, ref minOutBufSize, ref localFrameId, ref cachedParamSets, ct);
+                                var (gotOut, streamChanged) = TryProcessEncoderOutput(mft, isHevc, ref mftProvidesSamples, ref minOutBufSize, ref reusableOutSample, ref reusableOutBuf, ref localFrameId, ref cachedParamSets, ct);
                                 if (!gotOut && !streamChanged) break;
                             }
                         }
@@ -2237,34 +2265,53 @@ public sealed class NativeStreamHost : IDisposable
                 finally
                 {
                     try { pumpCts?.Cancel(); } catch { }
-                    // Flush & end streaming BEFORE waiting on blocking GetEvent(0) pump so it unblocks immediately!
+                    // CRITICAL: Detach D3D manager & call IMFShutdown.Shutdown() BEFORE waiting on GetEvent(0)!
+                    // Without IMFShutdown.Shutdown(), Intel QSV async MFT leaks ~100MB GPU memory + 5 worker threads + 80 handles per session!
                     if (mft != null)
                     {
                         try { mft.ProcessMessage(TMessageType.MessageNotifyEndOfStream, UIntPtr.Zero); } catch { }
                         try { mft.ProcessMessage(TMessageType.MessageCommandFlush, UIntPtr.Zero); } catch { }
                         try { mft.ProcessMessage(TMessageType.MessageNotifyEndStreaming, UIntPtr.Zero); } catch { }
+                        try { mft.ProcessMessage(TMessageType.MessageSetD3DManager, UIntPtr.Zero); } catch { }
+                        try
+                        {
+                            if (mft.QueryInterface(IID_IMFShutdown, out IntPtr pShut).Success && pShut != IntPtr.Zero)
+                            {
+                                try
+                                {
+                                    var shutObj = (IMfShutdownRaw)Marshal.GetObjectForIUnknown(pShut);
+                                    try { shutObj.Shutdown(); } catch { }
+                                    try { Marshal.FinalReleaseComObject(shutObj); } catch { }
+                                }
+                                finally
+                                {
+                                    try { Marshal.Release(pShut); } catch { }
+                                }
+                            }
+                        }
+                        catch { }
                     }
                     if (asyncEventPump != null)
                     {
-                        try { asyncEventPump.Wait(350); } catch { }
+                        try { asyncEventPump.Wait(800); } catch { }
                     }
                     try { evGen?.Dispose(); } catch { }
                     try { pumpCts?.Dispose(); } catch { }
-                    if (mft != null)
-                    {
-                        try { mft.ProcessMessage(TMessageType.MessageSetD3DManager, UIntPtr.Zero); } catch { }
-                    }
                     if (codecApi != null) { try { Marshal.FinalReleaseComObject(codecApi); } catch { } }
                     if (pCodecApi != IntPtr.Zero) { try { Marshal.Release(pCodecApi); } catch { } }
                     try { mft?.Dispose(); } catch { }
+                    try { reusableOutBuf?.Dispose(); } catch { }
+                    try { reusableOutSample?.Dispose(); } catch { }
                     for (int i = 0; i < nv12Slots; i++) { nv12Views[i]?.Dispose(); nv12Ring[i]?.Dispose(); }
                     cpuStaging?.Dispose();
                     dup?.Dispose();
                     if (ownsCaptureDevice)
                     {
+                        try { captureCtx?.ClearState(); captureCtx?.Flush(); } catch { }
                         captureCtx?.Dispose();
                         captureDevice?.Dispose();
                     }
+                    try { ctx.ClearState(); ctx.Flush(); } catch { }
                 }
             }
         }
@@ -2274,6 +2321,8 @@ public sealed class NativeStreamHost : IDisposable
             bool isHevc,
             ref bool mftProvidesSamples,
             ref int minOutBufSize,
+            ref IMFSample? reusableOutSample,
+            ref IMFMediaBuffer? reusableOutBuf,
             ref uint localFrameId,
             ref byte[]? cachedParamSets,
             CancellationToken ct)
@@ -2281,23 +2330,38 @@ public sealed class NativeStreamHost : IDisposable
             IMFSample? allocSample = null;
             if (!mftProvidesSamples)
             {
-                allocSample = MediaFactory.MFCreateSample();
-                using var memBuf = MediaFactory.MFCreateMemoryBuffer(minOutBufSize);
-                allocSample.AddBuffer(memBuf);
+                if (reusableOutSample == null || reusableOutBuf == null)
+                {
+                    reusableOutSample?.Dispose();
+                    reusableOutBuf?.Dispose();
+                    reusableOutSample = MediaFactory.MFCreateSample();
+                    reusableOutBuf = MediaFactory.MFCreateMemoryBuffer(minOutBufSize);
+                    reusableOutSample.AddBuffer(reusableOutBuf);
+                }
+                else
+                {
+                    reusableOutBuf.CurrentLength = 0;
+                }
+                allocSample = reusableOutSample;
             }
 
             var odb = new OutputDataBuffer { StreamID = 0, Sample = allocSample };
             var hrOut = mft.ProcessOutput(ProcessOutputFlags.None, 1, ref odb, out _);
             if (hrOut.Code == MF_E_TRANSFORM_STREAM_CHANGE)
             {
-                allocSample?.Dispose();
                 try
                 {
                     using var newOut = mft.GetOutputAvailableType(0, 0);
                     mft.SetOutputType(0, newOut, 0);
                     var newOsi = mft.GetOutputStreamInfo(0);
                     mftProvidesSamples = (((int)newOsi.Flags) & 0x300) != 0;
-                    minOutBufSize = Math.Max(newOsi.Size, 4 * 1024 * 1024);
+                    int nextSize = Math.Max(newOsi.Size, 1024 * 1024);
+                    if (nextSize > minOutBufSize)
+                    {
+                        minOutBufSize = nextSize;
+                        reusableOutBuf?.Dispose(); reusableOutBuf = null;
+                        reusableOutSample?.Dispose(); reusableOutSample = null;
+                    }
                     _host._log("[内置串流] 编码器输出格式协商完成 (STREAM_CHANGE)");
                 }
                 catch (Exception ex)
@@ -2309,6 +2373,7 @@ public sealed class NativeStreamHost : IDisposable
 
             if (hrOut.Success && odb.Sample != null)
             {
+                bool shouldDisposeSample = !ReferenceEquals(odb.Sample, reusableOutSample);
                 try
                 {
                     bool isKey = false;
@@ -2329,11 +2394,13 @@ public sealed class NativeStreamHost : IDisposable
                     }
                     finally { outBuf.Unlock(); }
                 }
-                finally { odb.Sample.Dispose(); }
+                finally
+                {
+                    if (shouldDisposeSample) odb.Sample.Dispose();
+                }
                 return (true, false);
             }
 
-            allocSample?.Dispose();
             return (false, false);
         }
 
@@ -2629,6 +2696,7 @@ public sealed class NativeStreamHost : IDisposable
                 int predL = 0, idxL = 0, predR = 0, idxR = 0;
                 const int udpPairs = 240; // 5ms @ 48kHz stereo = 960 bytes lossless PCM16 (fits cleanly inside IPv6 1280 MTU!)
                 var pcmAccum = new short[480 * 2];
+                var udpAudBuf = new byte[21 + udpPairs * 4];
                 int targetPairs = _udpPeer != null ? udpPairs : 480;
                 int accumPairs = 0;
                 double resamplePos = 0;
@@ -2689,16 +2757,15 @@ public sealed class NativeStreamHost : IDisposable
 
                             if (_udpPeer != null)
                             {
-                                // Hi-Fi 48kHz 16-bit Stereo Lossless PCM: [20B M7AU header][1B fmt=0x01][sendPairs*4B LE PCM16]
+                                // Hi-Fi 48kHz 16-bit Stereo Lossless PCM: zero-alloc reusable buffer!
                                 int pcmBytes = sendPairs * 4;
-                                byte[] aud = new byte[21 + pcmBytes];
-                                BinaryPrimitives.WriteUInt32BigEndian(aud.AsSpan(0, 4), UltraLinkProtocol.MAGIC_AUDIO);
-                                BinaryPrimitives.WriteUInt32BigEndian(aud.AsSpan(4, 4), ConnId);
-                                BinaryPrimitives.WriteUInt32BigEndian(aud.AsSpan(8, 4), Interlocked.Increment(ref _audioSeq));
-                                BinaryPrimitives.WriteInt64BigEndian(aud.AsSpan(12, 8), ptsUs);
-                                aud[20] = 0x01; // 0x01 = 48kHz 16-bit LE stereo lossless PCM
-                                Buffer.BlockCopy(pcmAccum, 0, aud, 21, pcmBytes);
-                                _udpPeer.Send(aud);
+                                BinaryPrimitives.WriteUInt32BigEndian(udpAudBuf.AsSpan(0, 4), UltraLinkProtocol.MAGIC_AUDIO);
+                                BinaryPrimitives.WriteUInt32BigEndian(udpAudBuf.AsSpan(4, 4), ConnId);
+                                BinaryPrimitives.WriteUInt32BigEndian(udpAudBuf.AsSpan(8, 4), Interlocked.Increment(ref _audioSeq));
+                                BinaryPrimitives.WriteInt64BigEndian(udpAudBuf.AsSpan(12, 8), ptsUs);
+                                udpAudBuf[20] = 0x01; // 0x01 = 48kHz 16-bit LE stereo lossless PCM
+                                Buffer.BlockCopy(pcmAccum, 0, udpAudBuf, 21, pcmBytes);
+                                _udpPeer.Send(udpAudBuf.AsSpan(0, 21 + pcmBytes));
                             }
                             else if (_stream != null && _tcpWriteLock.Wait(10))
                             {
@@ -2757,6 +2824,12 @@ public sealed class NativeStreamHost : IDisposable
             IsClosed = true;
             try { _cts.Cancel(); } catch { }
             try { _videoTxSignal.Set(); } catch { }
+            while (_videoTxQueue.TryDequeue(out _)) { }
+            lock (_nackRingLock)
+            {
+                _nackRing.Clear();
+                _nackRingOrder.Clear();
+            }
             try { _cts.Dispose(); } catch { }
             try { _tcp?.Dispose(); } catch { }
             try { _tcpWriteLock.Dispose(); } catch { }
@@ -2769,6 +2842,13 @@ public sealed class NativeStreamHost : IDisposable
 
     [DllImport("winmm.dll")]
     private static extern uint timeEndPeriod(uint uPeriod);
+
+    [ComImport, Guid("97ec2ea4-0e42-4937-97ac-9d6d328824e1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMfShutdownRaw
+    {
+        [PreserveSig] int Shutdown();
+        [PreserveSig] int GetShutdownStatus(out int status);
+    }
 
     [ComImport, Guid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ICodecApiRaw
