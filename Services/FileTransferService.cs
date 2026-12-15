@@ -21,9 +21,9 @@ public sealed class TransferItemRecord
         get
         {
             if (SizeBytes < 1024) return $"{SizeBytes} B";
-            if (SizeBytes < 1024 * 1024) return $"{SizeBytes / 1024.0:0.1} KB";
-            if (SizeBytes < 1024L * 1024 * 1024) return $"{SizeBytes / (1024.0 * 1024.0):0.2} MB";
-            return $"{SizeBytes / (1024.0 * 1024.0 * 1024.0):0.2} GB";
+            if (SizeBytes < 1024 * 1024) return $"{SizeBytes / 1024.0:0.0} KB";
+            if (SizeBytes < 1024L * 1024 * 1024) return $"{SizeBytes / (1024.0 * 1024.0):0.00} MB";
+            return $"{SizeBytes / (1024.0 * 1024.0 * 1024.0):0.00} GB";
         }
     }
 }
@@ -187,6 +187,27 @@ public sealed class FileTransferService
         _log($"[文件传输] 已发送 {fi.Name} ({rec.FormattedSize}) 到 {host}");
         RecordsChanged?.Invoke();
         return rec;
+    }
+
+    public bool RemoveRecord(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        bool removed = false;
+        lock (_lock)
+        {
+            int count = _records.RemoveAll(r => string.Equals(r.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (count > 0)
+            {
+                removed = true;
+                SaveHistoryInternal();
+            }
+        }
+        if (removed)
+        {
+            _log($"[文件传输] 已移除传输记录: {id}");
+            RecordsChanged?.Invoke();
+        }
+        return removed;
     }
 
     public void ClearHistory()

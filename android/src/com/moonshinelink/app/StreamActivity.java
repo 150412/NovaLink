@@ -219,6 +219,28 @@ public class StreamActivity extends Activity {
     private int currentPanelPage = PAGE_MAIN;
     private boolean panelOpen = false;
 
+    // Pro 3D Camera Control + Bidirectional Clipboard Sync
+    private VirtualButtonConfig.Cam3dConfig cam3dConfig;
+    private byte cam3dHeldMouseBtn = 0;
+    private boolean cam3dDragActive = false;
+    private boolean cam3dMoved = false;
+    private boolean clipboardSyncEnabled = true;
+    private TextView lblClipSyncSub;
+    private volatile long lastRemoteClipSeq = -1L;
+    private volatile String lastSyncedClipText = "";
+    private volatile boolean isApplyingRemoteClip = false;
+    private ClipboardManager.OnPrimaryClipChangedListener clipChangedListener;
+    private final Runnable clipPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed.get()) return;
+            if (streamStarted.get() && clipboardSyncEnabled) {
+                pullClipboardFromPc(false);
+            }
+            mainHandler.postDelayed(this, 2200);
+        }
+    };
+
     // Live-bound widgets inside control panel
     private TextView lblMainStatusBanner;
     private LinearLayout tileSound;
@@ -537,6 +559,9 @@ public class StreamActivity extends Activity {
     }
 
     private void handleBackAction() {
+        if (virtualControls != null && virtualControls.dismissStudioModalIfOpen()) {
+            return;
+        }
         if (virtualControls != null && virtualControls.isEditMode()) {
             virtualControls.setEditMode(false);
             Toast.makeText(this, "已保存虚拟按键布局", Toast.LENGTH_SHORT).show();
@@ -817,6 +842,10 @@ public class StreamActivity extends Activity {
         rootLayout.setOnTouchListener((v, event) -> handleRootTouch(event));
 
         // 2. Pro Multi-Touch Virtual Controls Overlay
+        cam3dConfig = VirtualButtonConfig.loadCam3dConfig(this);
+        clipboardSyncEnabled = getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE).getBoolean("clipboard_auto_sync", true);
+        setupTwoWayClipboardSync();
+
         virtualControls = new VirtualControlsOverlay(this);
         virtualControls.setOnProfileStateListener(new VirtualControlsOverlay.OnProfileStateListener() {
             @Override
@@ -836,6 +865,11 @@ public class StreamActivity extends Activity {
                 if (miniFloatToggle != null) miniFloatToggle.setVisibility(!editing && !panelOpen && !dockCollapsed ? View.VISIBLE : View.GONE);
                 if (dockHandleTab != null) dockHandleTab.setVisibility(!editing && !panelOpen && dockCollapsed ? View.VISIBLE : View.GONE);
                 refreshAllPanelWidgets();
+            }
+
+            @Override
+            public void onCam3dConfigChanged(VirtualButtonConfig.Cam3dConfig cfg) {
+                cam3dConfig = cfg;
             }
         });
         rootLayout.addView(virtualControls, new FrameLayout.LayoutParams(
@@ -2085,7 +2119,10 @@ public class StreamActivity extends Activity {
                 { "关闭窗口", "Alt + F4", (Runnable) () -> sendShortcut((short) 0x73, (byte) 0x04) },
                 { "立即锁屏", "锁定电脑", (Runnable) () -> sendHostRemoteAction("lock", true) },
                 { "区域截图", "Win+Shift+S", (Runnable) () -> sendShortcut((short) 0x53, (byte) 0x09) },
-                { "粘贴手机剪贴板", "发送文本", (Runnable) this::sendClipboardToPc },
+                { "发送剪贴板并粘贴", "同步中文+Ctrl+V", (Runnable) this::sendClipboardToPc },
+                { "拉取电脑剪贴板", "同步到手机", (Runnable) () -> pullClipboardFromPc(true) },
+                { "剪贴板自动同步", clipboardSyncEnabled ? "当前：已开启" : "当前：已关闭", (Runnable) this::toggleClipboardAutoSync },
+                { "3D 视角控制", "灵敏度与拖拽模式", (Runnable) () -> { if (virtualControls != null) virtualControls.openCam3dSettings(); } },
                 { "复制", "Ctrl + C", (Runnable) () -> sendShortcut((short) 0x43, (byte) 0x02) },
                 { "粘贴", "Ctrl + V", (Runnable) () -> sendShortcut((short) 0x56, (byte) 0x02) },
                 { "撤销", "Ctrl + Z", (Runnable) () -> sendShortcut((short) 0x5A, (byte) 0x02) },
@@ -2110,6 +2147,7 @@ public class StreamActivity extends Activity {
                 t2.setText(sub);
                 t2.setTextColor(COL_TEXT_SECONDARY);
                 t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+                if ("剪贴板自动同步".equals(title)) lblClipSyncSub = t2;
                 tile.addView(t1);
                 tile.addView(t2, marginTopLp(2));
                 tile.setOnClickListener(v -> {
@@ -2661,6 +2699,126 @@ public class StreamActivity extends Activity {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    // ==================== TWO-WAY CLIPBOARD SYNC ====================
+
+    private void setupTwoWayClipboardSync() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                clipChangedListener = () -> {
+                    if (!clipboardSyncEnabled || isApplyingRemoteClip || !streamStarted.get()) return;
+                    try {
+                        if (cm.hasPrimaryClip()) {
+                            ClipData clip = cm.getPrimaryClip();
+                            if (clip != null && clip.getItemCount() > 0) {
+                                CharSequence cs = clip.getItemAt(0).coerceToText(this);
+                                if (cs != null && cs.length() > 0) {
+                                    String txt = cs.toString();
+                                    if (!txt.equals(lastSyncedClipText)) {
+                                        pushClipboardToPc(txt, false, false);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                };
+                cm.addPrimaryClipChangedListener(clipChangedListener);
+            }
+        } catch (Throwable ignored) {}
+        mainHandler.removeCallbacks(clipPollRunnable);
+        mainHandler.postDelayed(clipPollRunnable, 2200);
+    }
+
+    private void toggleClipboardAutoSync() {
+        clipboardSyncEnabled = !clipboardSyncEnabled;
+        getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE).edit().putBoolean("clipboard_auto_sync", clipboardSyncEnabled).apply();
+        if (lblClipSyncSub != null) {
+            lblClipSyncSub.setText(clipboardSyncEnabled ? "当前：已开启" : "当前：已关闭");
+        }
+        Toast.makeText(this, clipboardSyncEnabled ? "📋 已开启双向剪贴板自动同步" : "已关闭剪贴板自动同步", Toast.LENGTH_SHORT).show();
+    }
+
+    private void pushClipboardToPc(final String rawText, final boolean alsoPaste, final boolean showToast) {
+        if (!streamStarted.get() || rawText == null) return;
+        final String text = rawText.length() > 32768 ? rawText.substring(0, 32768) : rawText;
+        lastSyncedClipText = text;
+        final NativeStreamClient ncRef = nativeClient;
+        new Thread(() -> {
+            try {
+                if (ncRef != null) {
+                    JSONObject body = new JSONObject();
+                    body.put("text", text);
+                    body.put("paste", alsoPaste);
+                    NativeStreamClient.RpcResult r = ncRef.callRpc("/api/v1/clipboard", body, 2500);
+                    if (r != null && r.status == 200 && r.body != null) {
+                        JSONObject resp = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+                        long seq = resp.optLong("seq", -1);
+                        if (seq > 0) lastRemoteClipSeq = seq;
+                        if (showToast) {
+                            runOnUiThread(() -> Toast.makeText(this,
+                                    alsoPaste ? ("📋 已同步并粘贴 (" + text.length() + " 字)") : ("📋 已同步到电脑剪贴板"),
+                                    Toast.LENGTH_SHORT).show());
+                        }
+                        return;
+                    }
+                }
+                if (alsoPaste) {
+                    StreamInputRouter.sendUtf8Text(text.length() > 1500 ? text.substring(0, 1500) : text);
+                    if (showToast) {
+                        runOnUiThread(() -> Toast.makeText(this, "已发送剪贴板文本 (" + text.length() + " 字)", Toast.LENGTH_SHORT).show());
+                    }
+                }
+            } catch (Throwable t) {
+                if (showToast) {
+                    runOnUiThread(() -> Toast.makeText(this, "剪贴板同步失败: " + t.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            }
+        }, "NovaLink-ClipPush").start();
+    }
+
+    private void pullClipboardFromPc(final boolean manual) {
+        final NativeStreamClient ncRef = nativeClient;
+        if (ncRef == null || !streamStarted.get()) {
+            if (manual) Toast.makeText(this, "尚未建立串流连接", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new Thread(() -> {
+            try {
+                NativeStreamClient.RpcResult r = ncRef.callRpc("/api/v1/clipboard", new JSONObject(), 2000);
+                if (r == null || r.status != 200 || r.body == null) {
+                    if (manual) runOnUiThread(() -> Toast.makeText(this, "未能拉取电脑剪贴板（请确认电脑端已开启同步）", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                JSONObject resp = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+                if (!resp.optBoolean("ok", false)) return;
+                long seq = resp.optLong("seq", -1);
+                String text = resp.optString("text", "");
+                if (!manual && (seq == lastRemoteClipSeq || text.isEmpty() || text.equals(lastSyncedClipText))) {
+                    return;
+                }
+                lastRemoteClipSeq = seq;
+                if (text.isEmpty()) {
+                    if (manual) runOnUiThread(() -> Toast.makeText(this, "电脑剪贴板当前为空", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                lastSyncedClipText = text;
+                runOnUiThread(() -> {
+                    try {
+                        isApplyingRemoteClip = true;
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("NovaLink", text));
+                        }
+                        Toast.makeText(this, "📋 已同步电脑剪贴板 (" + text.length() + " 字)", Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {
+                    } finally {
+                        mainHandler.postDelayed(() -> isApplyingRemoteClip = false, 350);
+                    }
+                });
+            } catch (Throwable ignored) {}
+        }, "NovaLink-ClipPull").start();
+    }
+
     // ==================== INPUT HANDLING (DIRECT MOUSE / TRACKPAD / NATIVE TOUCH) ====================
 
     private void sendClipboardToPc() {
@@ -2675,10 +2833,7 @@ public class StreamActivity extends Activity {
                 if (clip != null && clip.getItemCount() > 0) {
                     CharSequence cs = clip.getItemAt(0).coerceToText(this);
                     if (cs != null && cs.length() > 0) {
-                        String text = cs.toString();
-                        if (text.length() > 1500) text = text.substring(0, 1500);
-                        StreamInputRouter.sendUtf8Text(text);
-                        Toast.makeText(this, "已发送剪贴板文本 (" + text.length() + " 字)", Toast.LENGTH_SHORT).show();
+                        pushClipboardToPc(cs.toString(), true, true);
                         return;
                     }
                 }
@@ -2726,6 +2881,90 @@ public class StreamActivity extends Activity {
         float svTop = surfaceView.getY();
 
         int action = event.getActionMasked();
+
+        // Pro 3D Camera Control override (when enabled in 视角控制 settings)
+        if (cam3dConfig != null && cam3dConfig.enabled) {
+            int rootW = Math.max(1, rootLayout.getWidth());
+            switch (action) {
+                case MotionEvent.ACTION_DOWN: {
+                    float x0 = event.getX(0);
+                    float y0 = event.getY(0);
+                    boolean inRegion = (cam3dConfig.region == 0) || (x0 >= rootW * 0.5f);
+                    if (inRegion) {
+                        bgPointerId = event.getPointerId(0);
+                        lastTouchX = x0;
+                        lastTouchY = y0;
+                        downX = x0;
+                        downY = y0;
+                        camRemX = 0f;
+                        camRemY = 0f;
+                        downTimeMs = System.currentTimeMillis();
+                        cam3dDragActive = true;
+                        cam3dMoved = false;
+                        cam3dHeldMouseBtn = 0;
+                        return true;
+                    } else if (cam3dConfig.disableBgClick) {
+                        cam3dDragActive = false;
+                        return true;
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if (cam3dDragActive) {
+                        int idx = event.findPointerIndex(bgPointerId);
+                        if (idx >= 0) {
+                            float x = event.getX(idx);
+                            float y = event.getY(idx);
+                            if (!cam3dMoved && (Math.abs(x - downX) > 4f || Math.abs(y - downY) > 4f)) {
+                                cam3dMoved = true;
+                                byte btn = cam3dConfig.triggerMode == 1 ? (byte) 0x01
+                                        : (cam3dConfig.triggerMode == 2 ? (byte) 0x03
+                                        : (cam3dConfig.triggerMode == 3 ? (byte) 0x02 : 0));
+                                if (btn != 0) {
+                                    cam3dHeldMouseBtn = btn;
+                                    StreamInputRouter.sendMouseButton((byte) 0x07, btn);
+                                }
+                            }
+                            camRemX += (x - lastTouchX) * 1.45f * cam3dConfig.sensX;
+                            camRemY += (y - lastTouchY) * 1.45f * cam3dConfig.sensY;
+                            lastTouchX = x;
+                            lastTouchY = y;
+                            int ix = Math.round(camRemX);
+                            int iy = Math.round(camRemY);
+                            if (ix != 0 || iy != 0) {
+                                camRemX -= ix;
+                                camRemY -= iy;
+                                StreamInputRouter.sendMouseMove(
+                                        (short) Math.max(-32000, Math.min(32000, ix)),
+                                        (short) Math.max(-32000, Math.min(32000, iy)));
+                            }
+                        }
+                        return true;
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (cam3dDragActive) {
+                        if (cam3dHeldMouseBtn != 0) {
+                            StreamInputRouter.sendMouseButton((byte) 0x08, cam3dHeldMouseBtn);
+                            cam3dHeldMouseBtn = 0;
+                        } else if (action == MotionEvent.ACTION_UP && !cam3dMoved && !cam3dConfig.disableBgClick) {
+                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
+                            mainHandler.postDelayed(() -> {
+                                if (streamStarted.get()) StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
+                            }, 55);
+                        }
+                        cam3dDragActive = false;
+                        bgPointerId = MotionEvent.INVALID_POINTER_ID;
+                        return true;
+                    } else if (cam3dConfig.disableBgClick) {
+                        return true;
+                    }
+                    break;
+                }
+            }
+        }
 
         if (inputMode == INPUT_NATIVE_TOUCH) {
             int idx = event.getActionIndex();
@@ -3361,6 +3600,14 @@ public class StreamActivity extends Activity {
         destroyed.set(true);
         streamStarted.set(false);
         mainHandler.removeCallbacks(autoFadeDockRunnable);
+        mainHandler.removeCallbacks(clipPollRunnable);
+        if (clipChangedListener != null) {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.removePrimaryClipChangedListener(clipChangedListener);
+            } catch (Throwable ignored) {}
+            clipChangedListener = null;
+        }
         cancelPendingMouseDown();
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}

@@ -392,6 +392,17 @@ public static class Program
             if (path.StartsWith("/api/v1/screen/preview", StringComparison.OrdinalIgnoreCase))
             {
                 var (jpg, _, _) = nativeHost.CaptureScreenPreviewJpeg(480, 56);
+                if (jpg.Length == 0)
+                {
+                    using var bmp = new System.Drawing.Bitmap(320, 180);
+                    using (var g = System.Drawing.Graphics.FromImage(bmp))
+                    {
+                        g.Clear(System.Drawing.Color.FromArgb(14, 24, 52));
+                    }
+                    using var ms = new MemoryStream();
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Jpeg);
+                    jpg = ms.ToArray();
+                }
                 return Task.FromResult((jpg.Length > 0 ? 200 : 503, "image/jpeg", jpg));
             }
             return Task.FromResult((404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false}")));

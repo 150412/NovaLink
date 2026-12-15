@@ -71,6 +71,7 @@ public class VirtualControlsOverlay extends FrameLayout {
     public interface OnProfileStateListener {
         void onProfileChanged(int profile, boolean prefersCameraSlide);
         void onEditModeChanged(boolean editing);
+        default void onCam3dConfigChanged(VirtualButtonConfig.Cam3dConfig cfg) {}
     }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -78,18 +79,27 @@ public class VirtualControlsOverlay extends FrameLayout {
 
     private int currentProfile = VirtualButtonConfig.PROFILE_OFF;
     private List<ControlItem> items = new ArrayList<>();
+    private List<ControlItem> editSnapshot = null;
+    private VirtualButtonConfig.Cam3dConfig cam3dConfig;
     private float globalScale;
     private float globalAlpha;
     private float cameraSensitivity;
     private boolean snapToGrid;
     private volatile boolean streamActive = false;
     private boolean editMode = false;
+    private boolean topBarCollapsed = false;
+    private int addStaggerCounter = 0;
     private ControlItem selectedItem = null;
     private OnProfileStateListener stateListener;
 
     private final EditGridCanvas controlsCanvas;
     private final View resizeHandle;
+    private final LinearLayout editorTopWrap;
+    private LinearLayout editorTopBarRow;
+    private TextView btnCollapseTopBar;
+    private TextView btnSchemeNamePill;
     private final LinearLayout editorDock;
+    private View activeStudioModal = null;
     private TextView lblSelectedInfo;
     private Button btnItemInvisible;
     private Button btnGlobalScale;
@@ -124,6 +134,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         globalAlpha = VirtualButtonConfig.loadGlobalAlpha(context);
         cameraSensitivity = VirtualButtonConfig.loadCameraSensitivity(context);
         snapToGrid = VirtualButtonConfig.loadSnapToGrid(context);
+        cam3dConfig = VirtualButtonConfig.loadCam3dConfig(context);
 
         controlsCanvas = new EditGridCanvas(context);
         controlsCanvas.setClipChildren(false);
@@ -135,6 +146,10 @@ public class VirtualControlsOverlay extends FrameLayout {
         resizeHandle = buildResizeHandle(context);
         resizeHandle.setVisibility(GONE);
         addView(resizeHandle, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP | Gravity.START));
+
+        editorTopWrap = buildProTopEditorBar(context);
+        editorTopWrap.setVisibility(GONE);
+        addView(editorTopWrap);
 
         editorDock = buildEditorDock(context);
         editorDock.setVisibility(GONE);
@@ -216,21 +231,65 @@ public class VirtualControlsOverlay extends FrameLayout {
         return false;
     }
 
+    public VirtualButtonConfig.Cam3dConfig getCam3dConfig() {
+        return cam3dConfig;
+    }
+
+    public void openCam3dSettings() {
+        showStudioModal(VirtualKeyStudioModal.buildCam3dSettings(getContext(), cam3dConfig, cfg -> {
+            VirtualButtonConfig.saveCam3dConfig(getContext(), cfg);
+            cameraSensitivity = (cfg.sensX + cfg.sensY) * 0.5f;
+            VirtualButtonConfig.saveCameraSensitivity(getContext(), cameraSensitivity);
+            if (stateListener != null) stateListener.onCam3dConfigChanged(cfg);
+        }, this::dismissStudioModal));
+    }
+
+    public boolean dismissStudioModalIfOpen() {
+        if (activeStudioModal != null) {
+            dismissStudioModal();
+            return true;
+        }
+        return false;
+    }
+
+    private void showStudioModal(View modal) {
+        dismissStudioModal();
+        activeStudioModal = modal;
+        addView(modal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        modal.bringToFront();
+    }
+
+    private void dismissStudioModal() {
+        if (activeStudioModal != null) {
+            removeView(activeStudioModal);
+            activeStudioModal = null;
+        }
+    }
+
     public void setEditMode(boolean editing) {
         if (editing && currentProfile == VirtualButtonConfig.PROFILE_OFF) {
             setProfile(VirtualButtonConfig.PROFILE_FPS);
         }
+        dismissStudioModal();
         releaseAll();
         this.editMode = editing;
         if (!editing) {
             selectedItem = null;
+            editSnapshot = null;
             if (currentProfile != VirtualButtonConfig.PROFILE_OFF) {
                 VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
             }
-        } else if (!items.isEmpty() && selectedItem == null) {
-            selectedItem = items.get(0);
+        } else {
+            editSnapshot = VirtualButtonConfig.deepCopyList(items);
+            topBarCollapsed = false;
+            if (editorTopBarRow != null) editorTopBarRow.setVisibility(VISIBLE);
+            if (btnCollapseTopBar != null) btnCollapseTopBar.setText("⌃");
+            if (!items.isEmpty() && selectedItem == null) {
+                selectedItem = items.get(0);
+            }
         }
-        editorDock.setVisibility(editing ? VISIBLE : GONE);
+        editorTopWrap.setVisibility(editing ? VISIBLE : GONE);
+        editorDock.setVisibility((editing && selectedItem != null) ? VISIBLE : GONE);
         controlsCanvas.invalidate();
         updateEditorLabels();
         rebuildViews();
@@ -490,6 +549,34 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void onControlDown(TextView tv, ControlItem item) {
+        if (VirtualButtonConfig.TYPE_COMBO.equals(item.type)) {
+            applyButtonVisual(tv, item, true, false);
+            if (item.action != null && !item.action.trim().isEmpty()) {
+                String[] toks = item.action.split("[,+]+");
+                for (String raw : toks) {
+                    String t = raw.trim().toUpperCase(Locale.US);
+                    if (t.isEmpty()) continue;
+                    byte mb = VirtualButtonConfig.resolveMouseButton(t);
+                    if (mb != 0) {
+                        if (streamActive) {
+                            heldMouseButtons.add(mb);
+                            StreamInputRouter.sendMouseButton((byte) 0x07, mb);
+                        }
+                    } else if ("WHEEL_UP".equals(t)) {
+                        if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
+                    } else if ("WHEEL_DOWN".equals(t)) {
+                        if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
+                    } else {
+                        short vk = VirtualButtonConfig.resolveVk(t);
+                        if (vk != 0) {
+                            heldKeys.add(vk);
+                            sendKeyWithActiveModifiers(vk, true);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
             applyButtonVisual(tv, item, true, false);
             executeMacroAsync(item.action, () -> mainHandler.post(() -> applyButtonVisual(tv, item, false, false)));
@@ -524,7 +611,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             } else if ("WHEEL_DOWN".equals(a)) {
                 if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
             } else {
-                byte mb = "MOUSE_R".equals(a) ? (byte) 0x03 : ("MOUSE_M".equals(a) ? (byte) 0x02 : (byte) 0x01);
+                byte mb = VirtualButtonConfig.resolveMouseButton(a);
+                if (mb == 0) mb = 0x01;
                 if (item.toggleMode) {
                     boolean nowOn = !Boolean.TRUE.equals(toggledItems.get(item.id));
                     toggledItems.put(item.id, nowOn);
@@ -547,6 +635,30 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void onControlUp(TextView tv, ControlItem item) {
+        if (VirtualButtonConfig.TYPE_COMBO.equals(item.type)) {
+            applyButtonVisual(tv, item, false, false);
+            if (item.action != null && !item.action.trim().isEmpty()) {
+                String[] toks = item.action.split("[,+]+");
+                for (int i = toks.length - 1; i >= 0; i--) {
+                    String t = toks[i].trim().toUpperCase(Locale.US);
+                    if (t.isEmpty()) continue;
+                    byte mb = VirtualButtonConfig.resolveMouseButton(t);
+                    if (mb != 0) {
+                        if (streamActive) {
+                            heldMouseButtons.remove(mb);
+                            StreamInputRouter.sendMouseButton((byte) 0x08, mb);
+                        }
+                    } else if (!"WHEEL_UP".equals(t) && !"WHEEL_DOWN".equals(t)) {
+                        short vk = VirtualButtonConfig.resolveVk(t);
+                        if (vk != 0) {
+                            heldKeys.remove(vk);
+                            sendKeyRaw(vk, false, collectActiveModifierMask());
+                        }
+                    }
+                }
+            }
+            return;
+        }
         if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
             return;
         }
@@ -565,7 +677,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             if (item.toggleMode) return;
             String a = item.action != null ? item.action.toUpperCase(Locale.US) : "MOUSE_L";
             if ("WHEEL_UP".equals(a) || "WHEEL_DOWN".equals(a)) return;
-            byte mb = "MOUSE_R".equals(a) ? (byte) 0x03 : ("MOUSE_M".equals(a) ? (byte) 0x02 : (byte) 0x01);
+            byte mb = VirtualButtonConfig.resolveMouseButton(a);
+            if (mb == 0) mb = 0x01;
             if (streamActive) {
                 heldMouseButtons.remove(mb);
                 StreamInputRouter.sendMouseButton((byte) 0x08, mb);
@@ -789,7 +902,9 @@ public class VirtualControlsOverlay extends FrameLayout {
         resizeHandle.setLayoutParams(hlp);
         resizeHandle.setVisibility(VISIBLE);
         resizeHandle.bringToFront();
+        editorTopWrap.bringToFront();
         editorDock.bringToFront();
+        if (activeStudioModal != null) activeStudioModal.bringToFront();
     }
 
     private void attachEditDragHandler(View v, ControlItem item) {
@@ -849,13 +964,203 @@ public class VirtualControlsOverlay extends FrameLayout {
         }
     }
 
+    /**
+     * Exact Screenshot 5 Collapsible Top Pro Editor Bar:
+     * [方案名 ✎]  |  [+ 单个按键] [+ 组合键] [◎ 3D视角控制] | [清空] [取消]  [保存]
+     * with centered bottom collapse tongue (^ / v).
+     */
+    private LinearLayout buildProTopEditorBar(Context ctx) {
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        editorTopBarRow = new LinearLayout(ctx);
+        editorTopBarRow.setOrientation(LinearLayout.HORIZONTAL);
+        editorTopBarRow.setGravity(Gravity.CENTER_VERTICAL);
+        editorTopBarRow.setBackgroundColor(0xDD1A1D26);
+        editorTopBarRow.setPadding(dp(12), dp(7), dp(12), dp(7));
+
+        // Left: Scheme name pill [方案名 ✎]
+        btnSchemeNamePill = makeTopBarPill(ctx, VirtualButtonConfig.loadProfileCustomName(ctx, currentProfile) + "  ✎", 0xFF2B303D, Color.WHITE, v -> showSchemeNameOrSwitchDialog());
+        editorTopBarRow.addView(btnSchemeNamePill);
+
+        // Center scrollable action pills
+        HorizontalScrollView centerScroll = new HorizontalScrollView(ctx);
+        centerScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout centerRow = new LinearLayout(ctx);
+        centerRow.setOrientation(LinearLayout.HORIZONTAL);
+        centerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        centerRow.addView(makeTopBarPill(ctx, "+ 单个按键", 0xFF2B303D, Color.WHITE, v ->
+                showStudioModal(VirtualKeyStudioModal.buildSingleKeyPicker(ctx, this::addPickedControlItem, this::dismissStudioModal))));
+
+        centerRow.addView(makeTopBarPill(ctx, "+ 组合键", 0xFF2B303D, Color.WHITE, v ->
+                showStudioModal(VirtualKeyStudioModal.buildComboKeyBuilder(ctx, (lbl, act) -> {
+                    ControlItem ci = new ControlItem(VirtualButtonConfig.TYPE_COMBO, lbl, act,
+                            0.5f, 0.5f, Math.max(58, Math.min(96, lbl.length() * 9 + 18)), 42, 0xCC2563EB, false, false, 1f);
+                    addPickedControlItem(ci);
+                }, this::dismissStudioModal))));
+
+        centerRow.addView(makeTopBarPill(ctx, "◎ 3D视角控制", 0xFF2B303D, Color.WHITE, v -> openCam3dSettings()));
+
+        View div = new View(ctx);
+        div.setBackgroundColor(0xFF475569);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(1), dp(20));
+        dlp.setMargins(dp(4), 0, dp(9), 0);
+        centerRow.addView(div, dlp);
+
+        centerRow.addView(makeTopBarPill(ctx, "清空", 0xFF2B303D, 0xFFFCA5A5, v -> {
+            new AlertDialog.Builder(ctx)
+                    .setTitle("清空当前布局")
+                    .setMessage("确定清空屏幕上的所有虚拟按键吗？清空后可通过「取消」撤销。")
+                    .setPositiveButton("清空", (d, w) -> {
+                        items.clear();
+                        selectedItem = null;
+                        rebuildViews();
+                        updateEditorLabels();
+                    })
+                    .setNegativeButton("保留", null)
+                    .show();
+        }));
+
+        centerRow.addView(makeTopBarPill(ctx, "取消", 0xFF2B303D, Color.WHITE, v -> {
+            if (editSnapshot != null) {
+                items = VirtualButtonConfig.deepCopyList(editSnapshot);
+            }
+            setEditMode(false);
+            Toast.makeText(ctx, "已取消本次修改", Toast.LENGTH_SHORT).show();
+        }));
+
+        centerScroll.addView(centerRow);
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        csLp.leftMargin = dp(8);
+        csLp.rightMargin = dp(6);
+        editorTopBarRow.addView(centerScroll, csLp);
+
+        // Right: Cobalt Blue primary "保存"
+        TextView btnSave = makeTopBarPill(ctx, "保存", 0xFF3B82F6, Color.WHITE, v -> {
+            setEditMode(false);
+            Toast.makeText(ctx, "已保存虚拟按键布局", Toast.LENGTH_SHORT).show();
+        });
+        btnSave.setPadding(dp(18), dp(7), dp(18), dp(7));
+        editorTopBarRow.addView(btnSave);
+
+        wrap.addView(editorTopBarRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Centered bottom collapse tongue (^ / v)
+        btnCollapseTopBar = new TextView(ctx);
+        btnCollapseTopBar.setText("⌃");
+        btnCollapseTopBar.setTextColor(Color.WHITE);
+        btnCollapseTopBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        btnCollapseTopBar.setGravity(Gravity.CENTER);
+        GradientDrawable tabBg = new GradientDrawable();
+        tabBg.setColor(0xCC525763);
+        tabBg.setCornerRadii(new float[]{0, 0, 0, 0, dp(10), dp(10), dp(10), dp(10)});
+        btnCollapseTopBar.setBackground(tabBg);
+        btnCollapseTopBar.setOnClickListener(v -> {
+            topBarCollapsed = !topBarCollapsed;
+            editorTopBarRow.setVisibility(topBarCollapsed ? GONE : VISIBLE);
+            btnCollapseTopBar.setText(topBarCollapsed ? "⌄" : "⌃");
+        });
+        wrap.addView(btnCollapseTopBar, new LinearLayout.LayoutParams(dp(56), dp(22)));
+
+        wrap.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        return wrap;
+    }
+
+    private TextView makeTopBarPill(Context ctx, String text, int bgColor, int fgColor, View.OnClickListener l) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(fgColor);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(roundedBg(bgColor, 8, bgColor == 0xFF3B82F6 ? 0xFF60A5FA : 0xFF474E5E));
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, ctx, false);
+            l.onClick(v);
+        });
+        return tv;
+    }
+
+    private void addPickedControlItem(ControlItem item) {
+        // Stagger position gently so multiple added keys don't stack on top of each other
+        float offsetX = ((addStaggerCounter % 5) - 2) * 0.045f;
+        float offsetY = ((addStaggerCounter / 5) % 3 - 1) * 0.06f;
+        addStaggerCounter++;
+        if (Math.abs(item.xPct - 0.5f) < 0.01f && Math.abs(item.yPct - 0.5f) < 0.01f) {
+            item.xPct = Math.max(0.12f, Math.min(0.88f, 0.5f + offsetX));
+            item.yPct = Math.max(0.24f, Math.min(0.82f, 0.52f + offsetY));
+        }
+        items.add(item);
+        selectedItem = item;
+        dismissStudioModal();
+        rebuildViews();
+        updateEditorLabels();
+        Toast.makeText(getContext(), "已添加「" + item.label + "」，拖动调整位置", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showSchemeNameOrSwitchDialog() {
+        Context ctx = getContext();
+        String[] opts = {
+                "✎ 重命名当前方案",
+                "🔫 切换：FPS 射击",
+                "⚔ 切换：动作 RPG",
+                "⌨ 切换：桌面办公",
+                "🎮 切换：Xbox 手柄",
+                "⭐ 切换：自定义方案",
+                "↺ 恢复当前方案默认布局"
+        };
+        new AlertDialog.Builder(ctx)
+                .setTitle("按键方案管理")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        EditText et = new EditText(ctx);
+                        et.setText(VirtualButtonConfig.loadProfileCustomName(ctx, currentProfile));
+                        et.setSelection(et.getText().length());
+                        new AlertDialog.Builder(ctx)
+                                .setTitle("方案名称")
+                                .setView(et)
+                                .setPositiveButton("确定", (d2, w2) -> {
+                                    VirtualButtonConfig.saveProfileCustomName(ctx, currentProfile, et.getText().toString());
+                                    updateEditorLabels();
+                                })
+                                .setNegativeButton("取消", null)
+                                .show();
+                    } else if (which == 6) {
+                        items = VirtualButtonConfig.resetProfile(ctx, currentProfile);
+                        selectedItem = items.isEmpty() ? null : items.get(0);
+                        rebuildViews();
+                        updateEditorLabels();
+                    } else {
+                        int[] profs = { VirtualButtonConfig.PROFILE_FPS, VirtualButtonConfig.PROFILE_RPG,
+                                VirtualButtonConfig.PROFILE_DESKTOP, VirtualButtonConfig.PROFILE_GAMEPAD, VirtualButtonConfig.PROFILE_CUSTOM };
+                        currentProfile = profs[which - 1];
+                        items = VirtualButtonConfig.loadProfile(ctx, currentProfile);
+                        editSnapshot = VirtualButtonConfig.deepCopyList(items);
+                        selectedItem = items.isEmpty() ? null : items.get(0);
+                        rebuildViews();
+                        updateEditorLabels();
+                    }
+                })
+                .show();
+    }
+
+    /**
+     * Compact Floating Bottom Quick Dock for the currently selected key in Edit Mode
+     * (preserves 1-tap 0% complete transparency + scale + attribute editor + duplicate + delete).
+     */
     private LinearLayout buildEditorDock(Context ctx) {
         LinearLayout dock = new LinearLayout(ctx);
         dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackground(roundedBg(0xEE0B1324, 16, 0xFF38BDF8));
-        dock.setPadding(dp(10), dp(7), dp(10), dp(7));
+        dock.setBackground(roundedBg(0xE8161922, 14, 0xFF3B82F6));
+        dock.setPadding(dp(10), dp(6), dp(10), dp(6));
 
-        // Row 1: Selected item controls
         HorizontalScrollView hsv1 = new HorizontalScrollView(ctx);
         hsv1.setHorizontalScrollBarEnabled(false);
         LinearLayout row1 = new LinearLayout(ctx);
@@ -863,62 +1168,34 @@ public class VirtualControlsOverlay extends FrameLayout {
         row1.setGravity(Gravity.CENTER_VERTICAL);
 
         lblSelectedInfo = new TextView(ctx);
-        lblSelectedInfo.setTextColor(0xFF7DD3FC);
+        lblSelectedInfo.setTextColor(0xFF93C5FD);
         lblSelectedInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         lblSelectedInfo.setTypeface(null, Typeface.BOLD);
         lblSelectedInfo.setPadding(0, 0, dp(8), 0);
         row1.addView(lblSelectedInfo);
 
-        row1.addView(makeEditorBtn(ctx, "缩小", 0xFF1E293B, v -> resizeSelected(-0.15f)));
-        row1.addView(makeEditorBtn(ctx, "放大", 0xFF1E293B, v -> resizeSelected(+0.15f)));
-        btnItemInvisible = makeEditorBtn(ctx, "👻 隐形:关", 0xFF1E293B, v -> toggleSelectedInvisible());
+        row1.addView(makeEditorBtn(ctx, "缩小", 0xFF282D38, v -> resizeSelected(-0.15f)));
+        row1.addView(makeEditorBtn(ctx, "放大", 0xFF282D38, v -> resizeSelected(+0.15f)));
+        btnItemInvisible = makeEditorBtn(ctx, "👻 隐形:关", 0xFF282D38, v -> toggleSelectedInvisible());
         row1.addView(btnItemInvisible);
-        row1.addView(makeEditorBtn(ctx, "⧉ 复制", 0xFF0F766E, v -> duplicateSelected()));
-        row1.addView(makeEditorBtn(ctx, "⚙ 属性/宏", 0xFF0284C7, v -> {
+        row1.addView(makeEditorBtn(ctx, "⚙ 属性", 0xFF2563EB, v -> {
             if (selectedItem != null) showEditControlDialog(selectedItem, false);
         }));
+        row1.addView(makeEditorBtn(ctx, "⧉ 复制", 0xFF0F766E, v -> duplicateSelected()));
         row1.addView(makeEditorBtn(ctx, "🗑 删除", 0xFF991B1B, v -> deleteSelected()));
-        hsv1.addView(row1);
-        dock.addView(hsv1);
-
-        // Row 2: Global controls & Save
-        HorizontalScrollView hsv2 = new HorizontalScrollView(ctx);
-        hsv2.setHorizontalScrollBarEnabled(false);
-        LinearLayout row2 = new LinearLayout(ctx);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r2Lp.topMargin = dp(6);
-
-        row2.addView(makeEditorBtn(ctx, "➕ 新增按键/宏", 0xFF0D9488, v -> showQuickAddDialog()));
-        btnGridSnap = makeEditorBtn(ctx, "网格:开", 0xFF1E293B, v -> {
+        btnGridSnap = makeEditorBtn(ctx, "吸附:开", 0xFF282D38, v -> {
             snapToGrid = !snapToGrid;
             VirtualButtonConfig.saveSnapToGrid(getContext(), snapToGrid);
             controlsCanvas.invalidate();
             updateEditorLabels();
         });
-        btnGlobalScale = makeEditorBtn(ctx, "全局大小", 0xFF1E293B, v -> cycleGlobalScale());
-        btnGlobalAlpha = makeEditorBtn(ctx, "透明度", 0xFF1E293B, v -> cycleGlobalAlpha());
-        btnCamSens = makeEditorBtn(ctx, "灵敏度", 0xFF1E293B, v -> cycleCameraSensitivity());
-        row2.addView(btnGridSnap);
-        row2.addView(btnGlobalScale);
-        row2.addView(btnGlobalAlpha);
-        row2.addView(btnCamSens);
-        row2.addView(makeEditorBtn(ctx, "↺ 恢复默认", 0xFF334155, v -> {
-            items = VirtualButtonConfig.resetProfile(getContext(), currentProfile);
-            selectedItem = items.isEmpty() ? null : items.get(0);
-            rebuildViews();
-            updateEditorLabels();
-            Toast.makeText(getContext(), "已恢复当前方案默认布局", Toast.LENGTH_SHORT).show();
-        }));
-        row2.addView(makeEditorBtn(ctx, "✅ 保存完成", 0xFF2DD4BF, v -> setEditMode(false)));
-
-        hsv2.addView(row2);
-        dock.addView(hsv2, r2Lp);
+        row1.addView(btnGridSnap);
+        hsv1.addView(row1);
+        dock.addView(hsv1);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = dp(8);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(10);
         lp.leftMargin = dp(10);
         lp.rightMargin = dp(10);
         dock.setLayoutParams(lp);
@@ -961,6 +1238,12 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void updateEditorLabels() {
+        if (btnSchemeNamePill != null) {
+            btnSchemeNamePill.setText(VirtualButtonConfig.loadProfileCustomName(getContext(), currentProfile) + "  ✎");
+        }
+        if (editorDock != null) {
+            editorDock.setVisibility((editMode && selectedItem != null) ? VISIBLE : GONE);
+        }
         if (lblSelectedInfo == null) return;
         if (selectedItem != null) {
             String opText = isFullyInvisible(selectedItem)

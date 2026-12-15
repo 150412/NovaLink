@@ -230,6 +230,11 @@ public final class DisplayScaleHelper {
      */
     @SuppressWarnings("deprecation")
     public static void applyEdgeToEdge(Activity activity, boolean darkTheme, View root, View topBar, View bottomBar) {
+        applyEdgeToEdge(activity, darkTheme, root, topBar, bottomBar, (View[]) null);
+    }
+
+    @SuppressWarnings("deprecation")
+    public static void applyEdgeToEdge(Activity activity, boolean darkTheme, View root, View topBar, View bottomBar, View... extraOverlays) {
         if (activity == null) return;
         Window window = activity.getWindow();
         if (window == null) return;
@@ -264,6 +269,11 @@ public final class DisplayScaleHelper {
 
         if (topBar != null) recordBasePadding(topBar);
         if (bottomBar != null) recordBasePadding(bottomBar);
+        if (extraOverlays != null) {
+            for (View ov : extraOverlays) {
+                if (ov != null) recordBasePadding(ov);
+            }
+        }
         if (root != null) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 int topInset = 0;
@@ -291,6 +301,14 @@ public final class DisplayScaleHelper {
                 if (bottomBar != null) {
                     int[] bp = getBasePadding(bottomBar);
                     bottomBar.setPadding(bp[0] + leftInset, bp[1], bp[2] + rightInset, bp[3] + bottomInset);
+                }
+                if (extraOverlays != null) {
+                    for (View ov : extraOverlays) {
+                        if (ov != null) {
+                            int[] bp = getBasePadding(ov);
+                            ov.setPadding(bp[0] + leftInset, bp[1] + topInset, bp[2] + rightInset, bp[3] + bottomInset);
+                        }
+                    }
                 }
                 return insets;
             });

@@ -79,6 +79,7 @@ public sealed class AppSettings
 
     // Appearance & Display (外观画面)
     public string ThemeMode { get; set; } = "light"; // light | dark
+    public string CustomCoverImagePath { get; set; } = "";
     public int DefaultFps { get; set; } = 120;
     public int DefaultQualityIndex { get; set; } = 0; // 0: 2K120, 1: 2K60, 2: 1080P120, 3: 1080P60, 4: 720P60
     public bool AutoFullscreenOnConnect { get; set; } = false;

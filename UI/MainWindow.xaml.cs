@@ -25,12 +25,6 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _p2pPollTimer;
-    private readonly DispatcherTimer _screenWallTimer;
-    private readonly HttpClient _previewHttp = new() { Timeout = TimeSpan.FromMilliseconds(1600) };
-    private readonly Dictionary<string, System.Windows.Controls.Image> _screenWallImgMap = new();
-    private readonly Dictionary<string, TextBlock> _screenWallMetaMap = new();
-    private bool _screenWallEnabled = true;
-    private bool _screenWallBusy = false;
 
     private List<DiscoveredLanHost> _lanHosts = new();
     private List<PairedSunshineClient> _pairedClients = new();
@@ -141,10 +135,6 @@ public partial class MainWindow : Window
         _p2pPollTimer.Tick += async (_, _) => await PollWanStatusAsync();
         _p2pPollTimer.Start();
 
-        _screenWallTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
-        _screenWallTimer.Tick += async (_, _) => await RefreshScreenWallAsync();
-        _screenWallTimer.Start();
-
         UpdateStatusPills();
         UpdateControlledHeroUi();
         RefreshDisplayUi();
@@ -152,9 +142,9 @@ public partial class MainWindow : Window
         RenderPortForwardRulesUi();
         RenderWolDevicesUi();
         RenderQuickLaunchUi();
+        LoadCustomCoverImage();
         _ = RefreshAllDevicesAsync();
         _ = PollWanStatusAsync();
-        _ = RefreshHeroPreviewAsync();
     }
 
     // ==================== THEME ENGINE (COSMIC-SAPPHIRE LIGHT <-> DEEP OBSIDIAN DARK) ====================
@@ -333,6 +323,7 @@ public partial class MainWindow : Window
         SwSecLanNoPass.IsChecked = c.AllowLanPasswordless;
         SwSecAutoLock.IsChecked = c.AutoLockOnDisconnect;
         SwSecAllowFiles.IsChecked = c.AllowFileTransfer;
+        SwSecAllowClipboard.IsChecked = c.AllowClipboard;
         SwSecAllowAudio.IsChecked = c.AllowAudio;
         SwSecAllowPower.IsChecked = c.AllowRemotePower;
         SwSecAllowTerm.IsChecked = c.AllowRemoteTerminal;
@@ -480,7 +471,6 @@ public partial class MainWindow : Window
         RenderSidebarMyDevices();
 
         if (idx == 0 || idx == 1) _ = RefreshAllDevicesAsync();
-        if (idx == 0) _ = RefreshHeroPreviewAsync();
         if (idx == 4 || idx == 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
         if (idx == 5) RenderWolDevicesUi();
@@ -964,7 +954,6 @@ public partial class MainWindow : Window
                 _heroDevice = captured;
                 SwitchPage(0);
                 RenderSelectedDeviceHero();
-                _ = RefreshHeroPreviewAsync();
             };
             wrapper.Children.Add(btn);
             SidebarMyDevicesPanel.Children.Add(wrapper);
@@ -992,8 +981,8 @@ public partial class MainWindow : Window
 
         BtnHeroEnterDesktop.Visibility = !dev.IsSelf && dev.IsPc ? Visibility.Visible : Visibility.Collapsed;
         LblHeroPreviewHint.Text = dev.IsSelf
-            ? $"本机实时桌面 · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接"
-            : $"{dev.Address} · {(string.IsNullOrEmpty(dev.Remark) ? "点击画面进入 120Hz 远控" : dev.Remark)}";
+            ? $"星驰远控 · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接"
+            : $"{dev.Address} · {(string.IsNullOrEmpty(dev.Remark) ? "点击封面进入 120Hz 远控" : dev.Remark)}";
         UpdateHomeP2pSummaryUi();
     }
 
@@ -1552,43 +1541,99 @@ public partial class MainWindow : Window
 
         foreach (var r in recs)
         {
+            bool isRecv = r.Direction == "receive";
+            string ext = (Path.GetExtension(r.FileName) ?? "").ToLowerInvariant();
+            string iconGlyph = ext is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".bmp" ? "🖼"
+                : ext is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" ? "🎬"
+                : ext is ".mp3" or ".wav" or ".flac" or ".aac" or ".ogg" ? "🎵"
+                : ext is ".zip" or ".rar" or ".7z" or ".tar" or ".gz" ? "📦"
+                : "📄";
+
             var card = new Border
             {
                 Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
                 BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 0, 0, 7)
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 8)
             };
             var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var sp = new StackPanel();
-            sp.Children.Add(new TextBlock
+            var iconBox = new Border
             {
-                Text = $"{(r.Direction == "receive" ? "📥" : "📤")} {r.FileName}   ({r.FormattedSize})",
+                Width = 38,
+                Height = 38,
+                CornerRadius = new CornerRadius(10),
+                Background = isRecv
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 16, 185, 129))
+                    : (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
+                Margin = new Thickness(0, 0, 11, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = iconGlyph,
+                    FontSize = 18,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            g.Children.Add(iconBox);
+
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var titleRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = r.FileName,
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"]
+                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 340
             });
+            var dirPill = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = isRecv
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 16, 185, 129))
+                    : new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 37, 99, 235)),
+                Child = new TextBlock
+                {
+                    Text = isRecv ? "已接收" : "共享中",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = isRecv
+                        ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(5, 150, 105))
+                        : (System.Windows.Media.Brush)Resources["AccentBrush"]
+                }
+            };
+            titleRow.Children.Add(dirPill);
+            sp.Children.Add(titleRow);
+
             sp.Children.Add(new TextBlock
             {
-                Text = $"{r.Status} · {r.PeerName} · {r.TimestampUtc.ToLocalTime():MM-dd HH:mm:ss}",
+                Text = $"{r.FormattedSize} · {r.Status} · {r.PeerName} · {r.TimestampUtc.ToLocalTime():MM-dd HH:mm}",
                 FontSize = 11.5,
                 Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-                Margin = new Thickness(0, 2, 0, 0)
+                Margin = new Thickness(0, 3, 0, 0)
             });
+            Grid.SetColumn(sp, 1);
             g.Children.Add(sp);
 
+            var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var btnOpen = new System.Windows.Controls.Button
             {
                 Content = "定位文件",
                 Style = (Style)FindResource("GtGhostBtn"),
                 Padding = new Thickness(10, 4, 10, 4),
                 FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center
+                Margin = new Thickness(0, 0, 6, 0)
             };
             btnOpen.Click += (_, _) =>
             {
@@ -1601,8 +1646,21 @@ public partial class MainWindow : Window
                 }
                 catch { }
             };
-            Grid.SetColumn(btnOpen, 1);
-            g.Children.Add(btnOpen);
+            actions.Children.Add(btnOpen);
+
+            var capturedId = r.Id;
+            var btnRemove = new System.Windows.Controls.Button
+            {
+                Content = "移除",
+                Style = (Style)FindResource("GtGhostBtn"),
+                Padding = new Thickness(9, 4, 9, 4),
+                FontSize = 11.5
+            };
+            btnRemove.Click += (_, _) => _transfers.RemoveRecord(capturedId);
+            actions.Children.Add(btnRemove);
+
+            Grid.SetColumn(actions, 2);
+            g.Children.Add(actions);
             card.Child = g;
             TransferListPanel.Children.Add(card);
         }
@@ -1873,6 +1931,7 @@ public partial class MainWindow : Window
         SwGenLanNoPass.IsChecked = c.AllowLanPasswordless;
         c.AutoLockOnDisconnect = SwSecAutoLock.IsChecked == true;
         c.AllowFileTransfer = SwSecAllowFiles.IsChecked == true;
+        c.AllowClipboard = SwSecAllowClipboard.IsChecked == true;
         c.AllowRemotePower = SwSecAllowPower.IsChecked == true;
         c.AllowRemoteTerminal = SwSecAllowTerm.IsChecked == true;
         SwTermAllowMobile.IsChecked = c.AllowRemoteTerminal;
@@ -2630,58 +2689,80 @@ public partial class MainWindow : Window
         return win.ShowDialog() == true ? tb.Text : null;
     }
 
-    // ==================== REAL-TIME HERO DESKTOP PREVIEW ====================
+    // ==================== CUSTOM COVER IMAGE (REPLACES SCREEN WALL) ====================
 
-    private Task RefreshScreenWallAsync() => RefreshHeroPreviewAsync();
-
-    private async Task RefreshHeroPreviewAsync()
+    private void LoadCustomCoverImage()
     {
-        if (!_screenWallEnabled || _screenWallBusy || _isExiting || _sunshine.IsSessionActive) return;
-        if (_currentPage != 0 || !IsVisible || WindowState == WindowState.Minimized) return;
-
-        _screenWallBusy = true;
-        try
+        if (HeroPreviewImage == null) return;
+        string path = _settings.Current.CustomCoverImagePath ?? "";
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
         {
-            var dev = _heroDevice;
-            byte[]? jpeg = null;
-            if (dev == null || dev.IsSelf)
+            try
             {
-                jpeg = await Task.Run(() => _sunshine.CaptureScreenPreviewJpeg(720, 62).JpegBytes);
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.UriSource = new Uri(path, UriKind.Absolute);
+                bi.DecodePixelWidth = 1280;
+                bi.EndInit();
+                bi.Freeze();
+                HeroPreviewImage.Source = bi;
+                if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Collapsed;
+                if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Visible;
+                return;
             }
-            else if (!string.IsNullOrWhiteSpace(dev.Address))
-            {
-                try
-                {
-                    string url = $"http://{dev.Address}:{_settings.Current.CoordinatorPort}/api/v1/screen/preview?w=720&q=62";
-                    jpeg = await _previewHttp.GetByteArrayAsync(url);
-                }
-                catch { }
-            }
-
-            if (jpeg != null && jpeg.Length > 100 && HeroPreviewImage != null)
-            {
-                var bmp = DecodeFrozenBitmap(jpeg);
-                if (bmp != null) HeroPreviewImage.Source = bmp;
-            }
+            catch { }
         }
-        catch { }
-        finally { _screenWallBusy = false; }
+        HeroPreviewImage.Source = null;
+        if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Visible;
+        if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Collapsed;
     }
 
-    private static BitmapImage? DecodeFrozenBitmap(byte[] jpeg)
+    private void BtnPickCover_Click(object sender, RoutedEventArgs e)
     {
-        try
+        e.Handled = true;
+        var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            using var ms = new MemoryStream(jpeg);
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.StreamSource = ms;
-            bi.EndInit();
-            bi.Freeze();
-            return bi;
+            Title = "选择自定义封面图片",
+            Filter = "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.webp)|*.jpg;*.jpeg;*.png;*.bmp;*.webp|所有文件|*.*",
+            Multiselect = false
+        };
+        if (dlg.ShowDialog() == true && File.Exists(dlg.FileName))
+        {
+            try
+            {
+                string ext = Path.GetExtension(dlg.FileName);
+                if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
+                Directory.CreateDirectory(_settings.DataDirectory);
+                string dest = Path.Combine(_settings.DataDirectory, $"custom_cover_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}{ext}");
+                File.Copy(dlg.FileName, dest, overwrite: true);
+                string oldPath = _settings.Current.CustomCoverImagePath ?? "";
+                _settings.Current.CustomCoverImagePath = dest;
+                _settings.Save();
+                LoadCustomCoverImage();
+                if (!string.IsNullOrWhiteSpace(oldPath) && oldPath != dest && oldPath.StartsWith(_settings.DataDirectory, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(oldPath); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"设置自定义封面失败：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
-        catch { return null; }
+    }
+
+    private void BtnResetCover_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        string oldPath = _settings.Current.CustomCoverImagePath ?? "";
+        _settings.Current.CustomCoverImagePath = "";
+        _settings.Save();
+        LoadCustomCoverImage();
+        if (!string.IsNullOrWhiteSpace(oldPath) && oldPath.StartsWith(_settings.DataDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            try { File.Delete(oldPath); } catch { }
+        }
     }
 
     private void MinWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -2716,7 +2797,6 @@ public partial class MainWindow : Window
         try { Hide(); } catch { }
         try { _statusTimer.Stop(); } catch { }
         try { _p2pPollTimer.Stop(); } catch { }
-        try { _screenWallTimer.Stop(); } catch { }
         try { _virtualKeyPad?.Close(); } catch { }
         try { _tray?.Dispose(); } catch { }
 

@@ -2,6 +2,7 @@ package com.moonshinelink.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -50,6 +51,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -98,6 +100,7 @@ public class MainActivity extends Activity {
     private static final int REQ_QR = 2001;
     private static final int REQ_PICK_FILE = 2002;
     private static final int REQ_STREAM = 2003;
+    private static final int REQ_PICK_COVER = 2004;
     private static final String PREFS = DisplayScaleHelper.PREFS;
 
     private boolean darkTheme = false;
@@ -123,10 +126,11 @@ public class MainActivity extends Activity {
 
     private final List<HostEndpoint> discoveredHosts = new ArrayList<>();
     private final Map<String, ImageView> deviceThumbViews = new HashMap<>();
-    private final Map<String, Bitmap> previewBitmapCache = new HashMap<>();
-    private volatile boolean previewPolling = false;
+    private final Map<String, Bitmap> customCoverCache = new HashMap<>();
+    private String pendingCoverKey = null;
     private final List<String> recentTransferLogs = new ArrayList<>();
     private HostEndpoint activeTransferHost = null;
+    private PullToRefreshLayout devicesPullRefresh;
 
     // Main Shell & 4 Tabs
     private FrameLayout rootStack;
@@ -162,6 +166,9 @@ public class MainActivity extends Activity {
 
     // Tab 2 (远程协助 & 文件传输)
     private TextView lblTransferTarget, lblTransferStatus;
+    private LinearLayout transferProgressCard;
+    private TextView lblTransferProgTitle, lblTransferProgDetail;
+    private ProgressBar pbTransferProgress;
     private LinearLayout pcSharedFilesPanel, transferLogPanel;
 
     // Tab 3 (我的)
@@ -173,8 +180,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             refreshVpnCardUi();
-            refreshDevicePreviewsAsync();
-            vpnUiHandler.postDelayed(this, 2000);
+            vpnUiHandler.postDelayed(this, 3000);
         }
     };
 
@@ -452,7 +458,7 @@ public class MainActivity extends Activity {
         rootStack.addView(detailOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(rootStack);
-        DisplayScaleHelper.applyEdgeToEdge(this, darkTheme, rootStack, mainShell, bottomWrap);
+        DisplayScaleHelper.applyEdgeToEdge(this, darkTheme, rootStack, mainShell, bottomWrap, detailOverlay);
         uiReadyForAnim = false;
         switchTab(currentTab);
         uiReadyForAnim = true;
@@ -659,7 +665,10 @@ public class MainActivity extends Activity {
         root.addView(lblEmptyDevicesHint);
 
         scroll.addView(root);
-        return scroll;
+        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
+        }));
+        return devicesPullRefresh;
     }
 
     private void renderControllableDevices() {
@@ -719,8 +728,8 @@ public class MainActivity extends Activity {
 
         ImageView thumbIv = new ImageView(this);
         thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap cached = previewBitmapCache.get(ep.stableKey());
-        if (cached != null) thumbIv.setImageBitmap(cached);
+        Bitmap customBmp = loadCustomCover(ep);
+        if (customBmp != null) thumbIv.setImageBitmap(customBmp);
         thumbBox.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         deviceThumbViews.put(ep.stableKey(), thumbIv);
 
@@ -875,6 +884,25 @@ public class MainActivity extends Activity {
         detailHeroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         heroPreviewFrame.addView(detailHeroImage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Top-right translucent pill: "🖼 更换封面"
+        TextView btnPickCover = new TextView(this);
+        btnPickCover.setText("🖼 更换封面");
+        btnPickCover.setTextColor(Color.WHITE);
+        btnPickCover.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        btnPickCover.setTypeface(null, Typeface.BOLD);
+        GradientDrawable covBg = roundedBg(0x88111827, 14);
+        covBg.setStroke(dp(0.8f), 0x55FFFFFF);
+        btnPickCover.setBackground(covBg);
+        btnPickCover.setPadding(dp(10), dp(4.5f), dp(10), dp(4.5f));
+        attachPressSpring(btnPickCover, 0.93f);
+        btnPickCover.setOnClickListener(v -> {
+            if (detailDevice != null) pickCustomCoverFor(detailDevice.stableKey());
+        });
+        FrameLayout.LayoutParams covLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        covLp.topMargin = dp(10);
+        covLp.rightMargin = dp(10);
+        heroPreviewFrame.addView(btnPickCover, covLp);
+
         // Bottom dark gradient scrim + centered "进入桌面 >"
         LinearLayout scrim = new LinearLayout(this);
         scrim.setOrientation(LinearLayout.HORIZONTAL);
@@ -1010,7 +1038,7 @@ public class MainActivity extends Activity {
             lblDetailStatusText.setTextColor(cSubText);
         }
 
-        Bitmap bmp = previewBitmapCache.get(ep.stableKey());
+        Bitmap bmp = loadCustomCover(ep);
         detailHeroImage.setImageBitmap(bmp);
         detailOverlay.animate().cancel();
         detailOverlay.setVisibility(View.VISIBLE);
@@ -1055,8 +1083,11 @@ public class MainActivity extends Activity {
             tv.setText("添加应用");
             tv.setTextColor(cSubText);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tv.setGravity(Gravity.CENTER);
             tv.setPadding(0, dp(10), 0, 0);
-            detailQuickLaunchContainer.addView(tv);
+            LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tvLp.gravity = Gravity.CENTER_HORIZONTAL;
+            detailQuickLaunchContainer.addView(tv, tvLp);
 
             detailQuickLaunchContainer.setOnClickListener(v ->
                     Toast.makeText(this, "在电脑端星驰远控首页「快速启动」添加常用程序后，将自动同步到此一键远程启动", Toast.LENGTH_LONG).show());
@@ -1315,7 +1346,10 @@ public class MainActivity extends Activity {
         refreshVpnCardUi();
 
         scroll.addView(root);
-        return scroll;
+        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
+        }));
+        return devicesPullRefresh;
     }
 
     // ==================== TAB 2: 远程协助 & 双向文件传输 ====================
@@ -1372,8 +1406,39 @@ public class MainActivity extends Activity {
 
         lblTransferTarget = makeHint("目标电脑：自动选择当前在线电脑");
         topCard.addView(lblTransferTarget);
-        lblTransferStatus = makeHint("下载文件保存在系统「下载/MoonShineLink」目录");
+        lblTransferStatus = makeHint("支持多选批量发送 · 下载保存在「下载/MoonShineLink」");
         topCard.addView(lblTransferStatus);
+
+        // Live Transfer Progress Card (hidden when idle)
+        transferProgressCard = new LinearLayout(this);
+        transferProgressCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable progBg = roundedBg(cSubCard, 12);
+        progBg.setStroke(dp(0.8f), cBorder);
+        transferProgressCard.setBackground(progBg);
+        transferProgressCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        transferProgressCard.setVisibility(View.GONE);
+
+        lblTransferProgTitle = new TextView(this);
+        lblTransferProgTitle.setTextColor(cText);
+        lblTransferProgTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        lblTransferProgTitle.setTypeface(null, Typeface.BOLD);
+        lblTransferProgTitle.setSingleLine(true);
+        lblTransferProgTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        transferProgressCard.addView(lblTransferProgTitle);
+
+        pbTransferProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbTransferProgress.setMax(100);
+        pbTransferProgress.setProgress(0);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+        pbLp.topMargin = dp(6);
+        pbLp.bottomMargin = dp(5);
+        transferProgressCard.addView(pbTransferProgress, pbLp);
+
+        lblTransferProgDetail = new TextView(this);
+        lblTransferProgDetail.setTextColor(cSubText);
+        lblTransferProgDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        transferProgressCard.addView(lblTransferProgDetail);
+        topCard.addView(transferProgressCard, topLp(8));
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1422,7 +1487,10 @@ public class MainActivity extends Activity {
         root.addView(logCard, cardLp());
 
         scroll.addView(root);
-        return scroll;
+        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
+        }));
+        return devicesPullRefresh;
     }
 
     // ==================== TAB 3: 我的 (账号 + 极简设置) ====================
@@ -1547,7 +1615,10 @@ public class MainActivity extends Activity {
         root.addView(verTv);
 
         scroll.addView(root);
-        return scroll;
+        devicesPullRefresh = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (devicesPullRefresh != null) devicesPullRefresh.finishRefresh();
+        }));
+        return devicesPullRefresh;
     }
 
     private void toggleTheme() {
@@ -1565,6 +1636,10 @@ public class MainActivity extends Activity {
     // ==================== CORE NETWORKING, DISCOVERY, VPN & FILE TRANSFER ====================
 
     private void scanLanHosts() {
+        scanLanHosts(null);
+    }
+
+    private void scanLanHosts(final Runnable onDone) {
         new Thread(() -> {
             List<HostEndpoint> hosts = LanScanner.scan(1000);
             runOnUiThread(() -> {
@@ -1574,7 +1649,7 @@ public class MainActivity extends Activity {
                     activeTransferHost = hosts.get(0);
                 }
                 renderControllableDevices();
-                refreshDevicePreviewsAsync();
+                if (onDone != null) onDone.run();
             });
         }, "MoonShine-LanScan").start();
     }
@@ -1598,55 +1673,86 @@ public class MainActivity extends Activity {
         return all;
     }
 
-    private void refreshDevicePreviewsAsync() {
-        if (previewPolling) return;
-        final List<HostEndpoint> targets = collectOnlineEndpoints();
-        if (targets.isEmpty()) return;
+    // ==================== CUSTOM COVER IMAGE (REPLACES SCREEN WALL) ====================
 
-        previewPolling = true;
-        final String acctAuth = "";
-        final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+    private File getCoverFile(String key) {
+        String safe = (key == null || key.isEmpty()) ? "default" : key.replaceAll("[^a-zA-Z0-9_]", "_");
+        return new File(getFilesDir(), "cover_" + safe + ".jpg");
+    }
+
+    private Bitmap loadCustomCover(HostEndpoint ep) {
+        String key = ep != null ? ep.stableKey() : "default";
+        if (customCoverCache.containsKey(key)) return customCoverCache.get(key);
+        File f = getCoverFile(key);
+        if (!f.exists()) f = getCoverFile("default");
+        if (!f.exists()) return null;
+        try {
+            Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (bmp != null) customCoverCache.put(key, bmp);
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void pickCustomCoverFor(String key) {
+        pendingCoverKey = (key == null || key.isEmpty()) ? "default" : key;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        startActivityForResult(intent, REQ_PICK_COVER);
+    }
+
+    private void clearCustomCover(String key) {
+        String k = (key == null || key.isEmpty()) ? "default" : key;
+        try {
+            File f = getCoverFile(k);
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {}
+        customCoverCache.remove(k);
+        if (detailDevice != null && detailHeroImage != null && detailDevice.stableKey().equals(k)) {
+            detailHeroImage.setImageBitmap(loadCustomCover(detailDevice));
+        }
+        renderControllableDevices();
+        Toast.makeText(this, "已恢复默认封面", Toast.LENGTH_SHORT).show();
+    }
+
+    private void saveCustomCoverFromUri(final String key, final Uri uri) {
         new Thread(() -> {
             try {
-                for (HostEndpoint ep : targets) {
-                    String host = !ep.lanIp.isEmpty() ? ep.lanIp : ep.publicIpv6;
-                    if (host == null || host.isEmpty()) continue;
-                    String auth = (ep.auth != null && !ep.auth.isEmpty()) ? ep.auth : sp.getString("auth_" + ep.deviceId, "");
-                    try {
-                        String urlStr = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + ep.coordPort
-                                + "/api/v1/screen/preview?w=480&q=54&auth=" + URLEncoder.encode(auth, "UTF-8")
-                                + "&acctAuth=" + URLEncoder.encode(acctAuth, "UTF-8");
-                        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                        conn.setConnectTimeout(1300);
-                        conn.setReadTimeout(1600);
-                        if (conn.getResponseCode() == 200) {
-                            byte[] jpg;
-                            try (InputStream is = conn.getInputStream()) {
-                                ByteArrayOutputStream bos = new ByteArrayOutputStream(24576);
-                                byte[] buf = new byte[4096];
-                                int n;
-                                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
-                                jpg = bos.toByteArray();
-                            }
-                            final Bitmap bmp = BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
-                            final String key = ep.stableKey();
-                            if (bmp != null) {
-                                runOnUiThread(() -> {
-                                    previewBitmapCache.put(key, bmp);
-                                    ImageView iv = deviceThumbViews.get(key);
-                                    if (iv != null) iv.setImageBitmap(bmp);
-                                    if (detailDevice != null && detailHeroImage != null && detailDevice.stableKey().equals(key)) {
-                                        detailHeroImage.setImageBitmap(bmp);
-                                    }
-                                });
-                            }
-                        }
-                    } catch (Throwable ignored) {}
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    BitmapFactory.decodeStream(is, null, bounds);
                 }
-            } finally {
-                previewPolling = false;
+                int sample = 1;
+                while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                Bitmap bmp;
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    bmp = BitmapFactory.decodeStream(is, null, opts);
+                }
+                if (bmp == null) throw new Exception("无法解析所选图片");
+                File outFile = getCoverFile(key);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 88, fos);
+                }
+                final Bitmap finalBmp = bmp;
+                runOnUiThread(() -> {
+                    customCoverCache.put(key, finalBmp);
+                    if (detailDevice != null && detailHeroImage != null && detailDevice.stableKey().equals(key)) {
+                        detailHeroImage.setImageBitmap(finalBmp);
+                    }
+                    renderControllableDevices();
+                    Toast.makeText(this, "已更新自定义封面", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "设置封面失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
             }
-        }, "MoonShine-Previews").start();
+        }, "NovaLink-Cover").start();
     }
 
     private void refreshVpnCardUi() {
@@ -1713,8 +1819,20 @@ public class MainActivity extends Activity {
             ed.apply();
             activeTransferHost = ep;
             launchStream(ep);
-        } else if (requestCode == REQ_PICK_FILE && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            uploadUriToPc(data.getData());
+        } else if (requestCode == REQ_PICK_FILE && resultCode == RESULT_OK && data != null) {
+            List<Uri> uris = new ArrayList<>();
+            ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) uris.add(u);
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            if (!uris.isEmpty()) uploadUrisToPc(uris);
+        } else if (requestCode == REQ_PICK_COVER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            saveCustomCoverFromUri(pendingCoverKey != null ? pendingCoverKey : "default", data.getData());
         } else if (requestCode == REQ_STREAM && resultCode == RESULT_OK && data != null
                 && data.getBooleanExtra(StreamActivity.RESULT_OPEN_TRANSFER, false)) {
             closeDeviceDetail();
@@ -1761,6 +1879,8 @@ public class MainActivity extends Activity {
     private void showSavedHostMenu(HostEndpoint ep) {
         String[] actions = {
                 ep.pinned ? "取消置顶" : "置顶常用",
+                "🖼 自定义封面图片",
+                "🔄 恢复默认封面",
                 "发送 Wake-on-LAN 远程开机",
                 "编辑备注名称 / 网卡 MAC",
                 "进入文件传输",
@@ -1772,11 +1892,13 @@ public class MainActivity extends Activity {
                 .setItems(actions, (d, which) -> {
                     switch (which) {
                         case 0: SavedHostsStore.togglePin(this, ep.stableKey()); renderControllableDevices(); break;
-                        case 1: triggerWakeOnLan(ep); break;
-                        case 2: showEditHostDialog(ep, null); break;
-                        case 3: activeTransferHost = ep; closeDeviceDetail(); switchTab(2); break;
-                        case 4: promptLanAuthAndConnect(ep); break;
-                        case 5: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
+                        case 1: pickCustomCoverFor(ep.stableKey()); break;
+                        case 2: clearCustomCover(ep.stableKey()); break;
+                        case 3: triggerWakeOnLan(ep); break;
+                        case 4: showEditHostDialog(ep, null); break;
+                        case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(2); break;
+                        case 6: promptLanAuthAndConnect(ep); break;
+                        case 7: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
                     }
                 })
                 .show();
@@ -1888,56 +2010,127 @@ public class MainActivity extends Activity {
     private void pickFileToUpload() {
         HostEndpoint target = resolveActiveTransferHost();
         if (target == null || target.preferredFileTransferHost().isEmpty()) {
-            Toast.makeText(this, "请先发现电脑或开启异地 VPN", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请先发现电脑或连接目标主机", Toast.LENGTH_SHORT).show();
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.setType("*/*");
         startActivityForResult(intent, REQ_PICK_FILE);
     }
 
-    private void uploadUriToPc(Uri uri) {
-        HostEndpoint target = resolveActiveTransferHost();
-        if (target == null) return;
-        String targetHost = target.preferredFileTransferHost();
-        String fileName = queryFileName(uri);
-        lblTransferStatus.setText("正在上传 " + fileName + " ...");
-        new Thread(() -> {
-            try {
-                String auth = target.auth != null && !target.auth.isEmpty()
-                        ? target.auth : getSharedPreferences(PREFS, MODE_PRIVATE).getString("auth_" + target.deviceId, "");
-                String urlStr = "http://" + GameStreamHttp.formatUrlHost(targetHost) + ":" + target.coordPort
-                        + "/api/v1/files/upload?name=" + URLEncoder.encode(fileName, "UTF-8")
-                        + "&peer=" + URLEncoder.encode(Build.MODEL, "UTF-8")
-                        + "&auth=" + URLEncoder.encode(auth, "UTF-8");
-                HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setRequestMethod("POST");
-                conn.setDoOutput(true);
-                conn.setChunkedStreamingMode(65536);
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(120000);
-                conn.setRequestProperty("Content-Type", "application/octet-stream");
-                long total = 0;
-                try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = conn.getOutputStream()) {
-                    if (in == null) throw new Exception("无法读取所选文件");
-                    byte[] buf = new byte[32768];
-                    int n;
-                    while ((n = in.read(buf)) != -1) { out.write(buf, 0, n); total += n; }
-                }
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-                final long sentBytes = total;
-                runOnUiThread(() -> {
-                    String s = "上传完成：" + fileName + " (" + Math.max(1, sentBytes / 1024) + " KB)";
-                    lblTransferStatus.setText("✅ " + s);
-                    appendTransferLog(s);
-                    Toast.makeText(this, "已发送 " + fileName + " 到电脑", Toast.LENGTH_SHORT).show();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> lblTransferStatus.setText("❌ 发送失败：" + e.getMessage()));
+    private long queryFileSize(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0) return c.getLong(idx);
             }
-        }).start();
+        } catch (Exception ignored) {}
+        return -1L;
+    }
+
+    private static String formatBytesShort(long b) {
+        if (b < 1024) return b + " B";
+        if (b < 1024 * 1024) return String.format(Locale.US, "%.1f KB", b / 1024.0);
+        if (b < 1024L * 1024 * 1024) return String.format(Locale.US, "%.2f MB", b / (1024.0 * 1024.0));
+        return String.format(Locale.US, "%.2f GB", b / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private static String fileTypeIcon(String name) {
+        if (name == null) return "📄";
+        String low = name.toLowerCase(Locale.US);
+        if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".bmp")) return "🖼";
+        if (low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".mov") || low.endsWith(".avi") || low.endsWith(".webm")) return "🎬";
+        if (low.endsWith(".mp3") || low.endsWith(".wav") || low.endsWith(".flac") || low.endsWith(".aac") || low.endsWith(".ogg")) return "🎵";
+        if (low.endsWith(".zip") || low.endsWith(".rar") || low.endsWith(".7z") || low.endsWith(".tar") || low.endsWith(".gz") || low.endsWith(".apk")) return "📦";
+        return "📄";
+    }
+
+    private void updateTransferProgressUi(final boolean visible, final String title, final int pct, final String detail) {
+        runOnUiThread(() -> {
+            if (transferProgressCard == null) return;
+            transferProgressCard.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (visible) {
+                if (lblTransferProgTitle != null) lblTransferProgTitle.setText(title);
+                if (pbTransferProgress != null) {
+                    pbTransferProgress.setIndeterminate(pct < 0);
+                    if (pct >= 0) pbTransferProgress.setProgress(Math.max(0, Math.min(100, pct)));
+                }
+                if (lblTransferProgDetail != null) lblTransferProgDetail.setText(detail);
+            }
+        });
+    }
+
+    private void uploadUrisToPc(final List<Uri> uris) {
+        final HostEndpoint target = resolveActiveTransferHost();
+        if (target == null || uris.isEmpty()) return;
+        final String targetHost = target.preferredFileTransferHost();
+        final String auth = target.auth != null && !target.auth.isEmpty()
+                ? target.auth : getSharedPreferences(PREFS, MODE_PRIVATE).getString("auth_" + target.deviceId, "");
+        new Thread(() -> {
+            int okCount = 0;
+            int totalFiles = uris.size();
+            for (int idx = 0; idx < totalFiles; idx++) {
+                Uri uri = uris.get(idx);
+                String fileName = queryFileName(uri);
+                long fileSize = queryFileSize(uri);
+                String prefix = totalFiles > 1 ? ("(" + (idx + 1) + "/" + totalFiles + ") ") : "";
+                updateTransferProgressUi(true, "⬆ 正在上传 " + prefix + fileName, fileSize > 0 ? 0 : -1, "准备连接...");
+                try {
+                    String urlStr = "http://" + GameStreamHttp.formatUrlHost(targetHost) + ":" + target.coordPort
+                            + "/api/v1/files/upload?name=" + URLEncoder.encode(fileName, "UTF-8")
+                            + "&peer=" + URLEncoder.encode(Build.MODEL, "UTF-8")
+                            + "&auth=" + URLEncoder.encode(auth, "UTF-8");
+                    HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setChunkedStreamingMode(65536);
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(120000);
+                    conn.setRequestProperty("Content-Type", "application/octet-stream");
+                    long sent = 0;
+                    long startMs = System.currentTimeMillis();
+                    long lastUiMs = 0;
+                    try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = conn.getOutputStream()) {
+                        if (in == null) throw new Exception("无法读取所选文件");
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                            sent += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastUiMs >= 140) {
+                                lastUiMs = now;
+                                double secs = Math.max(0.05, (now - startMs) / 1000.0);
+                                double mbps = (sent / (1024.0 * 1024.0)) / secs;
+                                int pct = fileSize > 0 ? (int) Math.min(100, (sent * 100L) / fileSize) : -1;
+                                String det = (pct >= 0 ? (pct + "% · ") : "")
+                                        + formatBytesShort(sent) + (fileSize > 0 ? (" / " + formatBytesShort(fileSize)) : "")
+                                        + String.format(Locale.US, " · %.1f MB/s", mbps);
+                                updateTransferProgressUi(true, "⬆ 正在上传 " + prefix + fileName, pct, det);
+                            }
+                        }
+                    }
+                    int code = conn.getResponseCode();
+                    if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+                    okCount++;
+                    final long sentBytes = sent;
+                    runOnUiThread(() -> appendTransferLog("上传完成：" + fileName + " (" + formatBytesShort(sentBytes) + ")"));
+                } catch (Exception e) {
+                    final String err = e.getMessage();
+                    runOnUiThread(() -> lblTransferStatus.setText("❌ 发送失败：" + fileName + " (" + err + ")"));
+                }
+            }
+            final int finished = okCount;
+            runOnUiThread(() -> {
+                updateTransferProgressUi(false, "", 0, "");
+                if (finished > 0) {
+                    lblTransferStatus.setText("✅ 已完成 " + finished + "/" + totalFiles + " 个文件发送");
+                    Toast.makeText(this, "已发送 " + finished + " 个文件到电脑", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "NovaLink-Upload").start();
     }
 
     private void refreshTransferPcFiles() {
@@ -1983,15 +2176,25 @@ public class MainActivity extends Activity {
             if (f == null) continue;
             final String id = f.optString("id", "");
             final String name = f.optString("name", "file");
+            final long expectedSize = f.optLong("size", -1L);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            GradientDrawable rBg = roundedBg(cSubCard, 10);
+            GradientDrawable rBg = roundedBg(cSubCard, 12);
             rBg.setStroke(dp(0.8f), cBorder);
             row.setBackground(rBg);
-            row.setPadding(dp(12), dp(9), dp(12), dp(9));
+            row.setPadding(dp(11), dp(10), dp(11), dp(10));
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rLp.topMargin = dp(8);
+
+            TextView iconTv = new TextView(this);
+            iconTv.setText(fileTypeIcon(name));
+            iconTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+            iconTv.setGravity(Gravity.CENTER);
+            iconTv.setBackground(roundedBg(cAccentSoft, 10));
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+            icLp.rightMargin = dp(10);
+            row.addView(iconTv, icLp);
 
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
@@ -2000,6 +2203,8 @@ public class MainActivity extends Activity {
             nTv.setTextColor(cText);
             nTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             nTv.setTypeface(null, Typeface.BOLD);
+            nTv.setSingleLine(true);
+            nTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             TextView sTv = new TextView(this);
             sTv.setText(f.optString("sizeText", "") + " · " + f.optString("timestamp", ""));
             sTv.setTextColor(cSubText);
@@ -2007,23 +2212,59 @@ public class MainActivity extends Activity {
             info.addView(nTv);
             info.addView(sTv);
 
+            Button btnDel = new Button(this);
+            btnDel.setText("移除");
+            btnDel.setAllCaps(false);
+            btnDel.setTextColor(cSubText);
+            btnDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            btnDel.setBackground(roundedBg(cPillBg, 8));
+            btnDel.setPadding(dp(9), dp(6), dp(9), dp(6));
+            btnDel.setMinHeight(0); btnDel.setMinimumHeight(0);
+            btnDel.setMinWidth(0); btnDel.setMinimumWidth(0);
+            btnDel.setOnClickListener(v -> removePcSharedFile(target, auth, id));
+
             Button btnDl = new Button(this);
             btnDl.setText("下载");
             btnDl.setAllCaps(false);
             btnDl.setTextColor(Color.WHITE);
+            btnDl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             btnDl.setBackground(makePrimaryGradient(8));
             btnDl.setPadding(dp(12), dp(6), dp(12), dp(6));
             btnDl.setMinHeight(0); btnDl.setMinimumHeight(0);
-            btnDl.setOnClickListener(v -> downloadFileFromPc(target, auth, id, name));
+            btnDl.setMinWidth(0); btnDl.setMinimumWidth(0);
+            btnDl.setOnClickListener(v -> downloadFileFromPc(target, auth, id, name, expectedSize));
+
+            LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlLp.leftMargin = dp(6);
 
             row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(btnDl);
+            row.addView(btnDel);
+            row.addView(btnDl, dlLp);
             pcSharedFilesPanel.addView(row, rLp);
         }
     }
 
-    private void downloadFileFromPc(HostEndpoint target, String auth, String id, String name) {
+    private void removePcSharedFile(HostEndpoint target, String auth, String id) {
+        new Thread(() -> {
+            try {
+                String urlStr = "http://" + GameStreamHttp.formatUrlHost(target.preferredFileTransferHost()) + ":" + target.coordPort
+                        + "/api/v1/files/remove?id=" + URLEncoder.encode(id, "UTF-8")
+                        + "&auth=" + URLEncoder.encode(auth, "UTF-8");
+                HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(5000);
+                conn.getResponseCode();
+                runOnUiThread(this::refreshTransferPcFiles);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "移除失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void downloadFileFromPc(HostEndpoint target, String auth, String id, String name, long expectedSize) {
         lblTransferStatus.setText("正在下载 " + name + " ...");
+        updateTransferProgressUi(true, "⬇ 正在下载 " + name, expectedSize > 0 ? 0 : -1, "连接中...");
         new Thread(() -> {
             try {
                 String urlStr = "http://" + GameStreamHttp.formatUrlHost(target.preferredFileTransferHost()) + ":" + target.coordPort
@@ -2032,6 +2273,10 @@ public class MainActivity extends Activity {
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(120000);
                 if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
+                long totalLen = conn.getContentLengthLong() > 0 ? conn.getContentLengthLong() : expectedSize;
+                long got = 0;
+                long startMs = System.currentTimeMillis();
+                long lastUiMs = 0;
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentResolver resolver = getContentResolver();
                     ContentValues values = new ContentValues();
@@ -2042,9 +2287,23 @@ public class MainActivity extends Activity {
                     if (itemUri == null) throw new Exception("无法创建下载文件");
                     try (InputStream in = conn.getInputStream(); OutputStream out = resolver.openOutputStream(itemUri)) {
                         if (out == null) throw new Exception("无法写入文件");
-                        byte[] buf = new byte[32768];
+                        byte[] buf = new byte[65536];
                         int n;
-                        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        while ((n = in.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                            got += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastUiMs >= 140) {
+                                lastUiMs = now;
+                                double secs = Math.max(0.05, (now - startMs) / 1000.0);
+                                double mbps = (got / (1024.0 * 1024.0)) / secs;
+                                int pct = totalLen > 0 ? (int) Math.min(100, (got * 100L) / totalLen) : -1;
+                                String det = (pct >= 0 ? (pct + "% · ") : "")
+                                        + formatBytesShort(got) + (totalLen > 0 ? (" / " + formatBytesShort(totalLen)) : "")
+                                        + String.format(Locale.US, " · %.1f MB/s", mbps);
+                                updateTransferProgressUi(true, "⬇ 正在下载 " + name, pct, det);
+                            }
+                        }
                     }
                     values.clear();
                     values.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -2053,20 +2312,39 @@ public class MainActivity extends Activity {
                     File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "MoonShineLink");
                     if (!dir.exists()) dir.mkdirs();
                     try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(new File(dir, name))) {
-                        byte[] buf = new byte[32768];
+                        byte[] buf = new byte[65536];
                         int n;
-                        while ((n = in.read(buf)) != -1) fos.write(buf, 0, n);
+                        while ((n = in.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                            got += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastUiMs >= 140) {
+                                lastUiMs = now;
+                                double secs = Math.max(0.05, (now - startMs) / 1000.0);
+                                double mbps = (got / (1024.0 * 1024.0)) / secs;
+                                int pct = totalLen > 0 ? (int) Math.min(100, (got * 100L) / totalLen) : -1;
+                                String det = (pct >= 0 ? (pct + "% · ") : "")
+                                        + formatBytesShort(got) + (totalLen > 0 ? (" / " + formatBytesShort(totalLen)) : "")
+                                        + String.format(Locale.US, " · %.1f MB/s", mbps);
+                                updateTransferProgressUi(true, "⬇ 正在下载 " + name, pct, det);
+                            }
+                        }
                     }
                 }
+                final long dlBytes = got;
                 runOnUiThread(() -> {
-                    lblTransferStatus.setText("✅ 已下载：" + name);
-                    appendTransferLog("下载完成：" + name);
+                    updateTransferProgressUi(false, "", 0, "");
+                    lblTransferStatus.setText("✅ 已下载：" + name + " (" + formatBytesShort(dlBytes) + ")");
+                    appendTransferLog("下载完成：" + name + " (" + formatBytesShort(dlBytes) + ")");
                     Toast.makeText(this, "下载完成：" + name, Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> lblTransferStatus.setText("❌ 下载失败：" + e.getMessage()));
+                runOnUiThread(() -> {
+                    updateTransferProgressUi(false, "", 0, "");
+                    lblTransferStatus.setText("❌ 下载失败：" + e.getMessage());
+                });
             }
-        }).start();
+        }, "NovaLink-Download").start();
     }
 
     private void appendTransferLog(String line) {
@@ -2170,18 +2448,18 @@ public class MainActivity extends Activity {
             float w = rect.width(), h = rect.height();
             if (w <= 0 || h <= 0) return;
             int[] bgCols = muted
-                    ? new int[]{0xFFD3DFEC, 0xFFB8CCE0, 0xFF9EB6D2}
-                    : new int[]{0xFFC5DCF2, 0xFF8EB9EB, 0xFF4789E8};
+                    ? new int[]{0xFF1E293B, 0xFF334155, 0xFF475569}
+                    : new int[]{0xFF0D1836, 0xFF16336C, 0xFF2563EB, 0xFF38BDF8};
             base.setShader(new LinearGradient(0, 0, w, h, bgCols, null, Shader.TileMode.CLAMP));
             canvas.drawRect(rect, base);
 
-            wave1.setShader(new RadialGradient(w * 0.52f, h * 0.56f, Math.max(w, h) * 0.55f,
-                    muted ? 0xAA4D7AC0 : 0xCC1D63ED, 0x001D63ED, Shader.TileMode.CLAMP));
-            canvas.drawCircle(w * 0.52f, h * 0.56f, Math.max(w, h) * 0.55f, wave1);
+            wave1.setShader(new RadialGradient(w * 0.28f, h * 0.78f, Math.max(w, h) * 0.60f,
+                    muted ? 0x664F46E5 : 0xAA6366F1, 0x004F46E5, Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.28f, h * 0.78f, Math.max(w, h) * 0.60f, wave1);
 
-            wave2.setShader(new RadialGradient(w * 0.62f, h * 0.36f, Math.max(w, h) * 0.38f,
-                    muted ? 0x886495D6 : 0xBB38BDF8, 0x0038BDF8, Shader.TileMode.CLAMP));
-            canvas.drawCircle(w * 0.62f, h * 0.36f, Math.max(w, h) * 0.38f, wave2);
+            wave2.setShader(new RadialGradient(w * 0.78f, h * 0.22f, Math.max(w, h) * 0.50f,
+                    muted ? 0x5538BDF8 : 0xBB38BDF8, 0x0038BDF8, Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.78f, h * 0.22f, Math.max(w, h) * 0.50f, wave2);
         }
 
         @Override public void setAlpha(int alpha) {}
@@ -2416,5 +2694,160 @@ public class MainActivity extends Activity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Zero-dependency smooth Pull-to-Refresh wrapper for Tab 0 (可控设备).
+     */
+    private class PullToRefreshLayout extends FrameLayout {
+        private final ScrollView childScroll;
+        private final Runnable onRefresh;
+        private final LinearLayout headerPill;
+        private final TextView lblIcon;
+        private final TextView lblState;
+        private final int triggerPx;
+        private final int maxPullPx;
+        private float startY = 0f;
+        private float startX = 0f;
+        private boolean pulling = false;
+        private boolean refreshing = false;
+        private boolean thresholdTicked = false;
+        private long refreshStartMs = 0L;
+
+        PullToRefreshLayout(Context ctx, ScrollView scroll, Runnable onRefresh) {
+            super(ctx);
+            this.childScroll = scroll;
+            this.onRefresh = onRefresh;
+            this.triggerPx = dp(64);
+            this.maxPullPx = dp(112);
+
+            addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            headerPill = new LinearLayout(ctx);
+            headerPill.setOrientation(LinearLayout.HORIZONTAL);
+            headerPill.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable bg = roundedBg(cCard, 20);
+            bg.setStroke(dp(0.8f), cBorder);
+            headerPill.setBackground(bg);
+            headerPill.setElevation(dp(4));
+            headerPill.setPadding(dp(14), dp(7), dp(16), dp(7));
+            headerPill.setAlpha(0f);
+            headerPill.setTranslationY(-dp(48));
+
+            lblIcon = new TextView(ctx);
+            lblIcon.setText("↓");
+            lblIcon.setTextColor(cAccent);
+            lblIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            lblIcon.setTypeface(null, Typeface.BOLD);
+
+            lblState = new TextView(ctx);
+            lblState.setText("下拉刷新设备");
+            lblState.setTextColor(cText);
+            lblState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            lblState.setTypeface(null, Typeface.BOLD);
+            lblState.setPadding(dp(7), 0, 0, 0);
+
+            headerPill.addView(lblIcon);
+            headerPill.addView(lblState);
+
+            FrameLayout.LayoutParams hpLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            hpLp.topMargin = dp(8);
+            addView(headerPill, hpLp);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (refreshing || childScroll.getScrollY() > 0) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY = ev.getY();
+                    startX = ev.getX();
+                    pulling = false;
+                    thresholdTicked = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dy = ev.getY() - startY;
+                    float dx = Math.abs(ev.getX() - startX);
+                    if (dy > dp(8) && dy > dx * 1.4f && childScroll.getScrollY() == 0) {
+                        pulling = true;
+                        startY = ev.getY();
+                        return true;
+                    }
+                    return false;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (!pulling || refreshing) return super.onTouchEvent(ev);
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    float pull = Math.max(0f, Math.min(maxPullPx, (ev.getY() - startY) * 0.48f));
+                    childScroll.setTranslationY(pull);
+                    float ratio = Math.min(1f, pull / triggerPx);
+                    headerPill.setAlpha(ratio);
+                    headerPill.setTranslationY(-dp(42) + pull * 0.78f);
+                    lblIcon.setRotation(pull >= triggerPx ? 180f : ratio * 180f);
+                    if (pull >= triggerPx) {
+                        lblState.setText("释放立即刷新");
+                        if (!thresholdTicked) {
+                            thresholdTicked = true;
+                            DisplayScaleHelper.vibrateTick(this, getContext(), false);
+                        }
+                    } else {
+                        lblState.setText("下拉刷新设备");
+                        thresholdTicked = false;
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    pulling = false;
+                    if (childScroll.getTranslationY() >= triggerPx) {
+                        startRefresh();
+                    } else {
+                        resetHeader();
+                    }
+                    return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+
+        private void startRefresh() {
+            refreshing = true;
+            refreshStartMs = System.currentTimeMillis();
+            lblIcon.setRotation(0f);
+            lblIcon.setText("↻");
+            lblState.setText("正在扫描设备...");
+            childScroll.animate().translationY(dp(54)).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+            headerPill.animate().alpha(1f).translationY(dp(6)).setDuration(180).start();
+            lblIcon.animate().rotationBy(720f).setDuration(1200).start();
+            if (onRefresh != null) onRefresh.run();
+        }
+
+        public void finishRefresh() {
+            long elapsed = System.currentTimeMillis() - refreshStartMs;
+            long delay = Math.max(0L, 650L - elapsed);
+            postDelayed(() -> {
+                lblIcon.setText("✓");
+                lblIcon.setRotation(0f);
+                lblState.setText("设备列表已刷新");
+                postDelayed(() -> {
+                    refreshing = false;
+                    resetHeader();
+                }, 420L);
+            }, delay);
+        }
+
+        private void resetHeader() {
+            childScroll.animate().translationY(0f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+            headerPill.animate().alpha(0f).translationY(-dp(48)).setDuration(200)
+                    .withEndAction(() -> {
+                        lblIcon.setText("↓");
+                        lblIcon.setRotation(0f);
+                        lblState.setText("下拉刷新设备");
+                    }).start();
+        }
     }
 }

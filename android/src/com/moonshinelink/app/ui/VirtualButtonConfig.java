@@ -43,11 +43,77 @@ public class VirtualButtonConfig {
     public static final String TYPE_KEY = "KEY";
     public static final String TYPE_MOUSE = "MOUSE";
     public static final String TYPE_MACRO = "MACRO";
+    public static final String TYPE_COMBO = "COMBO";
     public static final String TYPE_WASD = "WASD";
     public static final String TYPE_LOOK_PAD = "LOOK_PAD";
     public static final String TYPE_JOYSTICK_L = "JOYSTICK_L";
     public static final String TYPE_JOYSTICK_R = "JOYSTICK_R";
     public static final String TYPE_GP_BTN = "GP_BTN";
+
+    /**
+     * 3D Camera Control settings (matches Pro 视角控制 page).
+     */
+    public static class Cam3dConfig {
+        public boolean enabled = false;
+        /** 0=跟随鼠标移动, 1=左键按住拖拽, 2=右键按住拖拽, 3=中键按住拖拽 */
+        public int triggerMode = 0;
+        /** 0=全屏, 1=右半屏 */
+        public int region = 0;
+        public float sensX = 1.0f;
+        public float sensY = 1.0f;
+        public boolean autoHideKeys = false;
+        public boolean disableBgClick = false;
+    }
+
+    public static Cam3dConfig loadCam3dConfig(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Cam3dConfig c = new Cam3dConfig();
+        c.enabled = sp.getBoolean("cam3d_enabled", false);
+        c.triggerMode = Math.max(0, Math.min(3, sp.getInt("cam3d_trigger", 0)));
+        c.region = Math.max(0, Math.min(1, sp.getInt("cam3d_region", 0)));
+        c.sensX = Math.max(0.2f, Math.min(3.5f, sp.getFloat("cam3d_sens_x", 1.0f)));
+        c.sensY = Math.max(0.2f, Math.min(3.5f, sp.getFloat("cam3d_sens_y", 1.0f)));
+        c.autoHideKeys = sp.getBoolean("cam3d_auto_hide", false);
+        c.disableBgClick = sp.getBoolean("cam3d_disable_bg_click", false);
+        return c;
+    }
+
+    public static void saveCam3dConfig(Context ctx, Cam3dConfig c) {
+        if (c == null) return;
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("cam3d_enabled", c.enabled)
+                .putInt("cam3d_trigger", c.triggerMode)
+                .putInt("cam3d_region", c.region)
+                .putFloat("cam3d_sens_x", c.sensX)
+                .putFloat("cam3d_sens_y", c.sensY)
+                .putBoolean("cam3d_auto_hide", c.autoHideKeys)
+                .putBoolean("cam3d_disable_bg_click", c.disableBgClick)
+                .apply();
+    }
+
+    public static String loadProfileCustomName(Context ctx, int profile) {
+        String custom = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("profile_name_" + profile, "");
+        if (custom != null && !custom.trim().isEmpty()) return custom.trim();
+        return profileShortName(profile);
+    }
+
+    public static void saveProfileCustomName(Context ctx, int profile, String name) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("profile_name_" + profile, name == null ? "" : name.trim())
+                .apply();
+    }
+
+    public static List<ControlItem> deepCopyList(List<ControlItem> src) {
+        List<ControlItem> out = new ArrayList<>();
+        if (src == null) return out;
+        for (ControlItem it : src) {
+            try {
+                out.add(ControlItem.fromJson(it.toJson()));
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
 
     private static final String PREFS = "moonshine_vcontrols_v3";
 
@@ -376,23 +442,52 @@ public class VirtualButtonConfig {
         VK_MAP.put("RIGHT", (short) 0x27);
         VK_MAP.put("DOWN", (short) 0x28);
         VK_MAP.put("PRTSC", (short) 0x2C);
+        VK_MAP.put("SCROLL", (short) 0x91);
+        VK_MAP.put("PAUSE", (short) 0x13);
+        VK_MAP.put("INS", (short) 0x2D);
         VK_MAP.put("INSERT", (short) 0x2D);
         VK_MAP.put("DEL", (short) 0x2E);
         VK_MAP.put("DELETE", (short) 0x2E);
         VK_MAP.put("WIN", (short) 0x5B);
+        VK_MAP.put("LWIN", (short) 0x5B);
+        VK_MAP.put("RWIN", (short) 0x5C);
         VK_MAP.put("META", (short) 0x5B);
+        VK_MAP.put("MENU", (short) 0x5D);
+        VK_MAP.put("LSHIFT", (short) 0xA0);
+        VK_MAP.put("RSHIFT", (short) 0xA1);
+        VK_MAP.put("LCTRL", (short) 0xA2);
+        VK_MAP.put("RCTRL", (short) 0xA3);
+        VK_MAP.put("LALT", (short) 0xA4);
+        VK_MAP.put("RALT", (short) 0xA5);
+        VK_MAP.put("NUMLOCK", (short) 0x90);
+        VK_MAP.put("NUM_DIV", (short) 0x6F);
+        VK_MAP.put("NUM_MUL", (short) 0x6A);
+        VK_MAP.put("NUM_SUB", (short) 0x6D);
+        VK_MAP.put("NUM_ADD", (short) 0x6B);
+        VK_MAP.put("NUM_DOT", (short) 0x6E);
+        VK_MAP.put("NUM_ENTER", (short) 0x0D);
         VK_MAP.put("MINUS", (short) 0xBD);
         VK_MAP.put("-", (short) 0xBD);
         VK_MAP.put("EQUAL", (short) 0xBB);
+        VK_MAP.put("EQUALS", (short) 0xBB);
         VK_MAP.put("=", (short) 0xBB);
+        VK_MAP.put("LBRACKET", (short) 0xDB);
         VK_MAP.put("[", (short) 0xDB);
+        VK_MAP.put("RBRACKET", (short) 0xDD);
         VK_MAP.put("]", (short) 0xDD);
+        VK_MAP.put("TILDE", (short) 0xC0);
         VK_MAP.put("`", (short) 0xC0);
+        VK_MAP.put("COMMA", (short) 0xBC);
         VK_MAP.put(",", (short) 0xBC);
+        VK_MAP.put("PERIOD", (short) 0xBE);
         VK_MAP.put(".", (short) 0xBE);
+        VK_MAP.put("SLASH", (short) 0xBF);
         VK_MAP.put("/", (short) 0xBF);
+        VK_MAP.put("SEMI", (short) 0xBA);
         VK_MAP.put(";", (short) 0xBA);
+        VK_MAP.put("QUOTE", (short) 0xDE);
         VK_MAP.put("'", (short) 0xDE);
+        VK_MAP.put("BSLASH", (short) 0xDC);
         VK_MAP.put("\\", (short) 0xDC);
     }
 
@@ -402,13 +497,82 @@ public class VirtualButtonConfig {
         return v != null ? v : 0;
     }
 
+    public static byte resolveMouseButton(String token) {
+        if (token == null) return 0;
+        String t = token.trim().toUpperCase(Locale.US);
+        if ("MOUSE_L".equals(t)) return 0x01;
+        if ("MOUSE_M".equals(t)) return 0x02;
+        if ("MOUSE_R".equals(t)) return 0x03;
+        if ("MOUSE_X1".equals(t)) return 0x04;
+        if ("MOUSE_X2".equals(t)) return 0x05;
+        return 0;
+    }
+
+    public static String formatTokenLabel(String token) {
+        if (token == null) return "";
+        String t = token.trim().toUpperCase(Locale.US);
+        switch (t) {
+            case "MOUSE_L": return "左键";
+            case "MOUSE_R": return "右键";
+            case "MOUSE_M": return "中键";
+            case "MOUSE_X1": return "侧键1";
+            case "MOUSE_X2": return "侧键2";
+            case "WHEEL_UP": return "滚↑";
+            case "WHEEL_DOWN": return "滚↓";
+            case "BACKSPACE":
+            case "BACK": return "⌫";
+            case "SPACE": return "Space";
+            case "ENTER": return "Enter";
+            case "SHIFT":
+            case "LSHIFT":
+            case "RSHIFT": return "Shift";
+            case "CTRL":
+            case "LCTRL":
+            case "RCTRL": return "Ctrl";
+            case "ALT":
+            case "LALT":
+            case "RALT": return "Alt";
+            case "WIN":
+            case "LWIN":
+            case "RWIN": return "Win";
+            case "ESC": return "Esc";
+            case "TAB": return "Tab";
+            case "CAPS": return "Caps";
+            case "MENU": return "Menu";
+            case "PRTSC": return "Prtsc";
+            case "SCROLL": return "Scroll";
+            case "PAUSE": return "Pause";
+            case "INS": return "Ins";
+            case "HOME": return "Home";
+            case "PGUP": return "PgUp";
+            case "DEL":
+            case "DELETE": return "Del";
+            case "END": return "End";
+            case "PGDN": return "PgDn";
+            case "UP": return "↑";
+            case "DOWN": return "↓";
+            case "LEFT": return "←";
+            case "RIGHT": return "→";
+            case "NUMLOCK": return "Num";
+            case "NUM_DIV": return "/";
+            case "NUM_MUL": return "*";
+            case "NUM_SUB": return "-";
+            case "NUM_ADD": return "+";
+            case "NUM_DOT": return ".";
+            case "NUM_ENTER": return "Ent";
+            default:
+                if (t.startsWith("NUM") && t.length() == 4) return "N" + t.substring(3);
+                return token;
+        }
+    }
+
     public static byte resolveModifierMask(String token) {
         if (token == null) return 0;
         String t = token.trim().toUpperCase(Locale.US);
-        if ("SHIFT".equals(t)) return 0x01;
-        if ("CTRL".equals(t) || "CONTROL".equals(t)) return 0x02;
-        if ("ALT".equals(t)) return 0x04;
-        if ("WIN".equals(t) || "META".equals(t)) return 0x08;
+        if ("SHIFT".equals(t) || "LSHIFT".equals(t) || "RSHIFT".equals(t)) return 0x01;
+        if ("CTRL".equals(t) || "CONTROL".equals(t) || "LCTRL".equals(t) || "RCTRL".equals(t)) return 0x02;
+        if ("ALT".equals(t) || "LALT".equals(t) || "RALT".equals(t)) return 0x04;
+        if ("WIN".equals(t) || "META".equals(t) || "LWIN".equals(t) || "RWIN".equals(t)) return 0x08;
         return 0;
     }
 }

@@ -23,6 +23,16 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private CancellationTokenSource? _vddOrphanWatchCts;
     private volatile bool _vddOpenedForRemoteSession;
 
+    // Two-way clipboard sync state (STA-marshaled)
+    private readonly object _clipLock = new();
+    private long _clipSeq = 0;
+    private string _lastClipSnapshot = "";
+
+    // Cached static cover JPEG (replaces live screen-wall polling while keeping /api/v1/screen/preview valid)
+    private readonly object _coverCacheLock = new();
+    private string _cachedCoverKey = "";
+    private byte[] _cachedCoverJpeg = Array.Empty<byte>();
+
     public string CurrentQrToken => EnsurePersistedQrToken();
     public event Action? DevicesUpdated;
     public event Action? PasscodeAutoRotated;
@@ -93,8 +103,8 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
         if (routeOnly == "/api/v1/screen/preview")
         {
-            var (jpeg, _, _) = _sunshine.CaptureScreenPreviewJpeg(480, 56);
-            if (jpeg.Length == 0) return JsonResp(503, new { ok = false, error = "屏幕预览暂不可用" });
+            byte[] jpeg = GetStaticCoverPreviewJpeg();
+            if (jpeg.Length == 0) return JsonResp(503, new { ok = false, error = "封面暂不可用" });
             return (200, "image/jpeg", jpeg);
         }
 
@@ -213,6 +223,57 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             if (!_settings.Current.AllowFileTransfer) return JsonResp(403, new { ok = false, error = "电脑端已禁止文件传输" });
             var shared = _transfers.GetSharedOutgoingFiles().Select(f => new { id = f.Id, name = f.FileName, size = f.SizeBytes, sizeText = f.FormattedSize, timestamp = f.TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm") });
             return JsonResp(200, new { ok = true, files = shared });
+        }
+
+        if (routeOnly == "/api/v1/files/remove")
+        {
+            if (!_settings.Current.AllowFileTransfer) return JsonResp(403, new { ok = false, error = "电脑端已禁止文件传输" });
+            string id = "";
+            try { using var doc = JsonDocument.Parse(bodyJson); if (doc.RootElement.TryGetProperty("id", out var iEl)) id = iEl.GetString() ?? ""; } catch { }
+            bool removed = _transfers.RemoveRecord(id);
+            return JsonResp(200, new { ok = removed });
+        }
+
+        if (routeOnly == "/api/v1/clipboard")
+        {
+            if (!_settings.Current.AllowClipboard)
+            {
+                return JsonResp(403, new { ok = false, disabled = true, error = "电脑端已关闭双向剪贴板同步", seq = 0, text = "" });
+            }
+            string? incomingText = null;
+            bool alsoPaste = false;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(bodyJson))
+                {
+                    using var doc = JsonDocument.Parse(bodyJson);
+                    if (doc.RootElement.TryGetProperty("text", out var tEl) && tEl.ValueKind == JsonValueKind.String)
+                    {
+                        incomingText = tEl.GetString();
+                    }
+                    if (doc.RootElement.TryGetProperty("paste", out var pEl) && pEl.ValueKind == JsonValueKind.True)
+                    {
+                        alsoPaste = true;
+                    }
+                }
+            }
+            catch { }
+
+            if (incomingText != null)
+            {
+                if (incomingText.Length > 65536) incomingText = incomingText[..65536];
+                long seq = SetClipboardTextSafe(incomingText);
+                if (alsoPaste)
+                {
+                    TriggerHostCtrlV();
+                }
+                return JsonResp(200, new { ok = true, seq });
+            }
+            else
+            {
+                var (text, seq) = GetClipboardTextSafe();
+                return JsonResp(200, new { ok = true, seq, text });
+            }
         }
 
         return JsonResp(404, new { ok = false, error = $"未知 RPC 路径: {routeOnly}" });
@@ -512,25 +573,76 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             coordPort = _settings.Current.CoordinatorPort
         }));
 
-        // === Live Screen Wall Preview JPEG (/api/v1/screen/preview) ===
+        // === Static Custom Cover Preview JPEG (/api/v1/screen/preview) ===
         _app.MapGet("/api/v1/screen/preview", (HttpContext ctx) =>
         {
             string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
                           ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
             if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
-                return Results.Json(new { ok = false, error = "未授权访问屏幕墙画面" }, statusCode: 401);
+                return Results.Json(new { ok = false, error = "未授权访问封面" }, statusCode: 401);
             }
-            int w = int.TryParse(ctx.Request.Query["w"].FirstOrDefault(), out int wv) ? wv : 480;
-            int q = int.TryParse(ctx.Request.Query["q"].FirstOrDefault(), out int qv) ? qv : 58;
-            var (jpeg, srcW, srcH) = _sunshine.CaptureScreenPreviewJpeg(w, q);
+            byte[] jpeg = GetStaticCoverPreviewJpeg();
             if (jpeg.Length == 0)
             {
                 return Results.StatusCode(503);
             }
-            ctx.Response.Headers["X-Screen-Res"] = $"{srcW}x{srcH}";
-            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache";
+            ctx.Response.Headers["Cache-Control"] = "private, max-age=10";
             return Results.Bytes(jpeg, "image/jpeg");
+        });
+
+        // === Two-Way Clipboard Sync (/api/v1/clipboard) ===
+        _app.MapGet("/api/v1/clipboard", (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["auth"].FirstOrDefault()
+                          ?? ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                return Results.Json(new { ok = false, error = "未授权访问剪贴板" }, statusCode: 401);
+            }
+            if (!_settings.Current.AllowClipboard)
+            {
+                return Results.Json(new { ok = false, disabled = true, seq = 0, text = "" }, statusCode: 403);
+            }
+            var (text, seq) = GetClipboardTextSafe();
+            return Results.Json(new { ok = true, seq, text });
+        });
+
+        _app.MapPost("/api/v1/clipboard", async (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["auth"].FirstOrDefault()
+                          ?? ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                return Results.Json(new { ok = false, error = "未授权写入剪贴板" }, statusCode: 401);
+            }
+            if (!_settings.Current.AllowClipboard)
+            {
+                return Results.Json(new { ok = false, disabled = true, error = "电脑端已关闭双向剪贴板同步" }, statusCode: 403);
+            }
+            using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
+            string body = await reader.ReadToEndAsync(ctx.RequestAborted);
+            string? text = null;
+            bool alsoPaste = false;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("text", out var tEl) && tEl.ValueKind == JsonValueKind.String)
+                    text = tEl.GetString();
+                if (doc.RootElement.TryGetProperty("paste", out var pEl) && pEl.ValueKind == JsonValueKind.True)
+                    alsoPaste = true;
+            }
+            catch { }
+
+            if (text == null)
+            {
+                var (curText, curSeq) = GetClipboardTextSafe();
+                return Results.Json(new { ok = true, seq = curSeq, text = curText });
+            }
+            if (text.Length > 65536) text = text[..65536];
+            long seq = SetClipboardTextSafe(text);
+            if (alsoPaste) TriggerHostCtrlV();
+            return Results.Json(new { ok = true, seq });
         });
 
         _app.MapGet("/api/v1/info", () => Results.Json(new
@@ -909,6 +1021,32 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.File(rec.FullPath, "application/octet-stream", rec.FileName, enableRangeProcessing: true);
         });
 
+        _app.MapPost("/api/v1/files/remove", async (HttpContext ctx) =>
+        {
+            if (!_settings.Current.AllowFileTransfer)
+            {
+                return Results.Json(new { ok = false, error = "电脑端已禁止文件传输" }, statusCode: 403);
+            }
+            string auth = ctx.Request.Query["auth"].FirstOrDefault()
+                          ?? ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                return Results.Json(new { ok = false, error = "未授权移除文件" }, statusCode: 401);
+            }
+            string id = ctx.Request.Query["id"].FirstOrDefault() ?? "";
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                try
+                {
+                    using var doc = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+                    if (doc.RootElement.TryGetProperty("id", out var iEl)) id = iEl.GetString() ?? "";
+                }
+                catch { }
+            }
+            bool removed = _transfers.RemoveRecord(id);
+            return Results.Json(new { ok = removed });
+        });
+
         _app.MapPost("/api/v1/power/lock", (HttpContext ctx) =>
         {
             if (!_settings.Current.AllowRemotePower)
@@ -1174,6 +1312,181 @@ async function submitPin() {
 </body>
 </html>
 """;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    private static void TriggerHostCtrlV()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                const byte VK_CONTROL = 0x11;
+                const byte VK_V = 0x56;
+                const uint KEYEVENTF_KEYUP = 0x0002;
+                Thread.Sleep(35);
+                keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
+                keybd_event(VK_V, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(25);
+                keybd_event(VK_V, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            }
+            catch { }
+        });
+    }
+
+    private (string Text, long Seq) GetClipboardTextSafe()
+    {
+        string text = "";
+        try
+        {
+            var disp = System.Windows.Application.Current?.Dispatcher;
+            if (disp != null && !disp.HasShutdownStarted)
+            {
+                text = disp.Invoke(() =>
+                {
+                    try { return System.Windows.Clipboard.ContainsText() ? (System.Windows.Clipboard.GetText() ?? "") : ""; }
+                    catch { return ""; }
+                });
+            }
+            else
+            {
+                string captured = "";
+                var t = new Thread(() =>
+                {
+                    try { captured = System.Windows.Clipboard.ContainsText() ? (System.Windows.Clipboard.GetText() ?? "") : ""; }
+                    catch { }
+                });
+                t.SetApartmentState(ApartmentState.STA);
+                t.IsBackground = true;
+                t.Start();
+                t.Join(400);
+                text = captured;
+            }
+        }
+        catch { }
+
+        if (text.Length > 65536) text = text[..65536];
+        lock (_clipLock)
+        {
+            if (!string.Equals(text, _lastClipSnapshot, StringComparison.Ordinal))
+            {
+                _lastClipSnapshot = text;
+                _clipSeq++;
+            }
+            return (_lastClipSnapshot, _clipSeq);
+        }
+    }
+
+    private long SetClipboardTextSafe(string text)
+    {
+        text ??= "";
+        try
+        {
+            var disp = System.Windows.Application.Current?.Dispatcher;
+            if (disp != null && !disp.HasShutdownStarted)
+            {
+                disp.Invoke(() =>
+                {
+                    try { System.Windows.Clipboard.SetText(text); } catch { }
+                });
+            }
+            else
+            {
+                var t = new Thread(() =>
+                {
+                    try { System.Windows.Clipboard.SetText(text); } catch { }
+                });
+                t.SetApartmentState(ApartmentState.STA);
+                t.IsBackground = true;
+                t.Start();
+                t.Join(400);
+            }
+        }
+        catch { }
+
+        lock (_clipLock)
+        {
+            _lastClipSnapshot = text;
+            _clipSeq++;
+            return _clipSeq;
+        }
+    }
+
+    private byte[] GetStaticCoverPreviewJpeg()
+    {
+        string customPath = _settings.Current.CustomCoverImagePath ?? "";
+        string cacheKey = "default_aurora";
+        if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath))
+        {
+            try
+            {
+                cacheKey = customPath + "|" + File.GetLastWriteTimeUtc(customPath).Ticks;
+            }
+            catch { }
+        }
+
+        lock (_coverCacheLock)
+        {
+            if (_cachedCoverKey == cacheKey && _cachedCoverJpeg.Length > 0)
+            {
+                return _cachedCoverJpeg;
+            }
+        }
+
+        byte[] result = Array.Empty<byte>();
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath))
+            {
+                using var src = System.Drawing.Image.FromFile(customPath);
+                int maxW = 640;
+                int w = Math.Min(src.Width, maxW);
+                int h = Math.Max(1, (int)Math.Round(src.Height * (w / (double)Math.Max(1, src.Width))));
+                using var bmp = new System.Drawing.Bitmap(w, h);
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(src, 0, 0, w, h);
+                }
+                using var ms = new MemoryStream();
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Jpeg);
+                result = ms.ToArray();
+            }
+        }
+        catch { result = Array.Empty<byte>(); }
+
+        if (result.Length == 0)
+        {
+            try
+            {
+                using var bmp = new System.Drawing.Bitmap(320, 180);
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                        new System.Drawing.Rectangle(0, 0, 320, 180),
+                        System.Drawing.Color.FromArgb(14, 24, 52),
+                        System.Drawing.Color.FromArgb(37, 99, 235),
+                        35f);
+                    g.FillRectangle(brush, 0, 0, 320, 180);
+                    using var glow = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(65, 56, 189, 248));
+                    g.FillEllipse(glow, 140, -30, 210, 180);
+                }
+                using var ms = new MemoryStream();
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Jpeg);
+                result = ms.ToArray();
+            }
+            catch { }
+        }
+
+        lock (_coverCacheLock)
+        {
+            _cachedCoverKey = cacheKey;
+            _cachedCoverJpeg = result;
+        }
+        return result;
     }
 
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
