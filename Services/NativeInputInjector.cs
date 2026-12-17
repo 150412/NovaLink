@@ -82,6 +82,13 @@ public sealed class NativeInputInjector
     private readonly Dictionary<int, TouchContact> _activeTouches = new();
 
     private readonly object _gestureLock = new();
+    private readonly object _tpCursorLock = new();
+    private bool _tpTracking;
+    private int _tpCurX;
+    private int _tpCurY;
+    private int _tpLastObsX;
+    private int _tpLastObsY;
+    private long _tpLastTickMs;
     private bool _pinchActive;
     private long _pinchLastTickMs;
     private int _pinchGen;
@@ -104,6 +111,7 @@ public sealed class NativeInputInjector
     public void SendAbsoluteMouse(int x, int y, int refW, int refH, int monLeft, int monTop, int monWidth, int monHeight)
     {
         if (refW <= 0 || refH <= 0 || monWidth <= 0 || monHeight <= 0) return;
+        lock (_tpCursorLock) { _tpTracking = false; }
 
         int vLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
         int vTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -158,34 +166,62 @@ public sealed class NativeInputInjector
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
 
-    public void SendRelativeMouseOnMonitor(int dx, int dy, int monLeft, int monTop, int monWidth, int monHeight)
+    public void SendTrackpadMove(int dx, int dy, int monLeft, int monTop, int monWidth, int monHeight)
     {
         if (dx == 0 && dy == 0) return;
 
-        // When the desktop cursor is visible (normal Windows desktop / browser / Office / 2D apps),
-        // move directly to exact 1:1 pixel (cur + dx, cur + dy) via SendAbsolutePixel.
-        // This completely bypasses Windows OS-level Enhance Pointer Precision (EPP) double-acceleration
-        // that causes fast swipes to overshoot/float, while keeping 100% native hover/drag/cursor feedback.
-        // When the cursor is hidden (locked inside a 3D FPS game), fall back to raw relative MOUSEEVENTF_MOVE.
+        // Trackpad desktop movement uses an atomic lock-protected pixel accumulator (_tpCurX, _tpCurY)
+        // so back-to-back 120Hz UDP packets NEVER overwrite each other due to Win32 RIT async GetCursorInfo lag,
+        // while still completely bypassing Windows OS Enhance Pointer Precision double-acceleration!
+        // Automatically re-syncs if the user moves their physical PC mouse, or falls back to raw relative
+        // MOUSEEVENTF_MOVE when the cursor is hidden inside a fullscreen 3D game.
         if (monWidth > 0 && monHeight > 0)
         {
-            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
-            if (GetCursorInfo(ref ci) && (ci.flags & CURSOR_SHOWING) != 0)
+            lock (_tpCursorLock)
             {
-                int curX = ci.ptScreenPos.x;
-                int curY = ci.ptScreenPos.y;
-                if (curX < monLeft || curX >= monLeft + monWidth || curY < monTop || curY >= monTop + monHeight)
+                var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+                if (!GetCursorInfo(ref ci) || (ci.flags & CURSOR_SHOWING) == 0)
                 {
-                    curX = monLeft + monWidth / 2;
-                    curY = monTop + monHeight / 2;
+                    _tpTracking = false;
+                    SendRelativeMouse(dx, dy);
+                    return;
                 }
-                int nextX = Math.Clamp(curX + dx, monLeft, monLeft + monWidth - 1);
-                int nextY = Math.Clamp(curY + dy, monTop, monTop + monHeight - 1);
-                SendAbsolutePixel(nextX, nextY);
+
+                long now = Environment.TickCount64;
+                bool externalMove = !_tpTracking
+                    || (now - _tpLastTickMs) > 120
+                    || (ci.ptScreenPos.x != _tpLastObsX && ci.ptScreenPos.x != _tpCurX)
+                    || (ci.ptScreenPos.y != _tpLastObsY && ci.ptScreenPos.y != _tpCurY)
+                    || _tpCurX < monLeft || _tpCurX >= monLeft + monWidth
+                    || _tpCurY < monTop || _tpCurY >= monTop + monHeight;
+
+                if (externalMove)
+                {
+                    _tpCurX = ci.ptScreenPos.x;
+                    _tpCurY = ci.ptScreenPos.y;
+                    if (_tpCurX < monLeft || _tpCurX >= monLeft + monWidth || _tpCurY < monTop || _tpCurY >= monTop + monHeight)
+                    {
+                        _tpCurX = monLeft + monWidth / 2;
+                        _tpCurY = monTop + monHeight / 2;
+                    }
+                }
+
+                _tpLastObsX = ci.ptScreenPos.x;
+                _tpLastObsY = ci.ptScreenPos.y;
+                _tpCurX = Math.Clamp(_tpCurX + dx, monLeft, monLeft + monWidth - 1);
+                _tpCurY = Math.Clamp(_tpCurY + dy, monTop, monTop + monHeight - 1);
+                _tpTracking = true;
+                _tpLastTickMs = now;
+                SendAbsolutePixel(_tpCurX, _tpCurY);
                 return;
             }
         }
         SendRelativeMouse(dx, dy);
+    }
+
+    public void SendRelativeMouseOnMonitor(int dx, int dy, int monLeft, int monTop, int monWidth, int monHeight)
+    {
+        SendTrackpadMove(dx, dy, monLeft, monTop, monWidth, monHeight);
     }
 
     public void SendRelativeMouse(int dx, int dy)

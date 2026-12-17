@@ -192,10 +192,10 @@ public sealed class WanDirectEngine : IDisposable
         BindHostUdpSockets();
         IsHostRunning = true;
 
-        // Start receive loops for all active UDP sockets (always needed for LAN UDP 47996 too!)
-        if (_wanUdp4 != null) _ = Task.Run(() => ReceiveLoopAsync(_wanUdp4, isIpv6: false, isLoopback: false, ct), ct);
-        if (_wanUdp6 != null) _ = Task.Run(() => ReceiveLoopAsync(_wanUdp6, isIpv6: true, isLoopback: false, ct), ct);
-        if (_loopUdp4 != null) _ = Task.Run(() => ReceiveLoopAsync(_loopUdp4, isIpv6: false, isLoopback: true, ct), ct);
+        // Start dedicated Highest-priority UDP receive threads so 100% PC CPU load NEVER starves mouse/keyboard/NACK receipt!
+        if (_wanUdp4 != null) StartDedicatedUdpReceiver(_wanUdp4, isIpv6: false, isLoopback: false, "MS7-UdpRx4", ct);
+        if (_wanUdp6 != null) StartDedicatedUdpReceiver(_wanUdp6, isIpv6: true, isLoopback: false, "MS7-UdpRx6", ct);
+        if (_loopUdp4 != null) StartDedicatedUdpReceiver(_loopUdp4, isIpv6: false, isLoopback: true, "MS7-UdpRxLo", ct);
 
         if (_settings.Current.EnableWanDirect)
         {
@@ -585,17 +585,28 @@ public sealed class WanDirectEngine : IDisposable
         catch { }
     }
 
-    private async Task ReceiveLoopAsync(Socket sock, bool isIpv6, bool isLoopback, CancellationToken ct)
+    private void StartDedicatedUdpReceiver(Socket sock, bool isIpv6, bool isLoopback, string name, CancellationToken ct)
+    {
+        var t = new Thread(() => ReceiveLoopSync(sock, isIpv6, isLoopback, ct))
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.Highest,
+            Name = name
+        };
+        t.Start();
+    }
+
+    private void ReceiveLoopSync(Socket sock, bool isIpv6, bool isLoopback, CancellationToken ct)
     {
         byte[] buf = new byte[65536];
-        EndPoint anyEp = isIpv6 ? new IPEndPoint(IPAddress.IPv6Any, 0) : new IPEndPoint(IPAddress.Any, 0);
+        EndPoint remoteEp = isIpv6 ? new IPEndPoint(IPAddress.IPv6Any, 0) : new IPEndPoint(IPAddress.Any, 0);
 
         while (!ct.IsCancellationRequested && !_disposed)
         {
             try
             {
-                var res = await sock.ReceiveFromAsync(buf, SocketFlags.None, anyEp, ct).ConfigureAwait(false);
-                int len = res.ReceivedBytes;
+                EndPoint ep = remoteEp;
+                int len = sock.ReceiveFrom(buf, SocketFlags.None, ref ep);
                 if (len < 4) continue;
 
                 // 1. STUN Binding Response?
@@ -609,10 +620,8 @@ public sealed class WanDirectEngine : IDisposable
                     continue;
                 }
 
-                var remoteEp = (IPEndPoint)res.RemoteEndPoint;
-                HandleReceivedHostDatagram(sock, isIpv6, isLoopback, remoteEp, buf, len);
+                HandleReceivedHostDatagram(sock, isIpv6, isLoopback, (IPEndPoint)ep, buf, len);
             }
-            catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
             catch (SocketException)
             {

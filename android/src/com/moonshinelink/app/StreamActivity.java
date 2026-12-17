@@ -1636,8 +1636,8 @@ public class StreamActivity extends Activity {
                 persistStreamPreferences();
                 refreshAllPanelWidgets();
                 if (targetMode == INPUT_TRACKPAD && streamStarted.get()) {
-                    StreamInputRouter.sendMouseMove((short) 2, (short) 0);
-                    StreamInputRouter.sendMouseMove((short) -2, (short) 0);
+                    StreamInputRouter.sendTrackpadMove((short) 1, (short) 0);
+                    StreamInputRouter.sendTrackpadMove((short) -1, (short) 0);
                 }
                 String hint = targetMode == INPUT_TRACKPAD
                         ? "已切为「触控板」（Windows 原生多指手势与缩放）"
@@ -3538,7 +3538,7 @@ public class StreamActivity extends Activity {
         trackpadEngine = new WindowsTrackpadEngine(this, mainHandler, trackpadConfig, new WindowsTrackpadEngine.Listener() {
             @Override
             public void onMouseMove(short dx, short dy) {
-                if (streamStarted.get()) StreamInputRouter.sendMouseMove(dx, dy);
+                if (streamStarted.get()) StreamInputRouter.sendTrackpadMove(dx, dy);
             }
 
             @Override
@@ -3829,8 +3829,8 @@ public class StreamActivity extends Activity {
                                 if (inputMode == INPUT_TRACKPAD) {
                                     mainHandler.postDelayed(() -> {
                                         if (streamStarted.get() && inputMode == INPUT_TRACKPAD) {
-                                            StreamInputRouter.sendMouseMove((short) 2, (short) 0);
-                                            StreamInputRouter.sendMouseMove((short) -2, (short) 0);
+                                            StreamInputRouter.sendTrackpadMove((short) 1, (short) 0);
+                                            StreamInputRouter.sendTrackpadMove((short) -1, (short) 0);
                                         }
                                     }, 180);
                                 }

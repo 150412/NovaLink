@@ -55,6 +55,7 @@ public sealed class NativeStreamHost : IDisposable
     private const byte IN_RELEASE_ALL = 7;
     private const byte IN_TOUCH = 8;
     private const byte IN_TRACKPAD_GESTURE = 9;
+    private const byte IN_TRACKPAD_MOVE = 10;
     private const int MF_E_TRANSFORM_STREAM_CHANGE = unchecked((int)0xC00D6D61);
 
     private static readonly Guid IID_ICodecAPI = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
@@ -1187,6 +1188,7 @@ public sealed class NativeStreamHost : IDisposable
             CancellationToken ct = linked.Token;
 
             timeBeginPeriod(1);
+            using var prioScope = new StreamingProcessPriorityScope();
             try
             {
                 bool hasHwHevc = HasHardwareEncoder(VideoFormatGuids.Hevc, out string hevcName);
@@ -1229,7 +1231,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoTxThread = new Thread(() => VideoTxLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal,
+                    Priority = ThreadPriority.Highest,
                     Name = "MoonShine-UdpVideoTx"
                 };
                 videoTxThread.Start();
@@ -1237,7 +1239,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoThread = new Thread(() => VideoLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal,
+                    Priority = ThreadPriority.Highest,
                     Name = "MoonShine-VideoEnc"
                 };
                 videoThread.Start();
@@ -1269,6 +1271,7 @@ public sealed class NativeStreamHost : IDisposable
             CancellationToken ct = linked.Token;
 
             timeBeginPeriod(1);
+            using var prioScope = new StreamingProcessPriorityScope();
             try
             {
                 // Probe best codec upfront so WELCOME tells client exact codec before MediaCodec init
@@ -1312,7 +1315,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoTxThread = new Thread(() => VideoTxLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal,
+                    Priority = ThreadPriority.Highest,
                     Name = "MoonShine-VideoTx"
                 };
                 videoTxThread.Start();
@@ -1320,7 +1323,7 @@ public sealed class NativeStreamHost : IDisposable
                 var videoThread = new Thread(() => VideoLoop(ct))
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal,
+                    Priority = ThreadPriority.Highest,
                     Name = "MoonShine-VideoEnc"
                 };
                 videoThread.Start();
@@ -1425,7 +1428,16 @@ public sealed class NativeStreamHost : IDisposable
                     {
                         short dx = BinaryPrimitives.ReadInt16BigEndian(data.Slice(1, 2));
                         short dy = BinaryPrimitives.ReadInt16BigEndian(data.Slice(3, 2));
-                        _host._input.SendRelativeMouseOnMonitor(dx, dy, _monLeft, _monTop, _monWidth, _monHeight);
+                        _host._input.SendRelativeMouse(dx, dy);
+                        Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
+                        Interlocked.Increment(ref _mouseInputSeq);
+                        break;
+                    }
+                    case IN_TRACKPAD_MOVE when data.Length >= 5:
+                    {
+                        short dx = BinaryPrimitives.ReadInt16BigEndian(data.Slice(1, 2));
+                        short dy = BinaryPrimitives.ReadInt16BigEndian(data.Slice(3, 2));
+                        _host._input.SendTrackpadMove(dx, dy, _monLeft, _monTop, _monWidth, _monHeight);
                         Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
                         Interlocked.Increment(ref _mouseInputSeq);
                         break;
@@ -1532,8 +1544,8 @@ public sealed class NativeStreamHost : IDisposable
                 if (!isKeyFrame)
                 {
                     long nowTick = Environment.TickCount64;
-                    if ((nowTick - Volatile.Read(ref _awaitingIdrSinceTickMs)) > 600
-                        && (nowTick - Volatile.Read(ref _lastForceIdrTickMs)) > 500)
+                    if ((nowTick - Volatile.Read(ref _awaitingIdrSinceTickMs)) > 1200
+                        && (nowTick - Volatile.Read(ref _lastForceIdrTickMs)) > 1500)
                     {
                         Volatile.Write(ref _lastForceIdrTickMs, nowTick);
                         _forceKeyFrame = true;
@@ -1543,7 +1555,7 @@ public sealed class NativeStreamHost : IDisposable
                 _awaitingCleanIdr = false;
             }
 
-            int maxQueue = _udpPeer != null ? 6 : Math.Clamp(_fps / 5, 12, 30);
+            int maxQueue = _udpPeer != null ? 8 : Math.Clamp(_fps / 5, 12, 30);
             if (Volatile.Read(ref _videoTxQueuedCount) >= maxQueue)
             {
                 if (isKeyFrame)
@@ -1555,16 +1567,19 @@ public sealed class NativeStreamHost : IDisposable
                 }
                 else
                 {
-                    // Network congestion detected: flush stale P-frames and immediately request a clean IDR!
+                    // Network congestion detected: flush stale P-frames and request IDR with 1.5s anti-storm cooldown!
                     while (_videoTxQueue.TryDequeue(out _))
                     {
                         Interlocked.Decrement(ref _videoTxQueuedCount);
                     }
                     long nowTick = Environment.TickCount64;
                     Volatile.Write(ref _awaitingIdrSinceTickMs, nowTick);
-                    Volatile.Write(ref _lastForceIdrTickMs, nowTick);
+                    if ((nowTick - Volatile.Read(ref _lastForceIdrTickMs)) > 1500)
+                    {
+                        Volatile.Write(ref _lastForceIdrTickMs, nowTick);
+                        _forceKeyFrame = true;
+                    }
                     _awaitingCleanIdr = true;
-                    _forceKeyFrame = true;
                     if (_udpPeer == null) RecordWanCongestionEvent();
                     return;
                 }
@@ -1577,6 +1592,7 @@ public sealed class NativeStreamHost : IDisposable
 
         private void VideoTxLoop(CancellationToken ct)
         {
+            using var mmcss = new MmcssThreadScope();
             while (!ct.IsCancellationRequested && !IsClosed)
             {
                 if (!_videoTxQueue.TryDequeue(out var item))
@@ -1587,7 +1603,7 @@ public sealed class NativeStreamHost : IDisposable
                 Interlocked.Decrement(ref _videoTxQueuedCount);
 
                 // If a non-keyframe has been waiting too long on a congested link, skip to a clean IDR instead of lagging
-                long staleLimitMs = _udpPeer != null ? 180 : 300;
+                long staleLimitMs = _udpPeer != null ? 260 : 350;
                 if (!item.IsKeyFrame && (Environment.TickCount64 - item.EnqueueTickMs) > staleLimitMs)
                 {
                     while (_videoTxQueue.TryDequeue(out var stale))
@@ -1761,6 +1777,7 @@ public sealed class NativeStreamHost : IDisposable
 
         private void VideoLoop(CancellationToken ct)
         {
+            using var mmcss = new MmcssThreadScope();
             uint frameId = 0;
             while (!ct.IsCancellationRequested)
             {
@@ -1798,6 +1815,7 @@ public sealed class NativeStreamHost : IDisposable
                 using var mt = device.QueryInterface<ID3D11Multithread>();
                 mt.SetMultithreadProtected(true);
                 using var dxgiDev = device.QueryInterface<IDXGIDevice>();
+                BoostDxgiDevicePriority(dxgiDev, device);
                 using var adapter = dxgiDev.GetAdapter();
 
                 // Pick preferred output (MttVDD virtual display when active, else primary!)
@@ -1833,6 +1851,10 @@ public sealed class NativeStreamHost : IDisposable
                         captureCtx = capCtx;
                         pickedOut = capOut;
                         ownsCaptureDevice = true;
+                        if (captureDevice != null)
+                        {
+                            try { using var capDxgi = captureDevice.QueryInterface<IDXGIDevice>(); BoostDxgiDevicePriority(capDxgi, captureDevice); } catch { }
+                        }
                     }
                 }
 
@@ -1962,7 +1984,7 @@ public sealed class NativeStreamHost : IDisposable
                 IntPtr pCodecApi = IntPtr.Zero;
                 IMFMediaEventGenerator? evGen = null;
                 CancellationTokenSource? pumpCts = null;
-                Task? asyncEventPump = null;
+                Thread? asyncEventThread = null;
                 IMFSample? reusableOutSample = null;
                 IMFMediaBuffer? reusableOutBuf = null;
                 try
@@ -1983,6 +2005,8 @@ public sealed class NativeStreamHost : IDisposable
                     int ringIdx = 0;
                     bool hasFirstCapture = false;
                     bool hasCompositedOnce = false;
+                    bool hadPrevCurBox = false;
+                    int prevCurX0 = 0, prevCurY0 = 0, prevCurX1 = 0, prevCurY1 = 0;
                     bool lastCurVis = false;
                     int lastCurX = int.MinValue, lastCurY = int.MinValue;
                     IntPtr lastCurHandle = IntPtr.Zero;
@@ -2000,8 +2024,9 @@ public sealed class NativeStreamHost : IDisposable
                         var pumpCt = pumpCts.Token;
                         var mftLocal = mft;
                         var evGenLocal = evGen;
-                        asyncEventPump = Task.Run(() =>
+                        asyncEventThread = new Thread(() =>
                         {
+                            using var drainMmcss = new MmcssThreadScope();
                             while (!pumpCt.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                             {
                                 IMFMediaEvent? ev;
@@ -2025,7 +2050,13 @@ public sealed class NativeStreamHost : IDisposable
                                     }
                                 }
                             }
-                        });
+                        })
+                        {
+                            IsBackground = true,
+                            Priority = ThreadPriority.Highest,
+                            Name = "MoonShine-MftDrain"
+                        };
+                        asyncEventThread.Start();
                     }
 
                     long frameIndex = 0;
@@ -2044,6 +2075,7 @@ public sealed class NativeStreamHost : IDisposable
                         // Phase-locked frame-arrival capture pacer with instant mouse wakeup & deep idle sleep:
                         // Active motion or mouse movement -> locked 120Hz (<1ms wakeup). Static screen -> DXGI kernel wait (~0.1% CPU)!
                         bool gotFreshInWait = false;
+                        bool desktopDirty = false;
                         bool recentMouse = (Environment.TickCount64 - Volatile.Read(ref _lastMouseInputTickMs)) < 350;
                         bool isStaticIdle = hasFirstCapture && !_forceKeyFrame && !recentMouse && (sw.Elapsed.TotalMilliseconds - lastMotionMs) > 250.0;
                         while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
@@ -2085,12 +2117,14 @@ public sealed class NativeStreamHost : IDisposable
                                             }
                                             hasFirstCapture = true;
                                             gotFreshInWait = true;
+                                            desktopDirty = true;
                                         }
                                         else
                                         {
                                             CaptureViaGdiIntoTexture(ctx, cleanBgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                                             hasFirstCapture = true;
                                             gotFreshInWait = true;
+                                            desktopDirty = true;
                                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                                         }
                                     }
@@ -2154,6 +2188,7 @@ public sealed class NativeStreamHost : IDisposable
                                             }
                                             hasFirstCapture = true;
                                             gotFresh = true;
+                                            desktopDirty = true;
                                         }
                                         else
                                         {
@@ -2161,6 +2196,7 @@ public sealed class NativeStreamHost : IDisposable
                                             CaptureViaGdiIntoTexture(ctx, cleanBgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                                             hasFirstCapture = true;
                                             gotFresh = true;
+                                            desktopDirty = true;
                                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                                         }
                                     }
@@ -2187,6 +2223,7 @@ public sealed class NativeStreamHost : IDisposable
                             CaptureViaGdiIntoTexture(ctx, cleanBgraTex, _monLeft, _monTop, (int)srcW, (int)srcH);
                             hasFirstCapture = true;
                             gotFresh = true;
+                            desktopDirty = true;
                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                         }
 
@@ -2231,13 +2268,33 @@ public sealed class NativeStreamHost : IDisposable
                         }
                         lastEncodeMs = nowMs;
 
-                        // Composite clean desktop + hardware mouse cursor onto bgraTex (100% async GPU shader, ZERO Map stall!)
+                        // Composite clean desktop + hardware mouse cursor onto bgraTex:
+                        // When only the cursor moved on a static screen, erase ONLY the previous <=64x64 cursor box
+                        // instead of copying the entire 14MB 2K desktop texture!
                         if (hasFirstCapture && (gotFresh || cursorChanged || !hasCompositedOnce))
                         {
-                            ctx.CopyResource(bgraTex, cleanBgraTex);
+                            if (desktopDirty || !hasCompositedOnce)
+                            {
+                                ctx.CopyResource(bgraTex, cleanBgraTex);
+                            }
+                            else if (hadPrevCurBox)
+                            {
+                                var eraseBox = new Vortice.Mathematics.Box(prevCurX0, prevCurY0, 0, prevCurX1, prevCurY1, 1);
+                                ctx.CopySubresourceRegion(bgraTex, 0, (uint)prevCurX0, (uint)prevCurY0, 0, cleanBgraTex, 0, eraseBox);
+                            }
+
                             if (curState.Visible)
                             {
                                 cursorCompositor.CompositeOntoTexture(ctx, cleanBgraTex, bgraTex, cleanSrv, bgraRtv, cursorBgStaging, curState, (int)srcW, (int)srcH);
+                                prevCurX0 = Math.Max(0, curState.DrawX);
+                                prevCurY0 = Math.Max(0, curState.DrawY);
+                                prevCurX1 = Math.Min((int)srcW, curState.DrawX + cursorCompositor.CurrentWidth);
+                                prevCurY1 = Math.Min((int)srcH, curState.DrawY + cursorCompositor.CurrentHeight);
+                                hadPrevCurBox = prevCurX1 > prevCurX0 && prevCurY1 > prevCurY0;
+                            }
+                            else
+                            {
+                                hadPrevCurBox = false;
                             }
                             hasCompositedOnce = true;
                         }
@@ -2379,9 +2436,9 @@ public sealed class NativeStreamHost : IDisposable
                         }
                         catch { }
                     }
-                    if (asyncEventPump != null)
+                    if (asyncEventThread != null)
                     {
-                        try { asyncEventPump.Wait(800); } catch { }
+                        try { asyncEventThread.Join(800); } catch { }
                     }
                     try { evGen?.Dispose(); } catch { }
                     try { pumpCts?.Dispose(); } catch { }
@@ -2711,7 +2768,7 @@ public sealed class NativeStreamHost : IDisposable
                     SetVal(CODECAPI_AVEncCommonMeanBitRate, bitrate);
                     SetVal(CODECAPI_AVEncCommonMaxBitRate, peakBitrate);
                     SetVal(CODECAPI_AVEncCommonBufferSize, vbvBufBytes);
-                    SetVal(CODECAPI_AVEncCommonQualityVsSpeed, 25u); // ~1.5ms hardware QSV encode @ 2K 120Hz!
+                    SetVal(CODECAPI_AVEncCommonQualityVsSpeed, 15u); // Minimal GPU EU contention during 99% GPU games!
                     SetVal(CODECAPI_AVEncVideoMaxNumRefFrame, 1u);   // Zero reference-frame reorder delay on Android MediaCodec!
                     SetVal(CODECAPI_AVEncMPVDefaultBPictureCount, 0u);
                     SetVal(CODECAPI_AVEncMPVGOPSize, gopFrames);
@@ -2925,6 +2982,129 @@ public sealed class NativeStreamHost : IDisposable
         }
     }
 
+    private static void BoostDxgiDevicePriority(IDXGIDevice dxgiDev, ID3D11Device device)
+    {
+        foreach (int p in new[] { 7, 5, 3, 1 })
+        {
+            try { dxgiDev.SetGPUThreadPriority(p); break; } catch { }
+        }
+        try
+        {
+            using var dxgiDev1 = device.QueryInterface<IDXGIDevice1>();
+            dxgiDev1.SetMaximumFrameLatency(1u);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Boosts PC host process priority and disables Windows 11 EcoQoS E-core &amp; timer throttling
+    /// while a remote control session is active so 99% CPU/GPU games never starve remote capture/encode.
+    /// </summary>
+    private sealed class StreamingProcessPriorityScope : IDisposable
+    {
+        private readonly ProcessPriorityClass _origPriority;
+        private readonly bool _changedPriority;
+        private readonly bool _disabledThrottling;
+
+        public StreamingProcessPriorityScope()
+        {
+            _origPriority = ProcessPriorityClass.Normal;
+            try
+            {
+                using var proc = Process.GetCurrentProcess();
+                _origPriority = proc.PriorityClass;
+                try { proc.PriorityClass = ProcessPriorityClass.High; _changedPriority = true; }
+                catch
+                {
+                    try { proc.PriorityClass = ProcessPriorityClass.AboveNormal; _changedPriority = true; } catch { }
+                }
+            }
+            catch { }
+
+            try
+            {
+                var state = new PROCESS_POWER_THROTTLING_STATE
+                {
+                    Version = 1,
+                    ControlMask = 0x1u | 0x4u, // EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION
+                    StateMask = 0u             // Disable EcoQoS & timer throttling
+                };
+                _disabledThrottling = SetProcessInformation(GetCurrentProcess(), 4, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            if (_disabledThrottling)
+            {
+                try
+                {
+                    var restore = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 0u, StateMask = 0u };
+                    SetProcessInformation(GetCurrentProcess(), 4, ref restore, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+                }
+                catch { }
+            }
+            if (_changedPriority)
+            {
+                try
+                {
+                    using var proc = Process.GetCurrentProcess();
+                    proc.PriorityClass = _origPriority;
+                }
+                catch { }
+            }
+        }
+    }
+
+    private sealed class MmcssThreadScope : IDisposable
+    {
+        private readonly IntPtr _handle;
+        public MmcssThreadScope()
+        {
+            try
+            {
+                uint idx = 0;
+                _handle = AvSetMmThreadCharacteristicsW("Games", ref idx);
+                if (_handle != IntPtr.Zero)
+                {
+                    AvSetMmThreadPriority(_handle, 2); // AVRT_PRIORITY_HIGH
+                }
+            }
+            catch { _handle = IntPtr.Zero; }
+        }
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                try { AvRevertMmThreadCharacteristics(_handle); } catch { }
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_POWER_THROTTLING_STATE
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetProcessInformation(IntPtr hProcess, int processInformationClass, ref PROCESS_POWER_THROTTLING_STATE processInformation, int processInformationSize);
+
+    [DllImport("avrt.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr AvSetMmThreadCharacteristicsW(string taskName, ref uint taskIndex);
+
+    [DllImport("avrt.dll", SetLastError = true)]
+    private static extern bool AvSetMmThreadPriority(IntPtr avrtHandle, int priority);
+
+    [DllImport("avrt.dll", SetLastError = true)]
+    private static extern bool AvRevertMmThreadCharacteristics(IntPtr avrtHandle);
+
     [DllImport("winmm.dll")]
     private static extern uint timeBeginPeriod(uint uPeriod);
 
@@ -2953,6 +3133,8 @@ public sealed class NativeStreamHost : IDisposable
 
         private IntPtr _cachedHandle = IntPtr.Zero;
         private int _curW, _curH, _hotX, _hotY;
+        public int CurrentWidth => _curW;
+        public int CurrentHeight => _curH;
         private readonly byte[] _premulBgra = new byte[MAX_CUR * MAX_CUR * 4];
         private readonly byte[] _alphaMap = new byte[MAX_CUR * MAX_CUR];
         private readonly byte[] _xorMap = new byte[MAX_CUR * MAX_CUR];

@@ -486,16 +486,23 @@ public final class WindowsTrackpadEngine {
                                     emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY, ev.getEventTime());
                                 }
                             }
-                        } else if (maxDisp > dp(7)) {
-                            cancelLongPressTimer();
-                            state = State.CURSOR_MOVE;
-                            int pIdx = ev.findPointerIndex(primaryPointerId);
-                            if (pIdx >= 0) {
-                                lastMoveEventTimeMs = ev.getEventTime();
-                                smoothVelDpMs = 0f;
-                                float dx0 = ev.getX(pIdx) - primaryDownX;
-                                float dy0 = ev.getY(pIdx) - primaryDownY;
-                                emitAcceleratedCursorDelta(dx0, dy0, ev.getEventTime());
+                        } else {
+                            float moveSlop = (config.dragMode == DRAG_MODE_LONG_PRESS) ? dp(3.5f) : dp(2.2f);
+                            if (maxDisp > moveSlop) {
+                                if (maxDisp > dp(6)) cancelLongPressTimer();
+                                state = State.CURSOR_MOVE;
+                                int pIdx = ev.findPointerIndex(primaryPointerId);
+                                if (pIdx >= 0) {
+                                    lastMoveEventTimeMs = ev.getEventTime();
+                                    smoothVelDpMs = 0f;
+                                    // Emit smooth incremental delta (zero deadzone jump!)
+                                    float currX = ev.getX(pIdx);
+                                    float currY = ev.getY(pIdx);
+                                    float prevX = getPrevLastX(primaryPointerId, currX);
+                                    float prevY = getPrevLastY(primaryPointerId, currY);
+                                    accumulateCursorSample(currX - prevX, currY - prevY, ev.getEventTime());
+                                    flushCoalescedCursorMove();
+                                }
                             }
                         }
                     } else if (count == 2 && maxFingers == 2) {
@@ -532,13 +539,20 @@ public final class WindowsTrackpadEngine {
                         setPointerLast(primaryPointerId, ev.getX(0), ev.getY(0));
                     }
                     if (pIdx >= 0) {
+                        float prevX = getPrevLastX(primaryPointerId, ev.getX(pIdx));
+                        float prevY = getPrevLastY(primaryPointerId, ev.getY(pIdx));
+                        int hCount = ev.getHistorySize();
+                        for (int h = 0; h < hCount; h++) {
+                            float hx = ev.getHistoricalX(pIdx, h);
+                            float hy = ev.getHistoricalY(pIdx, h);
+                            accumulateCursorSample(hx - prevX, hy - prevY, ev.getHistoricalEventTime(h));
+                            prevX = hx;
+                            prevY = hy;
+                        }
                         float currX = ev.getX(pIdx);
                         float currY = ev.getY(pIdx);
-                        float prevX = getPrevLastX(primaryPointerId, currX);
-                        float prevY = getPrevLastY(primaryPointerId, currY);
-                        float dxRaw = currX - prevX;
-                        float dyRaw = currY - prevY;
-                        emitAcceleratedCursorDelta(dxRaw, dyRaw, ev.getEventTime());
+                        accumulateCursorSample(currX - prevX, currY - prevY, ev.getEventTime());
+                        flushCoalescedCursorMove();
                         if (dragFromLongPress && !dragContinuationMoved
                                 && Math.hypot(currX - longPressLockX, currY - longPressLockY) > dp(6)) {
                             dragContinuationMoved = true;
@@ -794,31 +808,46 @@ public final class WindowsTrackpadEngine {
     }
 
     private void emitAcceleratedCursorDelta(float dxRaw, float dyRaw, long eventTimeMs) {
+        accumulateCursorSample(dxRaw, dyRaw, eventTimeMs);
+        flushCoalescedCursorMove();
+    }
+
+    private void accumulateCursorSample(float dxRaw, float dyRaw, long eventTimeMs) {
+        if (dxRaw == 0f && dyRaw == 0f) return;
         long dtMs = (lastMoveEventTimeMs > 0L)
-                ? Math.max(4L, Math.min(32L, eventTimeMs - lastMoveEventTimeMs))
+                ? Math.max(2L, Math.min(32L, eventTimeMs - lastMoveEventTimeMs))
                 : 8L;
         lastMoveEventTimeMs = eventTimeMs;
 
         float distDp = (float) Math.hypot(dxRaw, dyRaw) / density;
         float instVel = distDp / (float) dtMs; // physical finger speed in dp/ms
-        smoothVelDpMs = smoothVelDpMs * 0.45f + instVel * 0.55f;
+
+        // Asymmetric velocity filter: smooth ramp-up (zero jitter spikes), instant brake (zero target overshoot!)
+        if (instVel >= smoothVelDpMs) {
+            smoothVelDpMs = smoothVelDpMs * 0.55f + instVel * 0.45f;
+        } else {
+            smoothVelDpMs = Math.min(smoothVelDpMs * 0.15f + instVel * 0.85f, instVel * 1.10f);
+        }
 
         float accel;
         if (!config.pointerAcceleration) {
             accel = 1.0f;
-        } else if (smoothVelDpMs < 0.22f) {
-            accel = 0.78f;
-        } else if (smoothVelDpMs < 1.05f) {
-            accel = 0.78f + ((smoothVelDpMs - 0.22f) / 0.83f) * (1.15f - 0.78f);
+        } else if (smoothVelDpMs <= 0.16f) {
+            accel = 0.62f; // sniper micro-aim precision on small UI targets
+        } else if (smoothVelDpMs <= 0.85f) {
+            accel = 0.62f + ((smoothVelDpMs - 0.16f) / 0.69f) * (1.12f - 0.62f);
         } else {
-            // Soft sublinear saturation capped at 1.60x: crisp fast flicks with ZERO floaty overshoot
-            accel = 1.15f + Math.min(0.45f, (float) Math.sqrt((smoothVelDpMs - 1.05f) * 0.35f) * 0.45f);
+            // Soft sublinear cap at 1.75x: effortless cross-screen sweep without floaty drift
+            accel = 1.12f + Math.min(0.63f, (float) Math.sqrt((smoothVelDpMs - 0.85f) * 0.40f) * 0.63f);
         }
 
-        float densityScale = Math.max(0.65f, Math.min(1.45f, 2.65f / density));
+        float densityScale = Math.max(0.65f, Math.min(1.45f, 2.50f / density));
         float gain = config.cursorSpeed * densityScale * accel;
         remX += dxRaw * gain;
         remY += dyRaw * gain;
+    }
+
+    private void flushCoalescedCursorMove() {
         int ix = Math.round(remX);
         int iy = Math.round(remY);
         if (ix != 0 || iy != 0) {

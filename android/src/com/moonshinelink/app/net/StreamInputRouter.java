@@ -20,6 +20,15 @@ public final class StreamInputRouter {
         }
     }
 
+    public static void sendTrackpadMove(short dx, short dy) {
+        NativeStreamClient nc = activeNative;
+        if (nc != null && nc.isConnected()) {
+            nc.sendTrackpadMove(dx, dy);
+        } else {
+            try { MoonBridge.sendMouseMove(dx, dy); } catch (Throwable ignored) {}
+        }
+    }
+
     public static void sendMousePosition(short x, short y, short refW, short refH) {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {

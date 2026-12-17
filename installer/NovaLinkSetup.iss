@@ -1,9 +1,9 @@
-; 星驰远控 NovaLink v1.12.17 Windows 标准安装程序脚本 (Inno Setup 6)
+; 星驰远控 NovaLink v1.30.88 Windows 标准安装程序脚本 (Inno Setup 6)
 
 #define MyAppName "星驰远控 NovaLink"
 #define MyAppShortName "星驰远控"
-#define MyAppVersion "1.12.17"
-#define MyAppVersionNumeric "1.12.17.0"
+#define MyAppVersion "1.30.88"
+#define MyAppVersionNumeric "1.30.88.0"
 #define MyAppPublisher "NovaLink"
 #define MyAppURL "https://github.com/150412/MoonShineLink"
 #define MyAppExeName "MoonShineLink.exe"
@@ -23,7 +23,7 @@ AllowNoIcons=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=星驰远控-1.12.17-Setup
+OutputBaseFilename=星驰远控-1.30.88-Setup
 SetupIconFile=..\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -109,9 +109,9 @@ Source: "..\publish-installer\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Source: "..\Assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v1.12.17 - 2K 120Hz 低延迟异地远控"
+Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v1.30.88 - 2K 120Hz 低延迟异地远控"
 Name: "{group}\卸载 {#MyAppShortName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v1.12.17 - 2K 120Hz 低延迟异地远控"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v1.30.88 - 2K 120Hz 低延迟异地远控"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart

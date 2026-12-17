@@ -1805,8 +1805,7 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
-            if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
+            if (editMode) return false;
             int act = ev.getActionMasked();
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
@@ -2104,8 +2103,7 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
-            if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
+            if (editMode) return false;
             int act = ev.getActionMasked();
             switch (act) {
                 case MotionEvent.ACTION_DOWN:

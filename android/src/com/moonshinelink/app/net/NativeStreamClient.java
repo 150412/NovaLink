@@ -55,6 +55,7 @@ public final class NativeStreamClient {
     private static final byte IN_RELEASE_ALL = 7;
     private static final byte IN_TOUCH = 8;
     private static final byte IN_TRACKPAD_GESTURE = 9;
+    private static final byte IN_TRACKPAD_MOVE = 10;
 
     public interface Listener {
         void onStatus(String msg);
@@ -907,6 +908,14 @@ public final class NativeStreamClient {
     public void sendMouseMove(short dx, short dy) {
         byte[] p = new byte[5];
         p[0] = IN_REL_MOUSE;
+        p[1] = (byte) ((dx >>> 8) & 0xFF); p[2] = (byte) (dx & 0xFF);
+        p[3] = (byte) ((dy >>> 8) & 0xFF); p[4] = (byte) (dy & 0xFF);
+        sendUnreliableInput(p);
+    }
+
+    public void sendTrackpadMove(short dx, short dy) {
+        byte[] p = new byte[5];
+        p[0] = IN_TRACKPAD_MOVE;
         p[1] = (byte) ((dx >>> 8) & 0xFF); p[2] = (byte) (dx & 0xFF);
         p[3] = (byte) ((dy >>> 8) & 0xFF); p[4] = (byte) (dy & 0xFF);
         sendUnreliableInput(p);
