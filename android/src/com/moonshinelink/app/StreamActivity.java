@@ -119,9 +119,8 @@ public class StreamActivity extends Activity {
     public static final int SCALE_CROP_FILL = 1;    // 裁剪满屏
     public static final int SCALE_FIT = 2;          // 等比适配
 
-    // Touch / Mouse input modes
-    public static final int INPUT_MOUSE_DIRECT = 0; // 屏幕触控 (绝对指针直点)
-    public static final int INPUT_CAMERA_SLIDE = 1; // 鼠标指针 / 3D 视角相对滑动
+    // Touch / Trackpad input modes (触控板 | 原生多点)
+    public static final int INPUT_TRACKPAD = 1;     // 触控板 (单指滑控指针 / 点击左键 / 双指滚轮与右键)
     public static final int INPUT_NATIVE_TOUCH = 2; // 原生多点触屏
 
     // Control panel pages
@@ -165,7 +164,8 @@ public class StreamActivity extends Activity {
     private int bitrateKbps = 60000;
     private boolean useHevc = true;
     private int scaleMode = SCALE_STRETCH_FILL;
-    private int inputMode = INPUT_MOUSE_DIRECT;
+    private int inputMode = INPUT_TRACKPAD;
+    private boolean exitingStream = false;
     private boolean showHud = true;
     private volatile boolean audioEnabled = true;
     private boolean autoReconnect = true;
@@ -249,9 +249,9 @@ public class StreamActivity extends Activity {
     private ImageView ivSoundIcon;
     private TogglePillView swKeymap;
     private TextView lblKeymapSub;
-    private final LinearLayout[] segInputTabs = new LinearLayout[3];
-    private final TextView[] segInputTexts = new TextView[3];
-    private final View[] segInputBars = new View[3];
+    private final LinearLayout[] segInputTabs = new LinearLayout[2];
+    private final TextView[] segInputTexts = new TextView[2];
+    private final View[] segInputBars = new View[2];
     private TogglePillView swMouseButtons;
     private TextView lblRowDisplayHint;
     private TextView lblRowMoreHint;
@@ -393,7 +393,8 @@ public class StreamActivity extends Activity {
         useHevc = getIntent().getBooleanExtra(EXTRA_HEVC, sp.getBoolean("prefer_hevc", true));
         // Always default to edge-to-edge fullscreen matching phone aspect ratio
         scaleMode = SCALE_STRETCH_FILL;
-        inputMode = sp.getInt("input_mode", getIntent().getIntExtra(EXTRA_INPUT_MODE, INPUT_MOUSE_DIRECT));
+        int rawInput = sp.getInt("input_mode", getIntent().getIntExtra(EXTRA_INPUT_MODE, INPUT_TRACKPAD));
+        inputMode = (rawInput == INPUT_NATIVE_TOUCH) ? INPUT_NATIVE_TOUCH : INPUT_TRACKPAD;
         showHud = sp.getBoolean("show_hud", getIntent().getBooleanExtra(EXTRA_SHOW_HUD, true));
         audioEnabled = sp.getBoolean("audio_enabled", getIntent().getBooleanExtra(EXTRA_AUDIO_ENABLED, true));
         autoReconnect = getIntent().getBooleanExtra(EXTRA_AUTO_RECONNECT, sp.getBoolean("auto_reconnect", true));
@@ -586,7 +587,10 @@ public class StreamActivity extends Activity {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private void exitStreamGracefully(boolean openTransferTab) {
+        if (exitingStream) return;
+        exitingStream = true;
         isSwitchingStream = false;
         persistStreamPreferences();
         if (!activeResolvedHost.isEmpty()) {
@@ -605,7 +609,20 @@ public class StreamActivity extends Activity {
             res.putExtra(RESULT_OPEN_TRANSFER, true);
             setResult(RESULT_OK, res);
         }
-        finish();
+        if (rootLayout != null) {
+            rootLayout.animate().cancel();
+            rootLayout.animate()
+                    .alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                    .setDuration(150)
+                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        finish();
+                        overridePendingTransition(R.anim.page_fade_in, R.anim.page_slide_out_right);
+                    }).start();
+        } else {
+            finish();
+            overridePendingTransition(R.anim.page_fade_in, R.anim.page_slide_out_right);
+        }
     }
 
     private void notifyPcReleaseDisplayOnce(final String reason) {
@@ -841,15 +858,15 @@ public class StreamActivity extends Activity {
         rootLayout.addView(surfaceView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
-        rootLayout.setOnTouchListener((v, event) -> handleRootTouch(event));
         rootLayout.setMotionEventSplittingEnabled(true);
 
-        // 2. Pro Multi-Touch Virtual Controls Overlay
+        // 2. Pro Multi-Touch Virtual Controls Overlay (hosts bgTouchReceiver at Child 0 so 3D camera + virtual buttons work simultaneously!)
         cam3dConfig = VirtualButtonConfig.loadCam3dConfig(this);
         clipboardSyncEnabled = getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE).getBoolean("clipboard_auto_sync", true);
         setupTwoWayClipboardSync();
 
         virtualControls = new VirtualControlsOverlay(this);
+        virtualControls.setBackgroundTouchListener((v, event) -> handleRootTouch(event));
         virtualControls.setOnProfileStateListener(new VirtualControlsOverlay.OnProfileStateListener() {
             @Override
             public void onProfileChanged(int profile, boolean prefersCameraSlide) {
@@ -962,6 +979,9 @@ public class StreamActivity extends Activity {
         buildRightQuickDockRail();
 
         setContentView(rootLayout);
+        rootLayout.setAlpha(0f);
+        rootLayout.animate().alpha(1f).setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         startHudAndRttLoop();
     }
 
@@ -1354,17 +1374,19 @@ public class StreamActivity extends Activity {
     }
 
     private void showPanelPage(int pageIdx) {
-        boolean changed = (currentPanelPage != pageIdx);
+        int prevPage = currentPanelPage;
+        boolean changed = (prevPage != pageIdx);
+        boolean goingBack = (pageIdx == PAGE_MAIN && prevPage != PAGE_MAIN);
         currentPanelPage = pageIdx;
         for (int i = 0; i < panelPages.length; i++) {
             panelPages[i].animate().cancel();
             if (i == pageIdx) {
                 panelPages[i].setVisibility(View.VISIBLE);
                 if (changed) {
-                    panelPages[i].setTranslationX(dp(18));
+                    panelPages[i].setTranslationX(goingBack ? -dp(18) : dp(18));
                     panelPages[i].setAlpha(0f);
                     panelPages[i].animate().translationX(0f).alpha(1f)
-                            .setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+                            .setDuration(190).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
                 } else {
                     panelPages[i].setTranslationX(0f);
                     panelPages[i].setAlpha(1f);
@@ -1516,7 +1538,7 @@ public class StreamActivity extends Activity {
         keymapCard.addView(kmRow);
         root.addView(keymapCard, marginTopLp(6));
 
-        // Card 2: 屏幕触控 / 鼠标指针 / 原生多点 + 显示鼠标按键
+        // Card 2: 触控板 / 原生多点 + 显示鼠标按键
         LinearLayout touchCard = makeSurfaceCard();
         touchCard.setPadding(dp(10), dp(10), dp(10), dp(10));
 
@@ -1525,9 +1547,10 @@ public class StreamActivity extends Activity {
         segBar.setBackground(roundedBg(COL_CARD_SUB, 12, 0));
         segBar.setPadding(dp(3), dp(3), dp(3), dp(3));
 
-        String[] modeNames = { "屏幕触控", "鼠标指针", "原生多点" };
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
+        String[] modeNames = { "触控板", "原生多点" };
+        final int[] modeValues = { INPUT_TRACKPAD, INPUT_NATIVE_TOUCH };
+        for (int i = 0; i < 2; i++) {
+            final int targetMode = modeValues[i];
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
@@ -1535,25 +1558,25 @@ public class StreamActivity extends Activity {
 
             TextView tv = new TextView(this);
             tv.setText(modeNames[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
 
             View bar = new View(this);
             bar.setBackground(roundedBg(Color.WHITE, 2, 0));
-            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(16), dp(2.5f));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(18), dp(2.5f));
             bLp.topMargin = dp(4);
 
             tab.addView(tv);
             tab.addView(bar, bLp);
             tab.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
-                inputMode = idx;
+                inputMode = targetMode;
                 persistStreamPreferences();
                 refreshAllPanelWidgets();
-                String hint = idx == INPUT_MOUSE_DIRECT ? "已切为「屏幕触控」（指哪点哪，适合桌面与按钮）"
-                        : idx == INPUT_CAMERA_SLIDE ? "已切为「鼠标指针」（滑动移鼠标 / 3D 视角转向）"
-                        : "已切为「原生多点」（Windows 原生触屏手势）";
+                String hint = targetMode == INPUT_TRACKPAD
+                        ? "已切为「触控板」（单指滑控指针 / 点击左键 / 双指滚轮与右键）"
+                        : "已切为「原生多点」（Windows 原生多点触屏手势）";
                 Toast.makeText(this, hint, Toast.LENGTH_SHORT).show();
             });
             segInputTabs[i] = tab;
@@ -2509,8 +2532,9 @@ public class StreamActivity extends Activity {
         }
         if (swMouseButtons != null) swMouseButtons.setChecked(showMouseButtonsPad);
 
-        for (int i = 0; i < 3; i++) {
-            boolean on = (i == inputMode);
+        final int[] segModes = { INPUT_TRACKPAD, INPUT_NATIVE_TOUCH };
+        for (int i = 0; i < 2; i++) {
+            boolean on = (segModes[i] == inputMode);
             if (segInputTabs[i] != null) segInputTabs[i].setBackground(on ? makeAccentGradient(10) : null);
             if (segInputTexts[i] != null) {
                 segInputTexts[i].setTextColor(on ? Color.WHITE : COL_TEXT_SECONDARY);
@@ -3032,116 +3056,7 @@ public class StreamActivity extends Activity {
             return true;
         }
 
-        if (inputMode == INPUT_MOUSE_DIRECT) {
-            switch (action) {
-                case MotionEvent.ACTION_DOWN: {
-                    cancelPendingMouseDown();
-                    cancelPendingMouseUp(true);
-                    bgPointerId = event.getPointerId(0);
-                    downX = event.getX(0) - svLeft;
-                    downY = event.getY(0) - svTop;
-                    lastTouchX = downX;
-                    lastTouchY = downY;
-                    downTimeMs = System.currentTimeMillis();
-                    maxPointerCount = 1;
-                    sendAbsoluteMousePos(downX, downY, svW, svH);
-                    StreamInputRouter.sendMouseMove((short) 1, (short) 0);
-                    StreamInputRouter.sendMouseMove((short) -1, (short) 0);
-                    pendingMouseDownRunnable = () -> {
-                        if (streamStarted.get() && bgPointerId != MotionEvent.INVALID_POINTER_ID && maxPointerCount == 1) {
-                            cancelPendingMouseUp(true);
-                            sendAbsoluteMousePos(downX, downY, svW, svH);
-                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                            directMouseLeftHeld = true;
-                        }
-                    };
-                    mainHandler.postDelayed(pendingMouseDownRunnable, 22);
-                    break;
-                }
-                case MotionEvent.ACTION_POINTER_DOWN: {
-                    maxPointerCount = Math.max(maxPointerCount, event.getPointerCount());
-                    cancelPendingMouseDown();
-                    if (directMouseLeftHeld) {
-                        StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                        directMouseLeftHeld = false;
-                    }
-                    if (event.getPointerCount() >= 2) {
-                        twoFingerLastY = (event.getY(0) + event.getY(1)) * 0.5f;
-                    }
-                    break;
-                }
-                case MotionEvent.ACTION_MOVE: {
-                    if (event.getPointerCount() >= 2) {
-                        float avgY = (event.getY(0) + event.getY(1)) * 0.5f;
-                        float dyScroll = avgY - twoFingerLastY;
-                        twoFingerLastY = avgY;
-                        if (Math.abs(dyScroll) > 1.5f) {
-                            StreamInputRouter.sendMouseHighResScroll((short) (dyScroll * 4f));
-                        }
-                    } else {
-                        int idx = event.findPointerIndex(bgPointerId);
-                        if (idx < 0 && event.getPointerCount() > 0) {
-                            idx = 0;
-                            bgPointerId = event.getPointerId(0);
-                        }
-                        if (idx >= 0) {
-                            float mx = event.getX(idx) - svLeft;
-                            float my = event.getY(idx) - svTop;
-                            downX = mx; downY = my;
-                            lastTouchX = mx; lastTouchY = my;
-                            sendAbsoluteMousePos(mx, my, svW, svH);
-                        }
-                    }
-                    break;
-                }
-                case MotionEvent.ACTION_POINTER_UP: {
-                    int upIdx = event.getActionIndex();
-                    if (event.getPointerId(upIdx) == bgPointerId) {
-                        int newIdx = upIdx == 0 ? 1 : 0;
-                        if (newIdx < event.getPointerCount()) {
-                            bgPointerId = event.getPointerId(newIdx);
-                            lastTouchX = event.getX(newIdx) - svLeft;
-                            lastTouchY = event.getY(newIdx) - svTop;
-                        }
-                    }
-                    break;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: {
-                    boolean wasPending = pendingMouseDownRunnable != null;
-                    cancelPendingMouseDown();
-                    int idx = event.findPointerIndex(bgPointerId);
-                    if (idx >= 0) sendAbsoluteMousePos(event.getX(idx) - svLeft, event.getY(idx) - svTop, svW, svH);
-
-                    if (directMouseLeftHeld) {
-                        long heldMs = System.currentTimeMillis() - downTimeMs;
-                        long extraReleaseDelay = heldMs < 50 ? (50 - heldMs) : 0;
-                        directMouseLeftHeld = false;
-                        if (extraReleaseDelay > 0) {
-                            scheduleDelayedMouseUp((byte) 0x01, extraReleaseDelay);
-                        } else {
-                            StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                        }
-                    } else if (action == MotionEvent.ACTION_UP && maxPointerCount == 1 && wasPending) {
-                        cancelPendingMouseUp(true);
-                        StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                        scheduleDelayedMouseUp((byte) 0x01, 55);
-                    } else if (action == MotionEvent.ACTION_UP && maxPointerCount >= 2) {
-                        long dt = System.currentTimeMillis() - downTimeMs;
-                        if (dt < 320) {
-                            cancelPendingMouseUp(true);
-                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x03);
-                            scheduleDelayedMouseUp((byte) 0x03, 55);
-                        }
-                    }
-                    bgPointerId = MotionEvent.INVALID_POINTER_ID;
-                    break;
-                }
-            }
-            return true;
-        }
-
-        // Mode 1: Relative Mouse Pointer / Camera Look-Slide
+        // Precision Trackpad Mode (触控板: 单指滑控指针 / 轻触左键 / 双击按住拖拽 / 双指滚轮与右键)
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 bgPointerId = event.getPointerId(0);
@@ -3179,12 +3094,22 @@ public class StreamActivity extends Activity {
                     }
                 } else {
                     int idx = event.findPointerIndex(bgPointerId);
+                    if (idx < 0 && event.getPointerCount() > 0) {
+                        idx = 0;
+                        bgPointerId = event.getPointerId(0);
+                        lastTouchX = event.getX(0);
+                        lastTouchY = event.getY(0);
+                    }
                     if (idx >= 0) {
                         float x = event.getX(idx);
                         float y = event.getY(idx);
-                        float sens = virtualControls != null ? virtualControls.getCameraSensitivity() : 1.5f;
-                        camRemX += (x - lastTouchX) * sens;
-                        camRemY += (y - lastTouchY) * sens;
+                        float dxRaw = x - lastTouchX;
+                        float dyRaw = y - lastTouchY;
+                        float speed = (float) Math.hypot(dxRaw, dyRaw);
+                        float accel = 1.0f + Math.min(0.85f, speed * 0.022f);
+                        float sens = (virtualControls != null ? virtualControls.getCameraSensitivity() : 1.5f) * accel;
+                        camRemX += dxRaw * sens;
+                        camRemY += dyRaw * sens;
                         lastTouchX = x;
                         lastTouchY = y;
                         int ix = Math.round(camRemX);
@@ -3284,11 +3209,11 @@ public class StreamActivity extends Activity {
         float minor = Math.max(0.015f, ev.getTouchMinor(idx) / (float) Math.max(w, h));
         int res = StreamInputRouter.sendTouchEvent(type, ev.getPointerId(idx), nx, ny, pressure, major, minor, (short) 0);
         if (res == MoonBridge.LI_ERR_UNSUPPORTED && inputMode == INPUT_NATIVE_TOUCH) {
-            inputMode = INPUT_MOUSE_DIRECT;
+            inputMode = INPUT_TRACKPAD;
             persistStreamPreferences();
             mainHandler.post(() -> {
                 refreshAllPanelWidgets();
-                Toast.makeText(this, "主机未开启原生触屏，已自动切回「屏幕触控」", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "主机未开启原生触屏，已自动切回「触控板」", Toast.LENGTH_SHORT).show();
             });
         }
     }

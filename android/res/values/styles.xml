@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="NovaWindowAnimations" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/page_slide_in_right</item>
+        <item name="android:activityOpenExitAnimation">@anim/page_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/page_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/page_slide_out_right</item>
+        <item name="android:taskOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:taskCloseExitAnimation">@anim/app_close_exit</item>
+    </style>
+
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#ECF9F6</item>
         <item name="android:colorBackground">#ECF9F6</item>
@@ -10,6 +19,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/NovaWindowAnimations</item>
     </style>
 
     <style name="StreamTheme" parent="android:Theme.Material.NoActionBar.Fullscreen">
@@ -19,5 +29,6 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/NovaWindowAnimations</item>
     </style>
 </resources>

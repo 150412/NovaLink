@@ -110,7 +110,10 @@ public class MainActivity extends Activity {
     private boolean p2pSmartOpt = true;
     private int p2pBitrateMbps = 16;
     private int scaleMode = StreamActivity.SCALE_STRETCH_FILL;
-    private int inputMode = StreamActivity.INPUT_MOUSE_DIRECT;
+    private int inputMode = StreamActivity.INPUT_TRACKPAD;
+    private android.window.OnBackInvokedCallback backInvokedCallback;
+    private long lastBackExitMs = 0L;
+    private boolean closingApp = false;
     private boolean preferHevc = true;
     private boolean showHud = true;
     private boolean audioEnabled = true;
@@ -226,16 +229,56 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+            try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
+            backInvokedCallback = null;
+        }
         super.onDestroy();
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        handleBackNavigation();
+    }
+
+    private void handleBackNavigation() {
+        if (closingApp) return;
         if (detailOverlay != null && detailOverlay.getVisibility() == View.VISIBLE) {
             closeDeviceDetail();
             return;
         }
-        super.onBackPressed();
+        if (currentTab != 0) {
+            switchTab(0);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackExitMs < 1800) {
+            finishWithCloseAnimation();
+        } else {
+            lastBackExitMs = now;
+            Toast.makeText(this, "再按一次返回退出星驰远控", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void finishWithCloseAnimation() {
+        if (closingApp) return;
+        closingApp = true;
+        if (rootStack != null) {
+            rootStack.animate().cancel();
+            rootStack.animate()
+                    .scaleX(0.94f).scaleY(0.94f).alpha(0f)
+                    .setDuration(170)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        finish();
+                        overridePendingTransition(0, R.anim.app_close_exit);
+                    }).start();
+        } else {
+            finish();
+            overridePendingTransition(0, R.anim.app_close_exit);
+        }
     }
 
     private boolean hasDensityDrifted() {
@@ -252,6 +295,18 @@ public class MainActivity extends Activity {
 
         applyThemePalette();
         buildUi();
+        if (rootStack != null) {
+            rootStack.setAlpha(0f);
+            rootStack.setScaleX(0.96f);
+            rootStack.setScaleY(0.96f);
+            rootStack.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInvokedCallback = this::handleBackNavigation;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
+        }
         renderControllableDevices();
         handleDeepLink(getIntent());
         scanLanHosts();
@@ -264,7 +319,9 @@ public class MainActivity extends Activity {
         p2pSmartOpt = sp.getBoolean("p2p_smart_opt", true);
         p2pBitrateMbps = Math.max(4, Math.min(50, sp.getInt("p2p_bitrate_mbps", 16)));
         scaleMode = sp.getInt("scale_mode", StreamActivity.SCALE_STRETCH_FILL);
-        inputMode = sp.getInt("input_mode", StreamActivity.INPUT_MOUSE_DIRECT);
+        int rawInputMode = sp.getInt("input_mode", StreamActivity.INPUT_TRACKPAD);
+        inputMode = (rawInputMode == StreamActivity.INPUT_NATIVE_TOUCH)
+                ? StreamActivity.INPUT_NATIVE_TOUCH : StreamActivity.INPUT_TRACKPAD;
         preferHevc = sp.getBoolean("prefer_hevc", true);
         showHud = sp.getBoolean("show_hud", true);
         audioEnabled = sp.getBoolean("audio_enabled", true);
@@ -281,9 +338,8 @@ public class MainActivity extends Activity {
     }
 
     private String getInputModeShortName(int mode) {
-        if (mode == StreamActivity.INPUT_CAMERA_SLIDE) return "鼠标指针";
         if (mode == StreamActivity.INPUT_NATIVE_TOUCH) return "原生多点";
-        return "屏幕触控";
+        return "触控板";
     }
 
     private void applyThemePalette() {
@@ -583,6 +639,7 @@ public class MainActivity extends Activity {
         quickScanBtn.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
+            overridePendingTransition(R.anim.page_slide_in_right, R.anim.page_fade_out);
         });
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         scLp.leftMargin = dp(8);
@@ -1372,7 +1429,10 @@ public class MainActivity extends Activity {
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout tileScan = makeFeatureTile(StreamIcons.SCAN, cAccent, "扫码连接", "扫电脑二维码 >",
-                v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR));
+                v -> {
+                    startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
+                    overridePendingTransition(R.anim.page_slide_in_right, R.anim.page_fade_out);
+                });
         LinearLayout tileLink = makeFeatureTile(StreamIcons.LINK, 0xFF0D9488, "口令接入", "粘贴连接链接 >",
                 v -> showQuickLinkConnectDialog());
         LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1619,6 +1679,18 @@ public class MainActivity extends Activity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("dark_theme", darkTheme).apply();
         applyThemePalette();
         buildUi();
+        if (rootStack != null) {
+            rootStack.setAlpha(0f);
+            rootStack.setScaleX(0.96f);
+            rootStack.setScaleY(0.96f);
+            rootStack.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInvokedCallback = this::handleBackNavigation;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
+        }
         renderControllableDevices();
         if (rootStack != null) {
             rootStack.setAlpha(0.72f);
@@ -1860,6 +1932,7 @@ public class MainActivity extends Activity {
         intent.putExtra(StreamActivity.EXTRA_P2P_SMART_OPT, p2pSmartOpt);
         intent.putExtra(StreamActivity.EXTRA_P2P_BITRATE_MBPS, p2pBitrateMbps);
         startActivityForResult(intent, REQ_STREAM);
+        overridePendingTransition(R.anim.page_slide_in_right, R.anim.page_fade_out);
     }
 
     private void triggerWakeOnLan(HostEndpoint ep) {
@@ -2388,12 +2461,13 @@ public class MainActivity extends Activity {
     }
 
     private void showTouchModePickerDialog() {
-        String[] items = { "屏幕触控（指哪点哪）", "鼠标指针（滑动移指针）", "原生多点（Windows 触屏）" };
+        String[] items = { "触控板（单指滑控指针 / 双指滚轮与右键）", "原生多点（Windows 触屏直触）" };
+        int checked = (inputMode == StreamActivity.INPUT_NATIVE_TOUCH) ? 1 : 0;
         new AlertDialog.Builder(this)
                 .setTitle("默认触控方式")
-                .setSingleChoiceItems(items, inputMode, (d, which) -> {
-                    inputMode = which;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", which).apply();
+                .setSingleChoiceItems(items, checked, (d, which) -> {
+                    inputMode = (which == 1) ? StreamActivity.INPUT_NATIVE_TOUCH : StreamActivity.INPUT_TRACKPAD;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", inputMode).apply();
                     refreshSettingsWidgets();
                     d.dismiss();
                 })

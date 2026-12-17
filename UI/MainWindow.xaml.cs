@@ -94,16 +94,11 @@ public partial class MainWindow : Window
         _exitAction = exitAction;
 
         InitializeComponent();
-        Loaded += (_, _) => AnimateEntrance(RootBorder, 0, 10, 240);
+        Loaded += (_, _) => PlayWindowOpenAnimation();
 
         _tray = new TrayIconManager(
             _settings,
-            showWindow: () => Dispatcher.Invoke(() =>
-            {
-                Show();
-                WindowState = WindowState.Normal;
-                Activate();
-            }),
+            showWindow: () => Dispatcher.Invoke(ShowWithAnimation),
             copyInvite: () => Dispatcher.Invoke(CopyInviteToClipboard),
             exitApp: () => Dispatcher.Invoke(ForceExit)
         );
@@ -157,6 +152,80 @@ public partial class MainWindow : Window
         g.GradientStops.Add(new GradientStop(c2, 1.0));
         g.Freeze();
         return g;
+    }
+
+    private bool _closingAnimated;
+
+    public void ShowWithAnimation()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        PlayWindowOpenAnimation();
+    }
+
+    public void PlayWindowOpenAnimation()
+    {
+        if (RootBorder == null) return;
+        _closingAnimated = false;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(240);
+
+        var sc = new ScaleTransform(0.955, 0.955);
+        var tt = new TranslateTransform(0, 14);
+        var grp = new TransformGroup();
+        grp.Children.Add(sc);
+        grp.Children.Add(tt);
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+        RootBorder.RenderTransform = grp;
+        RootBorder.BeginAnimation(OpacityProperty, null);
+        RootBorder.Opacity = 0;
+
+        RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.955, 1.0, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.955, 1.0, dur) { EasingFunction = ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
+    }
+
+    private void ResetRootTransform()
+    {
+        if (RootBorder == null) return;
+        RootBorder.BeginAnimation(OpacityProperty, null);
+        RootBorder.Opacity = 1;
+        RootBorder.RenderTransform = Transform.Identity;
+    }
+
+    private void PlayWindowCloseAnimation(Action onCompleted)
+    {
+        if (RootBorder == null || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            onCompleted();
+            return;
+        }
+        if (_closingAnimated) return;
+        _closingAnimated = true;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var dur = TimeSpan.FromMilliseconds(165);
+
+        var sc = new ScaleTransform(1.0, 1.0);
+        var tt = new TranslateTransform(0, 0);
+        var grp = new TransformGroup();
+        grp.Children.Add(sc);
+        grp.Children.Add(tt);
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+        RootBorder.RenderTransform = grp;
+
+        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
+        int fired = 0;
+        fadeOut.Completed += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
+        };
+        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.955, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.955, dur) { EasingFunction = ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, dur) { EasingFunction = ease });
     }
 
     private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 220)
@@ -2776,8 +2845,13 @@ public partial class MainWindow : Window
     {
         if (_settings.Current.MinimizeToTrayOnClose)
         {
-            Hide();
-            _tray?.ShowMinimizedBalloon();
+            PlayWindowCloseAnimation(() =>
+            {
+                Hide();
+                ResetRootTransform();
+                _closingAnimated = false;
+                _tray?.ShowMinimizedBalloon();
+            });
         }
         else
         {
@@ -2794,6 +2868,18 @@ public partial class MainWindow : Window
         if (_isExiting) return;
         _isExiting = true;
         _allowClose = true;
+        if (IsVisible && WindowState != WindowState.Minimized && !_closingAnimated)
+        {
+            PlayWindowCloseAnimation(FinishForceExit);
+        }
+        else
+        {
+            FinishForceExit();
+        }
+    }
+
+    private void FinishForceExit()
+    {
         try { Hide(); } catch { }
         try { _statusTimer.Stop(); } catch { }
         try { _p2pPollTimer.Stop(); } catch { }
@@ -2818,8 +2904,13 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.Current.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
-            Hide();
-            _tray?.ShowMinimizedBalloon();
+            PlayWindowCloseAnimation(() =>
+            {
+                Hide();
+                ResetRootTransform();
+                _closingAnimated = false;
+                _tray?.ShowMinimizedBalloon();
+            });
             return;
         }
         base.OnClosing(e);

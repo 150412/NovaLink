@@ -94,6 +94,8 @@ public class VirtualControlsOverlay extends FrameLayout {
     private OnProfileStateListener stateListener;
 
     private final EditGridCanvas controlsCanvas;
+    private final View bgTouchReceiver;
+    private View.OnTouchListener backgroundTouchListener;
     private final View resizeHandle;
     private final LinearLayout editorTopWrap;
     private LinearLayout editorTopBarRow;
@@ -142,6 +144,18 @@ public class VirtualControlsOverlay extends FrameLayout {
         controlsCanvas.setClipChildren(false);
         controlsCanvas.setClipToPadding(false);
         controlsCanvas.setMotionEventSplittingEnabled(true);
+
+        // Persistent Child 0 inside controlsCanvas: receives background 3D camera / trackpad / touch gestures
+        // as a direct peer of virtual buttons so splitMotionEvents splits fingers cleanly in ANY order!
+        bgTouchReceiver = new View(context);
+        bgTouchReceiver.setClickable(false);
+        bgTouchReceiver.setOnTouchListener((v, ev) -> {
+            if (editMode || backgroundTouchListener == null) return false;
+            return backgroundTouchListener.onTouch(v, ev);
+        });
+        controlsCanvas.addView(bgTouchReceiver, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         addView(controlsCanvas, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -196,6 +210,10 @@ public class VirtualControlsOverlay extends FrameLayout {
 
     public void setOnProfileStateListener(OnProfileStateListener l) {
         this.stateListener = l;
+    }
+
+    public void setBackgroundTouchListener(View.OnTouchListener l) {
+        this.backgroundTouchListener = l;
     }
 
     public void setStreamActive(boolean active) {
@@ -285,16 +303,32 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void showStudioModal(View modal) {
-        dismissStudioModal();
+        dismissStudioModalImmediate();
         activeStudioModal = modal;
         addView(modal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         modal.bringToFront();
+        modal.setAlpha(0f);
+        modal.setTranslationY(dp(22));
+        modal.animate().alpha(1f).translationY(0f).setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+    }
+
+    private void dismissStudioModalImmediate() {
+        if (activeStudioModal != null) {
+            activeStudioModal.animate().cancel();
+            removeView(activeStudioModal);
+            activeStudioModal = null;
+        }
     }
 
     private void dismissStudioModal() {
         if (activeStudioModal != null) {
-            removeView(activeStudioModal);
+            final View closing = activeStudioModal;
             activeStudioModal = null;
+            closing.animate().cancel();
+            closing.animate().alpha(0f).translationY(dp(18)).setDuration(150)
+                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                    .withEndAction(() -> removeView(closing)).start();
         }
     }
 
@@ -386,6 +420,9 @@ public class VirtualControlsOverlay extends FrameLayout {
 
     private void rebuildViews() {
         controlsCanvas.removeAllViews();
+        // Always keep bgTouchReceiver at index 0 so 3D camera / trackpad works even when virtual controls are OFF!
+        controlsCanvas.addView(bgTouchReceiver, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         itemViews.clear();
         controlsCanvas.setAlpha(1.0f);
 
@@ -1768,7 +1805,8 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (editMode) return false;
+            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
+            if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
             int act = ev.getActionMasked();
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
@@ -1912,7 +1950,8 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (editMode) return false;
+            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
+            if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
             int act = ev.getActionMasked();
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
@@ -2065,7 +2104,8 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (editMode) return false;
+            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
+            if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
             int act = ev.getActionMasked();
             switch (act) {
                 case MotionEvent.ACTION_DOWN:

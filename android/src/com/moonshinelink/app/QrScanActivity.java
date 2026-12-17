@@ -79,6 +79,28 @@ public class QrScanActivity extends Activity {
     private Button btnTorch;
     private Button btnClipDetected;
     private String detectedClipLink = null;
+    private android.window.OnBackInvokedCallback backInvokedCallback;
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        finishWithAnim();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void finishWithAnim() {
+        finish();
+        overridePendingTransition(R.anim.page_fade_in, R.anim.page_slide_out_right);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+            try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
+            backInvokedCallback = null;
+        }
+        super.onDestroy();
+    }
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -124,7 +146,13 @@ public class QrScanActivity extends Activity {
         btnBack.setBackground(roundedBg(0xFF163038, 10, 0xFF2B545F));
         btnBack.setPadding(dp(12), dp(6), dp(12), dp(6));
         btnBack.setMinWidth(0); btnBack.setMinimumWidth(0);
-        btnBack.setOnClickListener(v -> finish());
+        btnBack.setOnClickListener(v -> finishWithAnim());
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            backInvokedCallback = this::finishWithAnim;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
+        }
 
         TextView title = new TextView(this);
         title.setText("扫描电脑端二维码");

@@ -281,9 +281,7 @@ public static class Program
                     try { showWindowAckEvent.Set(); } catch { }
                     window.Dispatcher.BeginInvoke(() =>
                     {
-                        window.Show();
-                        window.WindowState = WindowState.Normal;
-                        window.Activate();
+                        window.ShowWithAnimation();
                         window.Topmost = true;
                         window.Topmost = false;
                     });
