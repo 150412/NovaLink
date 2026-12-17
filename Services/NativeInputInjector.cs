@@ -26,6 +26,8 @@ public sealed class NativeInputInjector
     private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
 
+    private const uint CURSOR_SHOWING = 0x00000001;
+
     private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const uint KEYEVENTF_UNICODE = 0x0004;
@@ -130,13 +132,57 @@ public sealed class NativeInputInjector
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
 
+    private void SendAbsolutePixel(int px, int py)
+    {
+        int vLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        int vTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int vWidth = Math.Max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
+        int vHeight = Math.Max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+
+        int absX = (int)Math.Round(((px - vLeft) * 65535.0) / Math.Max(1, vWidth - 1));
+        int absY = (int)Math.Round(((py - vTop) * 65535.0) / Math.Max(1, vHeight - 1));
+
+        var input = new INPUT
+        {
+            type = INPUT_MOUSE,
+            U = new InputUnion
+            {
+                mi = new MOUSEINPUT
+                {
+                    dx = Math.Clamp(absX, 0, 65535),
+                    dy = Math.Clamp(absY, 0, 65535),
+                    dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+                }
+            }
+        };
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+    }
+
     public void SendRelativeMouseOnMonitor(int dx, int dy, int monLeft, int monTop, int monWidth, int monHeight)
     {
-        if (monWidth > 0 && monHeight > 0 && GetCursorPos(out POINT pt))
+        if (dx == 0 && dy == 0) return;
+
+        // When the desktop cursor is visible (normal Windows desktop / browser / Office / 2D apps),
+        // move directly to exact 1:1 pixel (cur + dx, cur + dy) via SendAbsolutePixel.
+        // This completely bypasses Windows OS-level Enhance Pointer Precision (EPP) double-acceleration
+        // that causes fast swipes to overshoot/float, while keeping 100% native hover/drag/cursor feedback.
+        // When the cursor is hidden (locked inside a 3D FPS game), fall back to raw relative MOUSEEVENTF_MOVE.
+        if (monWidth > 0 && monHeight > 0)
         {
-            if (pt.x < monLeft || pt.x >= monLeft + monWidth || pt.y < monTop || pt.y >= monTop + monHeight)
+            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+            if (GetCursorInfo(ref ci) && (ci.flags & CURSOR_SHOWING) != 0)
             {
-                SendAbsoluteMouse(monWidth / 2, monHeight / 2, monWidth, monHeight, monLeft, monTop, monWidth, monHeight);
+                int curX = ci.ptScreenPos.x;
+                int curY = ci.ptScreenPos.y;
+                if (curX < monLeft || curX >= monLeft + monWidth || curY < monTop || curY >= monTop + monHeight)
+                {
+                    curX = monLeft + monWidth / 2;
+                    curY = monTop + monHeight / 2;
+                }
+                int nextX = Math.Clamp(curX + dx, monLeft, monLeft + monWidth - 1);
+                int nextY = Math.Clamp(curY + dy, monTop, monTop + monHeight - 1);
+                SendAbsolutePixel(nextX, nextY);
+                return;
             }
         }
         SendRelativeMouse(dx, dy);
@@ -796,7 +842,19 @@ public sealed class NativeInputInjector
     private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
+    private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hCursor;
+        public POINT ptScreenPos;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT

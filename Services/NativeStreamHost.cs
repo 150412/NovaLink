@@ -966,6 +966,8 @@ public sealed class NativeStreamHost : IDisposable
         private int _baselineDriftCounter;
         private volatile int _fecGroupSize;
         private long _lastActivityMs = Environment.TickCount64;
+        private long _mouseInputSeq;
+        private long _lastMouseInputTickMs;
 
         private readonly record struct QueuedVideoFrame(uint FrameId, long PtsUs, bool IsKeyFrame, bool IsHevc, byte[] AnnexB, long EnqueueTickMs);
 
@@ -1415,6 +1417,8 @@ public sealed class NativeStreamHost : IDisposable
                         short rw = BinaryPrimitives.ReadInt16BigEndian(data.Slice(5, 2));
                         short rh = BinaryPrimitives.ReadInt16BigEndian(data.Slice(7, 2));
                         _host._input.SendAbsoluteMouse(x, y, rw, rh, _monLeft, _monTop, _monWidth, _monHeight);
+                        Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
+                        Interlocked.Increment(ref _mouseInputSeq);
                         break;
                     }
                     case IN_REL_MOUSE when data.Length >= 5:
@@ -1422,16 +1426,22 @@ public sealed class NativeStreamHost : IDisposable
                         short dx = BinaryPrimitives.ReadInt16BigEndian(data.Slice(1, 2));
                         short dy = BinaryPrimitives.ReadInt16BigEndian(data.Slice(3, 2));
                         _host._input.SendRelativeMouseOnMonitor(dx, dy, _monLeft, _monTop, _monWidth, _monHeight);
+                        Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
+                        Interlocked.Increment(ref _mouseInputSeq);
                         break;
                     }
                     case IN_MOUSE_BTN when data.Length >= 3:
                         _host._input.SendMouseButton(data[1], data[2] != 0);
+                        Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
+                        Interlocked.Increment(ref _mouseInputSeq);
                         break;
                     case IN_MOUSE_SCROLL when data.Length >= 5:
                     {
                         short dy = BinaryPrimitives.ReadInt16BigEndian(data.Slice(1, 2));
                         short dx = BinaryPrimitives.ReadInt16BigEndian(data.Slice(3, 2));
                         _host._input.SendMouseScroll(dy, dx);
+                        Volatile.Write(ref _lastMouseInputTickMs, Environment.TickCount64);
+                        Interlocked.Increment(ref _mouseInputSeq);
                         break;
                     }
                     case IN_KEY when data.Length >= 4:
@@ -1914,6 +1924,9 @@ public sealed class NativeStreamHost : IDisposable
                     Usage = ResourceUsage.Staging, CPUAccessFlags = CpuAccessFlags.Read
                 });
                 using var cursorCompositor = new DesktopCursorCompositor();
+                cursorCompositor.InitGpu(device);
+                using var cleanSrv = device.CreateShaderResourceView(cleanBgraTex);
+                using var bgraRtv = device.CreateRenderTargetView(bgraTex);
                 using var bgraView = videoDev.CreateVideoProcessorInputView(bgraTex, vpEnum,
                     new VideoProcessorInputViewDescription { ViewDimension = VideoProcessorInputViewDimension.Texture2D });
 
@@ -2023,25 +2036,32 @@ public sealed class NativeStreamHost : IDisposable
                     int consecutiveInputErrors = 0;
                     double lastEncodeMs = -1000.0;
                     double lastMotionMs = 0.0;
-                    double minFrameGapMs = frameIntervalMs * 0.72;
+                    double minFrameGapMs = frameIntervalMs * 0.80;
+                    long seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
                         pipelineStage = "capture";
-                        // Phase-locked frame-arrival capture pacer with deep idle sleep:
-                        // Active motion -> full 120Hz (<0.2ms wakeup). Static screen -> rests in DXGI kernel wait (~0.1% CPU, 80%+ GPU drop)!
+                        // Phase-locked frame-arrival capture pacer with instant mouse wakeup & deep idle sleep:
+                        // Active motion or mouse movement -> locked 120Hz (<1ms wakeup). Static screen -> DXGI kernel wait (~0.1% CPU)!
                         bool gotFreshInWait = false;
-                        bool isStaticIdle = hasFirstCapture && !_forceKeyFrame && (sw.Elapsed.TotalMilliseconds - lastMotionMs) > 250.0;
+                        bool recentMouse = (Environment.TickCount64 - Volatile.Read(ref _lastMouseInputTickMs)) < 350;
+                        bool isStaticIdle = hasFirstCapture && !_forceKeyFrame && !recentMouse && (sw.Elapsed.TotalMilliseconds - lastMotionMs) > 250.0;
                         while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                         {
                             double remMs = nextTickMs - sw.Elapsed.TotalMilliseconds;
                             if (remMs <= 0.4) break;
+                            if (Interlocked.Read(ref _mouseInputSeq) != seenMouseSeq
+                                && (sw.Elapsed.TotalMilliseconds - lastEncodeMs) >= minFrameGapMs)
+                            {
+                                break;
+                            }
                             if (dup == null)
                             {
-                                if (remMs > 1.5) Thread.Sleep((int)Math.Min(remMs - 0.5, 16));
+                                if (remMs > 1.5) Thread.Sleep((int)Math.Min(remMs - 0.5, recentMouse ? 2 : 16));
                                 else Thread.Yield();
                                 continue;
                             }
-                            uint maxWaitSlice = isStaticIdle ? 16u : 10u;
+                            uint maxWaitSlice = recentMouse ? 2u : (isStaticIdle ? 16u : 8u);
                             uint acqTimeout = (uint)Math.Clamp((int)Math.Ceiling(remMs), 1, (int)maxWaitSlice);
                             var hrWait = dup.AcquireNextFrame(acqTimeout, out OutduplFrameInfo fiW, out IDXGIResource? resW);
                             if (hrWait.Success && resW != null)
@@ -2170,7 +2190,8 @@ public sealed class NativeStreamHost : IDisposable
                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                         }
 
-                        // Query Windows hardware cursor so Trackpad & desktop mouse are ALWAYS crisp & 120Hz smooth!
+                        // Query Windows hardware cursor so Trackpad & desktop mouse are ALWAYS crisp & locked 120Hz!
+                        seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                         var curState = cursorCompositor.QueryState(_monLeft, _monTop, (int)srcW, (int)srcH);
                         bool cursorChanged = curState.Visible != lastCurVis
                             || (curState.Visible && (curState.DrawX != lastCurX || curState.DrawY != lastCurY || curState.Handle != lastCurHandle));
@@ -2183,14 +2204,17 @@ public sealed class NativeStreamHost : IDisposable
                             gotFresh = true;
                         }
 
-                        // Adaptive idle duplicate skip:
-                        // Active motion (screen OR mouse cursor!) -> full 120Hz (0ms delay). Static screen -> 30fps polish for 250ms, then ~8fps keep-alive!
+                        // Adaptive idle duplicate skip with drift-free phase-locked 120Hz cadence:
                         if (gotFresh)
                         {
                             lastMotionMs = nowMs;
-                            nextTickMs = nowMs + frameIntervalMs;
+                            nextTickMs += frameIntervalMs;
+                            if (nowMs - nextTickMs > frameIntervalMs * 2.0 || nextTickMs <= nowMs)
+                            {
+                                nextTickMs = nowMs + frameIntervalMs;
+                            }
                         }
-                        else if (hasFirstCapture && !_forceKeyFrame && dup != null)
+                        else if (hasFirstCapture && !_forceKeyFrame && dup != null && !recentMouse)
                         {
                             double idleMs = nowMs - lastMotionMs;
                             double requiredGapMs = idleMs <= 250.0 ? 33.0 : 120.0;
@@ -2207,13 +2231,13 @@ public sealed class NativeStreamHost : IDisposable
                         }
                         lastEncodeMs = nowMs;
 
-                        // Composite clean desktop + hardware mouse cursor onto bgraTex (pure GPU copy + tiny <=64x64 patch!)
+                        // Composite clean desktop + hardware mouse cursor onto bgraTex (100% async GPU shader, ZERO Map stall!)
                         if (hasFirstCapture && (gotFresh || cursorChanged || !hasCompositedOnce))
                         {
                             ctx.CopyResource(bgraTex, cleanBgraTex);
                             if (curState.Visible)
                             {
-                                cursorCompositor.CompositeOntoTexture(ctx, cleanBgraTex, bgraTex, cursorBgStaging, curState, (int)srcW, (int)srcH);
+                                cursorCompositor.CompositeOntoTexture(ctx, cleanBgraTex, bgraTex, cleanSrv, bgraRtv, cursorBgStaging, curState, (int)srcW, (int)srcH);
                             }
                             hasCompositedOnce = true;
                         }
@@ -2934,6 +2958,95 @@ public sealed class NativeStreamHost : IDisposable
         private readonly byte[] _xorMap = new byte[MAX_CUR * MAX_CUR];
         private readonly byte[] _patchBuf = new byte[MAX_CUR * MAX_CUR * 4];
 
+        // Pure-GPU zero-stall cursor compositing resources (compiled once via Windows inbox d3dcompiler_47.dll)
+        private bool _gpuReady;
+        private bool _gpuCursorDirty = true;
+        private ID3D11VertexShader? _vs;
+        private ID3D11PixelShader? _ps;
+        private ID3D11Texture2D? _curColorTex;
+        private ID3D11ShaderResourceView? _curColorSrv;
+        private ID3D11Texture2D? _curXorTex;
+        private ID3D11ShaderResourceView? _curXorSrv;
+        private ID3D11Buffer? _curCb;
+        private readonly ID3D11RenderTargetView[] _rtvArr = new ID3D11RenderTargetView[1];
+        private readonly Vortice.Mathematics.Viewport[] _vpArr = new Vortice.Mathematics.Viewport[1];
+        private readonly ID3D11ShaderResourceView[] _srvArr = new ID3D11ShaderResourceView[3];
+        private readonly ID3D11ShaderResourceView[] _nullSrvArr = new ID3D11ShaderResourceView[3];
+        private readonly ID3D11Buffer[] _cbArr = new ID3D11Buffer[1];
+
+        private const string CursorHlsl = @"
+struct VSOut { float4 pos : SV_Position; };
+VSOut VS(uint id : SV_VertexID) {
+    VSOut o;
+    float2 p = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? -1.0 : 1.0);
+    o.pos = float4(p, 0.0, 1.0);
+    return o;
+}
+Texture2D<float4> cleanTex : register(t0);
+Texture2D<float4> curColor : register(t1);
+Texture2D<float>  curXor   : register(t2);
+cbuffer CurCB : register(b0) { int4 curOrigin; };
+float4 PS(float4 pos : SV_Position) : SV_Target {
+    int px = (int)pos.x;
+    int py = (int)pos.y;
+    float4 bg = cleanTex.Load(int3(px, py, 0));
+    int3 cp = int3(px - curOrigin.x, py - curOrigin.y, 0);
+    float4 c = curColor.Load(cp);
+    float x = curXor.Load(cp);
+    if (x > 0.5) return float4(1.0 - bg.rgb, 1.0);
+    return float4(saturate(c.rgb + bg.rgb * (1.0 - c.a)), 1.0);
+}
+";
+
+        public unsafe void InitGpu(ID3D11Device device)
+        {
+            try
+            {
+                int hrVs = D3DCompile(CursorHlsl, (nuint)CursorHlsl.Length, null, IntPtr.Zero, IntPtr.Zero, "VS", "vs_4_0", 0, 0, out IntPtr vsCode, out IntPtr vsErr);
+                if (vsErr != IntPtr.Zero) new Blob(vsErr).Dispose();
+                if (hrVs != 0 || vsCode == IntPtr.Zero) return;
+
+                int hrPs = D3DCompile(CursorHlsl, (nuint)CursorHlsl.Length, null, IntPtr.Zero, IntPtr.Zero, "PS", "ps_4_0", 0, 0, out IntPtr psCode, out IntPtr psErr);
+                if (psErr != IntPtr.Zero) new Blob(psErr).Dispose();
+                if (hrPs != 0 || psCode == IntPtr.Zero)
+                {
+                    new Blob(vsCode).Dispose();
+                    return;
+                }
+
+                using (var vsBlob = new Blob(vsCode))
+                using (var psBlob = new Blob(psCode))
+                {
+                    _vs = device.CreateVertexShader((void*)vsBlob.BufferPointer, vsBlob.BufferSize, null);
+                    _ps = device.CreatePixelShader((void*)psBlob.BufferPointer, psBlob.BufferSize, null);
+                }
+
+                _curColorTex = device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = MAX_CUR, Height = MAX_CUR, MipLevels = 1, ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm, SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Default, BindFlags = BindFlags.ShaderResource
+                });
+                _curColorSrv = device.CreateShaderResourceView(_curColorTex);
+
+                _curXorTex = device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = MAX_CUR, Height = MAX_CUR, MipLevels = 1, ArraySize = 1,
+                    Format = Format.R8_UNorm, SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Default, BindFlags = BindFlags.ShaderResource
+                });
+                _curXorSrv = device.CreateShaderResourceView(_curXorTex);
+
+                _curCb = device.CreateBuffer(16u, BindFlags.ConstantBuffer, ResourceUsage.Default);
+                _gpuCursorDirty = true;
+                _gpuReady = true;
+            }
+            catch
+            {
+                _gpuReady = false;
+            }
+        }
+
         public CursorState QueryState(int monLeft, int monTop, int srcW, int srcH)
         {
             var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
@@ -2960,6 +3073,8 @@ public sealed class NativeStreamHost : IDisposable
             ID3D11DeviceContext ctx,
             ID3D11Texture2D cleanTex,
             ID3D11Texture2D targetTex,
+            ID3D11ShaderResourceView cleanSrv,
+            ID3D11RenderTargetView targetRtv,
             ID3D11Texture2D staging64,
             CursorState st,
             int srcW,
@@ -2974,6 +3089,58 @@ public sealed class NativeStreamHost : IDisposable
             int pw = dstX1 - dstX0;
             int ph = dstY1 - dstY0;
             if (pw <= 0 || ph <= 0) return;
+
+            if (_gpuReady && _vs != null && _ps != null && _curColorTex != null && _curColorSrv != null
+                && _curXorTex != null && _curXorSrv != null && _curCb != null)
+            {
+                if (_gpuCursorDirty)
+                {
+                    var curBox = new Vortice.Mathematics.Box(0, 0, 0, _curW, _curH, 1);
+                    fixed (byte* pCol = _premulBgra)
+                    fixed (byte* pXor = _xorMap)
+                    {
+                        ctx.UpdateSubresource(_curColorTex, 0, curBox, (IntPtr)pCol, (uint)(_curW * 4), 0);
+                        ctx.UpdateSubresource(_curXorTex, 0, curBox, (IntPtr)pXor, (uint)_curW, 0);
+                    }
+                    _gpuCursorDirty = false;
+                }
+
+                int* cbData = stackalloc int[4];
+                cbData[0] = st.DrawX;
+                cbData[1] = st.DrawY;
+                cbData[2] = _curW;
+                cbData[3] = _curH;
+                ctx.UpdateSubresource(_curCb, 0, null, (IntPtr)cbData, 16u, 0);
+
+                _rtvArr[0] = targetRtv;
+                ctx.OMSetRenderTargets(1, _rtvArr, null);
+                ctx.OMSetBlendState(null, null, uint.MaxValue);
+                ctx.OMSetDepthStencilState(null, 0);
+                ctx.RSSetState(null);
+
+                _vpArr[0] = new Vortice.Mathematics.Viewport(dstX0, dstY0, pw, ph, 0f, 1f);
+                ctx.RSSetViewports(1, _vpArr);
+
+                ctx.IASetInputLayout(null);
+                ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleStrip);
+                ctx.VSSetShader(_vs, null, 0);
+                ctx.PSSetShader(_ps, null, 0);
+
+                _srvArr[0] = cleanSrv;
+                _srvArr[1] = _curColorSrv;
+                _srvArr[2] = _curXorSrv;
+                ctx.PSSetShaderResources(0, 3, _srvArr);
+
+                _cbArr[0] = _curCb;
+                ctx.PSSetConstantBuffers(0, 1, _cbArr);
+
+                ctx.Draw(4, 0);
+
+                // Unbind immediately to avoid D3D11 SRV/RTV hazards on subsequent VideoProcessorBlt / CopyResource
+                ctx.PSSetShaderResources(0, 3, _nullSrvArr);
+                ctx.UnsetRenderTargets();
+                return;
+            }
 
             int srcOffX = dstX0 - st.DrawX;
             int srcOffY = dstY0 - st.DrawY;
@@ -3092,7 +3259,7 @@ public sealed class NativeStreamHost : IDisposable
                     else if (b0 >= 240 && g0 >= 240 && r0 >= 240 && b1 <= 15 && g1 <= 15 && r1 <= 15)
                     {
                         _alphaMap[i] = 0;
-                        _xorMap[i] = 1;
+                        _xorMap[i] = 255;
                     }
                     else
                     {
@@ -3106,6 +3273,7 @@ public sealed class NativeStreamHost : IDisposable
                         _premulBgra[o + 3] = (byte)a;
                     }
                 }
+                _gpuCursorDirty = true;
             }
             catch
             {
@@ -3148,7 +3316,24 @@ public sealed class NativeStreamHost : IDisposable
             return pixels;
         }
 
-        public void Dispose() { }
+        public void Dispose()
+        {
+            _gpuReady = false;
+            try { _curCb?.Dispose(); } catch { }
+            try { _curXorSrv?.Dispose(); } catch { }
+            try { _curXorTex?.Dispose(); } catch { }
+            try { _curColorSrv?.Dispose(); } catch { }
+            try { _curColorTex?.Dispose(); } catch { }
+            try { _ps?.Dispose(); } catch { }
+            try { _vs?.Dispose(); } catch { }
+        }
+
+        [DllImport("d3dcompiler_47.dll", CallingConvention = CallingConvention.Winapi, ExactSpelling = true)]
+        private static extern int D3DCompile(
+            [MarshalAs(UnmanagedType.LPStr)] string srcData, nuint srcDataSize,
+            [MarshalAs(UnmanagedType.LPStr)] string? sourceName, IntPtr defines, IntPtr include,
+            [MarshalAs(UnmanagedType.LPStr)] string entryPoint, [MarshalAs(UnmanagedType.LPStr)] string target,
+            uint flags1, uint flags2, out IntPtr code, out IntPtr errorMsgs);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int x, y; }

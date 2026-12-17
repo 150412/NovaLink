@@ -1589,7 +1589,7 @@ public class MainActivity extends Activity {
         brandName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         brandName.setTypeface(null, Typeface.BOLD);
         TextView brandTag = new TextView(this);
-        brandTag.setText("v1.0.07 · 零VPN 2K 120Hz 超低延迟直连");
+        brandTag.setText("v1.12.17 · 零VPN 2K 120Hz 超低延迟直连");
         brandTag.setTextColor(cAccent);
         brandTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         brandTag.setPadding(0, dp(3), 0, 0);
@@ -1663,7 +1663,7 @@ public class MainActivity extends Activity {
         refreshSettingsWidgets();
 
         TextView verTv = new TextView(this);
-        verTv.setText("星驰远控 NovaLink v1.0.07 · 适配 " + phoneNativeW + "×" + phoneNativeH);
+        verTv.setText("星驰远控 NovaLink v1.12.17 · 适配 " + phoneNativeW + "×" + phoneNativeH);
         verTv.setTextColor(cSubText);
         verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         verTv.setGravity(Gravity.CENTER);

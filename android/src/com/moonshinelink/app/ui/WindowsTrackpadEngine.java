@@ -241,8 +241,10 @@ public final class WindowsTrackpadEngine {
     private int maxFingers = 0;
     private float maxDisp = 0f;
 
-    // Sub-pixel cursor remainder
+    // Sub-pixel cursor remainder & time-normalized velocity smoothing
     private float remX = 0f, remY = 0f;
+    private long lastMoveEventTimeMs = 0L;
+    private float smoothVelDpMs = 0f;
 
     // Click / Double-tap / Triple-tap / Long-Press / Drag Lock state
     private long lastSingleTapUpMs = 0L;
@@ -344,6 +346,8 @@ public final class WindowsTrackpadEngine {
                 maxDisp = 0f;
                 remX = 0f;
                 remY = 0f;
+                lastMoveEventTimeMs = ev.getEventTime();
+                smoothVelDpMs = 0f;
 
                 if (dragLockPending) {
                     cancelDragLockTimer();
@@ -466,7 +470,9 @@ public final class WindowsTrackpadEngine {
                                 notifyFeedback("双击拖拽中", false);
                                 int pIdx = ev.findPointerIndex(primaryPointerId);
                                 if (pIdx >= 0) {
-                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY);
+                                    lastMoveEventTimeMs = ev.getEventTime();
+                                    smoothVelDpMs = 0f;
+                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY, ev.getEventTime());
                                 }
                             }
                         } else if (dragActive && dragContinuation) {
@@ -475,7 +481,9 @@ public final class WindowsTrackpadEngine {
                                 state = State.CURSOR_MOVE;
                                 int pIdx = ev.findPointerIndex(primaryPointerId);
                                 if (pIdx >= 0) {
-                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY);
+                                    lastMoveEventTimeMs = ev.getEventTime();
+                                    smoothVelDpMs = 0f;
+                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY, ev.getEventTime());
                                 }
                             }
                         } else if (maxDisp > dp(7)) {
@@ -483,9 +491,11 @@ public final class WindowsTrackpadEngine {
                             state = State.CURSOR_MOVE;
                             int pIdx = ev.findPointerIndex(primaryPointerId);
                             if (pIdx >= 0) {
+                                lastMoveEventTimeMs = ev.getEventTime();
+                                smoothVelDpMs = 0f;
                                 float dx0 = ev.getX(pIdx) - primaryDownX;
                                 float dy0 = ev.getY(pIdx) - primaryDownY;
-                                emitAcceleratedCursorDelta(dx0, dy0);
+                                emitAcceleratedCursorDelta(dx0, dy0, ev.getEventTime());
                             }
                         }
                     } else if (count == 2 && maxFingers == 2) {
@@ -528,7 +538,7 @@ public final class WindowsTrackpadEngine {
                         float prevY = getPrevLastY(primaryPointerId, currY);
                         float dxRaw = currX - prevX;
                         float dyRaw = currY - prevY;
-                        emitAcceleratedCursorDelta(dxRaw, dyRaw);
+                        emitAcceleratedCursorDelta(dxRaw, dyRaw, ev.getEventTime());
                         if (dragFromLongPress && !dragContinuationMoved
                                 && Math.hypot(currX - longPressLockX, currY - longPressLockY) > dp(6)) {
                             dragContinuationMoved = true;
@@ -779,21 +789,34 @@ public final class WindowsTrackpadEngine {
         state = State.IDLE;
         clearPointers();
         primaryPointerId = MotionEvent.INVALID_POINTER_ID;
+        lastMoveEventTimeMs = 0L;
+        smoothVelDpMs = 0f;
     }
 
-    private void emitAcceleratedCursorDelta(float dxRaw, float dyRaw) {
-        float speedDp = (float) Math.hypot(dxRaw, dyRaw) / density;
+    private void emitAcceleratedCursorDelta(float dxRaw, float dyRaw, long eventTimeMs) {
+        long dtMs = (lastMoveEventTimeMs > 0L)
+                ? Math.max(4L, Math.min(32L, eventTimeMs - lastMoveEventTimeMs))
+                : 8L;
+        lastMoveEventTimeMs = eventTimeMs;
+
+        float distDp = (float) Math.hypot(dxRaw, dyRaw) / density;
+        float instVel = distDp / (float) dtMs; // physical finger speed in dp/ms
+        smoothVelDpMs = smoothVelDpMs * 0.45f + instVel * 0.55f;
+
         float accel;
         if (!config.pointerAcceleration) {
             accel = 1.0f;
-        } else if (speedDp < 1.2f) {
-            accel = 0.72f;
-        } else if (speedDp < 7.0f) {
-            accel = 0.72f + ((speedDp - 1.2f) / 5.8f) * (1.55f - 0.72f);
+        } else if (smoothVelDpMs < 0.22f) {
+            accel = 0.78f;
+        } else if (smoothVelDpMs < 1.05f) {
+            accel = 0.78f + ((smoothVelDpMs - 0.22f) / 0.83f) * (1.15f - 0.78f);
         } else {
-            accel = 1.55f + Math.min(1.05f, (speedDp - 7.0f) * 0.085f);
+            // Soft sublinear saturation capped at 1.60x: crisp fast flicks with ZERO floaty overshoot
+            accel = 1.15f + Math.min(0.45f, (float) Math.sqrt((smoothVelDpMs - 1.05f) * 0.35f) * 0.45f);
         }
-        float gain = config.cursorSpeed * accel;
+
+        float densityScale = Math.max(0.65f, Math.min(1.45f, 2.65f / density));
+        float gain = config.cursorSpeed * densityScale * accel;
         remX += dxRaw * gain;
         remY += dyRaw * gain;
         int ix = Math.round(remX);
