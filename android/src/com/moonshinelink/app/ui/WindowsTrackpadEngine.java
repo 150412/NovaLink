@@ -47,6 +47,11 @@ public final class WindowsTrackpadEngine {
     public static final byte GESTURE_BROWSER_BACK     = 22;
     public static final byte GESTURE_BROWSER_FWD      = 23;
 
+    // Drag gesture modes
+    public static final int DRAG_MODE_DOUBLE_TAP = 0; // 双击拖拽 (Windows Precision Touchpad native deferred-Tap-1)
+    public static final int DRAG_MODE_LONG_PRESS = 1; // 长按拖拽 (320ms stationary press -> haptic lock, 0ms click lag)
+    public static final int DRAG_MODE_OFF        = 2; // 关闭单指手势拖拽
+
     // Windows 11 Touchpad swipe presets
     public static final int SWIPE_NONE            = 0;
     public static final int SWIPE_SWITCH_APPS     = 1; // Up: TaskView, Down: Desktop, L/R: Switch Apps
@@ -73,7 +78,7 @@ public final class WindowsTrackpadEngine {
         public float cursorSpeed = 1.5f;
         public boolean pointerAcceleration = true;
         public boolean singleFingerTap = true;
-        public boolean doubleTapDrag = true;
+        public int dragMode = DRAG_MODE_DOUBLE_TAP;
         public boolean dragLock = true;
         public boolean twoFingerRightClick = true;
         public boolean bottomRightClick = false;
@@ -91,7 +96,7 @@ public final class WindowsTrackpadEngine {
             cursorSpeed = 1.5f;
             pointerAcceleration = true;
             singleFingerTap = true;
-            doubleTapDrag = true;
+            dragMode = DRAG_MODE_DOUBLE_TAP;
             dragLock = true;
             twoFingerRightClick = true;
             bottomRightClick = false;
@@ -112,7 +117,12 @@ public final class WindowsTrackpadEngine {
             c.cursorSpeed = Math.max(0.5f, Math.min(3.5f, sp.getFloat("tp_cursor_speed", 1.5f)));
             c.pointerAcceleration = sp.getBoolean("tp_pointer_accel", true);
             c.singleFingerTap = sp.getBoolean("tp_single_tap", true);
-            c.doubleTapDrag = sp.getBoolean("tp_double_tap_drag", true);
+            if (sp.contains("tp_drag_mode")) {
+                int dm = sp.getInt("tp_drag_mode", DRAG_MODE_DOUBLE_TAP);
+                c.dragMode = (dm >= 0 && dm <= 2) ? dm : DRAG_MODE_DOUBLE_TAP;
+            } else {
+                c.dragMode = sp.getBoolean("tp_double_tap_drag", true) ? DRAG_MODE_DOUBLE_TAP : DRAG_MODE_OFF;
+            }
             c.dragLock = sp.getBoolean("tp_drag_lock", true);
             c.twoFingerRightClick = sp.getBoolean("tp_two_right_click", true);
             c.bottomRightClick = sp.getBoolean("tp_bottom_right_click", false);
@@ -134,7 +144,8 @@ public final class WindowsTrackpadEngine {
                     .putFloat("tp_cursor_speed", cursorSpeed)
                     .putBoolean("tp_pointer_accel", pointerAcceleration)
                     .putBoolean("tp_single_tap", singleFingerTap)
-                    .putBoolean("tp_double_tap_drag", doubleTapDrag)
+                    .putInt("tp_drag_mode", dragMode)
+                    .putBoolean("tp_double_tap_drag", dragMode == DRAG_MODE_DOUBLE_TAP)
                     .putBoolean("tp_drag_lock", dragLock)
                     .putBoolean("tp_two_right_click", twoFingerRightClick)
                     .putBoolean("tp_bottom_right_click", bottomRightClick)
@@ -148,6 +159,25 @@ public final class WindowsTrackpadEngine {
                     .putInt("tp_4f_tap", fourFingerTap)
                     .putBoolean("tp_gesture_hud", gestureHudEnabled)
                     .apply();
+        }
+
+        public static String dragModeLabel(int mode) {
+            switch (mode) {
+                case DRAG_MODE_LONG_PRESS: return "长按拖拽";
+                case DRAG_MODE_OFF: return "关闭";
+                default: return "双击拖拽";
+            }
+        }
+
+        public static String dragModeDesc(int mode) {
+            switch (mode) {
+                case DRAG_MODE_LONG_PRESS:
+                    return "单指原地按住约 0.32 秒震动后即可拖动窗口或框选，单击零延迟";
+                case DRAG_MODE_OFF:
+                    return "关闭单指手势拖拽，仅保留点击与双指/三指/四指手势";
+                default:
+                    return "轻触两下且第二下不松手即可拖动窗口或框选（不会误触发双击打开）";
+            }
         }
 
         public static String swipePresetLabel(int preset) {
@@ -214,11 +244,21 @@ public final class WindowsTrackpadEngine {
     // Sub-pixel cursor remainder
     private float remX = 0f, remY = 0f;
 
-    // Click / Double-tap / Triple-tap / Drag Lock state
+    // Click / Double-tap / Triple-tap / Long-Press / Drag Lock state
     private long lastSingleTapUpMs = 0L;
     private float lastSingleTapX = 0f, lastSingleTapY = 0f;
+    private long lastDoubleClickUpMs = 0L;
+    private boolean deferredTap1Pending = false;
+    private long deferredTap1TimeMs = 0L;
+    private float deferredTap1X = 0f, deferredTap1Y = 0f;
+    private Runnable deferredTap1Runnable = null;
+    private Runnable pendingSecondClickRunnable = null;
+    private Runnable longPressDragRunnable = null;
     private boolean dragActive = false;
     private boolean dragMoved = false;
+    private boolean dragFromDeferredTap1 = false;
+    private boolean dragFromLongPress = false;
+    private float longPressLockX = 0f, longPressLockY = 0f;
     private boolean dragContinuation = false;
     private boolean dragContinuationMoved = false;
     private boolean dragLockPending = false;
@@ -289,6 +329,8 @@ public final class WindowsTrackpadEngine {
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 stopInertia();
+                cancelLongPressTimer();
+                flushPendingSecondClick();
                 clearPointers();
                 int pid = ev.getPointerId(0);
                 float x = ev.getX(0);
@@ -308,20 +350,51 @@ public final class WindowsTrackpadEngine {
                     dragActive = true;
                     dragContinuation = true;
                     dragContinuationMoved = false;
-                } else if (config.doubleTapDrag
-                        && (now - lastSingleTapUpMs) < 270
-                        && Math.hypot(x - lastSingleTapX, y - lastSingleTapY) < dp(36)) {
-                    flushPendingTapUp();
-                    listener.onMouseButton(true, (byte) 0x01);
-                    dragActive = true;
-                    dragMoved = false;
-                    dragContinuation = false;
+                    dragFromDeferredTap1 = false;
+                    dragFromLongPress = false;
+                } else if (config.dragMode == DRAG_MODE_DOUBLE_TAP) {
+                    if (deferredTap1Pending) {
+                        cancelDeferredTap1NoFire();
+                        if ((now - deferredTap1TimeMs) < 360
+                                && Math.hypot(x - deferredTap1X, y - deferredTap1Y) < dp(68)) {
+                            // Genuine Windows PTP Double-Tap-and-Drag: send ONLY ONE LEFT DOWN (zero premature WM_LBUTTONDBLCLK!)
+                            flushPendingTapUp();
+                            listener.onMouseButton(true, (byte) 0x01);
+                            dragActive = true;
+                            dragMoved = false;
+                            dragFromDeferredTap1 = true;
+                            dragFromLongPress = false;
+                            dragContinuation = false;
+                            dragContinuationMoved = false;
+                        } else {
+                            // User tapped once then immediately touched far away -> flush Tap 1 click before moving
+                            fireClick((byte) 0x01, 35);
+                        }
+                    } else if ((now - lastSingleTapUpMs) < 380
+                            && (now - lastDoubleClickUpMs) > 320
+                            && Math.hypot(x - lastSingleTapX, y - lastSingleTapY) < dp(68)) {
+                        // Fallback for slightly slower double-tap-drag (235ms-380ms)
+                        flushPendingTapUp();
+                        listener.onMouseButton(true, (byte) 0x01);
+                        dragActive = true;
+                        dragMoved = false;
+                        dragFromDeferredTap1 = false;
+                        dragFromLongPress = false;
+                        dragContinuation = false;
+                        dragContinuationMoved = false;
+                    }
+                } else if (config.dragMode == DRAG_MODE_LONG_PRESS) {
+                    startLongPressTimer();
                 }
                 state = State.UNDECIDED;
                 return true;
             }
 
             case MotionEvent.ACTION_POINTER_DOWN: {
+                cancelLongPressTimer();
+                if (deferredTap1Pending) {
+                    flushDeferredTap1Now();
+                }
                 int idx = ev.getActionIndex();
                 int pid = ev.getPointerId(idx);
                 addOrUpdatePointerDown(pid, ev.getX(idx), ev.getY(idx));
@@ -369,6 +442,9 @@ public final class WindowsTrackpadEngine {
 
             case MotionEvent.ACTION_MOVE: {
                 updateAllPointersMove(ev);
+                if (!dragActive && maxDisp > dp(8)) {
+                    cancelLongPressTimer();
+                }
 
                 if (state == State.COOLDOWN_UNTIL_UP
                         || state == State.THREE_SWIPE_LATCHED
@@ -380,12 +456,30 @@ public final class WindowsTrackpadEngine {
 
                 if (state == State.UNDECIDED) {
                     if (count == 1 && maxFingers == 1) {
-                        if (dragActive && !dragMoved && maxDisp > dp(7)) {
-                            dragMoved = true;
-                            dragContinuationMoved = true;
-                            notifyFeedback("拖拽中", false);
-                        }
-                        if (maxDisp > dp(5)) {
+                        if (dragActive && !dragContinuation && !dragFromLongPress) {
+                            // Tap 2 of Double-Tap-and-Drag: hold cursor steady for 8dp so quick double-clicks never slip,
+                            // then immediately start smooth drag!
+                            if (maxDisp > dp(8)) {
+                                dragMoved = true;
+                                dragContinuationMoved = true;
+                                state = State.CURSOR_MOVE;
+                                notifyFeedback("双击拖拽中", false);
+                                int pIdx = ev.findPointerIndex(primaryPointerId);
+                                if (pIdx >= 0) {
+                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY);
+                                }
+                            }
+                        } else if (dragActive && dragContinuation) {
+                            if (maxDisp > dp(5)) dragContinuationMoved = true;
+                            if (maxDisp > dp(3)) {
+                                state = State.CURSOR_MOVE;
+                                int pIdx = ev.findPointerIndex(primaryPointerId);
+                                if (pIdx >= 0) {
+                                    emitAcceleratedCursorDelta(ev.getX(pIdx) - primaryDownX, ev.getY(pIdx) - primaryDownY);
+                                }
+                            }
+                        } else if (maxDisp > dp(7)) {
+                            cancelLongPressTimer();
                             state = State.CURSOR_MOVE;
                             int pIdx = ev.findPointerIndex(primaryPointerId);
                             if (pIdx >= 0) {
@@ -428,15 +522,22 @@ public final class WindowsTrackpadEngine {
                         setPointerLast(primaryPointerId, ev.getX(0), ev.getY(0));
                     }
                     if (pIdx >= 0) {
-                        float prevX = getPrevLastX(primaryPointerId, ev.getX(pIdx));
-                        float prevY = getPrevLastY(primaryPointerId, ev.getY(pIdx));
-                        float dxRaw = ev.getX(pIdx) - prevX;
-                        float dyRaw = ev.getY(pIdx) - prevY;
+                        float currX = ev.getX(pIdx);
+                        float currY = ev.getY(pIdx);
+                        float prevX = getPrevLastX(primaryPointerId, currX);
+                        float prevY = getPrevLastY(primaryPointerId, currY);
+                        float dxRaw = currX - prevX;
+                        float dyRaw = currY - prevY;
                         emitAcceleratedCursorDelta(dxRaw, dyRaw);
-                        if (dragActive && !dragMoved && maxDisp > dp(7)) {
+                        if (dragFromLongPress && !dragContinuationMoved
+                                && Math.hypot(currX - longPressLockX, currY - longPressLockY) > dp(6)) {
+                            dragContinuationMoved = true;
+                        } else if (dragContinuation && !dragContinuationMoved && maxDisp > dp(5)) {
+                            dragContinuationMoved = true;
+                        } else if (dragActive && !dragMoved && maxDisp > dp(8)) {
                             dragMoved = true;
                             dragContinuationMoved = true;
-                            notifyFeedback("拖拽中", false);
+                            notifyFeedback("双击拖拽中", false);
                         }
                     }
                     return true;
@@ -575,35 +676,57 @@ public final class WindowsTrackpadEngine {
             }
 
             case MotionEvent.ACTION_UP: {
+                cancelLongPressTimer();
                 endPinchIfOpen();
                 endAppSwitchIfOpen();
 
                 if (dragActive) {
-                    if (dragContinuation && !dragContinuationMoved && (now - downTimeMs) < 200) {
+                    if (dragContinuation && !dragContinuationMoved && (now - downTimeMs) < 210) {
                         releaseDragNow();
+                    } else if (dragFromLongPress) {
+                        if (config.dragLock && dragContinuationMoved) {
+                            startDragLockTimer();
+                            notifyFeedback("拖拽锁定", false);
+                        } else {
+                            releaseDragNow();
+                        }
                     } else if (!dragMoved) {
-                        // Crisp 0ms double-click / triple-click release!
+                        boolean wasDeferred = dragFromDeferredTap1;
+                        long holdDt = now - downTimeMs;
                         releaseDragNow();
-                        lastSingleTapUpMs = now;
-                        lastSingleTapX = primaryDownX;
-                        lastSingleTapY = primaryDownY;
+                        if (wasDeferred && holdDt < 250) {
+                            // Genuine Double-Click: Tap 2 down/up completed Click 1, now fire Click 2!
+                            lastDoubleClickUpMs = now;
+                            scheduleSecondClickForDoubleClick();
+                        } else if (holdDt < 250) {
+                            lastSingleTapUpMs = now;
+                            lastSingleTapX = primaryDownX;
+                            lastSingleTapY = primaryDownY;
+                        }
                     } else if (config.dragLock) {
                         startDragLockTimer();
+                        notifyFeedback("拖拽锁定", false);
                     } else {
                         releaseDragNow();
                     }
-                } else if (state == State.UNDECIDED || state == State.THREE_PENDING || state == State.FOUR_PENDING) {
+                } else if (state == State.UNDECIDED || state == State.THREE_PENDING || state == State.FOUR_PENDING
+                        || (state == State.CURSOR_MOVE && maxFingers == 1 && (now - downTimeMs) < 160 && maxDisp < dp(11))) {
                     long dt = now - downTimeMs;
-                    if (maxFingers == 1 && dt < 230 && maxDisp < dp(11)) {
+                    if (maxFingers == 1 && dt < 260 && maxDisp < dp(12)) {
                         if (config.bottomRightClick && viewW > 0 && viewH > 0
                                 && primaryDownX >= viewW * 0.78f && primaryDownY >= viewH * 0.76f) {
                             fireClick((byte) 0x03, 45);
                             notifyFeedback("右下角右键", false);
                         } else if (config.singleFingerTap) {
-                            fireClick((byte) 0x01, 42);
-                            lastSingleTapUpMs = now;
-                            lastSingleTapX = primaryDownX;
-                            lastSingleTapY = primaryDownY;
+                            if (config.dragMode == DRAG_MODE_DOUBLE_TAP && (now - lastDoubleClickUpMs) > 320) {
+                                // Defer Tap 1 by 235ms so Tap 2 can start a pure Drag without triggering WM_LBUTTONDBLCLK
+                                scheduleDeferredTap1(now, primaryDownX, primaryDownY);
+                            } else {
+                                fireClick((byte) 0x01, 42);
+                                lastSingleTapUpMs = now;
+                                lastSingleTapX = primaryDownX;
+                                lastSingleTapY = primaryDownY;
+                            }
                         }
                     } else if (maxFingers == 2 && dt < 280 && maxDisp < dp(18)) {
                         if (config.twoFingerRightClick) {
@@ -633,6 +756,9 @@ public final class WindowsTrackpadEngine {
 
     public void reset(boolean sendReleases) {
         stopInertia();
+        cancelLongPressTimer();
+        cancelDeferredTap1NoFire();
+        cancelPendingSecondClickNoFire();
         cancelDragLockTimer();
         if (sendReleases) {
             flushPendingTapUp();
@@ -643,7 +769,10 @@ public final class WindowsTrackpadEngine {
             cancelPendingTapUpNoFlush();
             dragActive = false;
             dragMoved = false;
+            dragFromDeferredTap1 = false;
+            dragFromLongPress = false;
             dragContinuation = false;
+            dragContinuationMoved = false;
             pinchSessionOpen = false;
             appSwitchSessionOpen = false;
         }
@@ -840,11 +969,118 @@ public final class WindowsTrackpadEngine {
         }
     }
 
+    private void scheduleDeferredTap1(long tapUpMs, float x, float y) {
+        cancelDeferredTap1NoFire();
+        deferredTap1Pending = true;
+        deferredTap1TimeMs = tapUpMs;
+        deferredTap1X = x;
+        deferredTap1Y = y;
+        deferredTap1Runnable = () -> {
+            deferredTap1Runnable = null;
+            if (!deferredTap1Pending) return;
+            deferredTap1Pending = false;
+            fireClick((byte) 0x01, 42);
+            lastSingleTapUpMs = System.currentTimeMillis();
+            lastSingleTapX = deferredTap1X;
+            lastSingleTapY = deferredTap1Y;
+        };
+        handler.postDelayed(deferredTap1Runnable, 235);
+    }
+
+    private void flushDeferredTap1Now() {
+        if (deferredTap1Runnable != null) {
+            handler.removeCallbacks(deferredTap1Runnable);
+            deferredTap1Runnable = null;
+        }
+        if (deferredTap1Pending) {
+            deferredTap1Pending = false;
+            fireClick((byte) 0x01, 35);
+        }
+    }
+
+    private void cancelDeferredTap1NoFire() {
+        if (deferredTap1Runnable != null) {
+            handler.removeCallbacks(deferredTap1Runnable);
+            deferredTap1Runnable = null;
+        }
+        deferredTap1Pending = false;
+    }
+
+    private void scheduleSecondClickForDoubleClick() {
+        cancelPendingSecondClickNoFire();
+        pendingSecondClickRunnable = () -> {
+            pendingSecondClickRunnable = null;
+            fireClick((byte) 0x01, 40);
+        };
+        handler.postDelayed(pendingSecondClickRunnable, 40);
+    }
+
+    private void flushPendingSecondClick() {
+        if (pendingSecondClickRunnable != null) {
+            handler.removeCallbacks(pendingSecondClickRunnable);
+            pendingSecondClickRunnable = null;
+            listener.onMouseButton(true, (byte) 0x01);
+            listener.onMouseButton(false, (byte) 0x01);
+        }
+    }
+
+    private void cancelPendingSecondClickNoFire() {
+        if (pendingSecondClickRunnable != null) {
+            handler.removeCallbacks(pendingSecondClickRunnable);
+            pendingSecondClickRunnable = null;
+        }
+    }
+
+    private void startLongPressTimer() {
+        cancelLongPressTimer();
+        longPressDragRunnable = () -> {
+            longPressDragRunnable = null;
+            if (state == State.UNDECIDED && maxFingers == 1 && !dragActive && maxDisp <= dp(10)) {
+                flushPendingTapUp();
+                listener.onMouseButton(true, (byte) 0x01);
+                dragActive = true;
+                dragMoved = true;
+                dragFromLongPress = true;
+                dragFromDeferredTap1 = false;
+                dragContinuation = false;
+                dragContinuationMoved = false;
+                longPressLockX = getCurrentLastX(primaryPointerId, primaryDownX);
+                longPressLockY = getCurrentLastY(primaryPointerId, primaryDownY);
+                state = State.CURSOR_MOVE;
+                notifyFeedback("长按拖拽中", true);
+            }
+        };
+        handler.postDelayed(longPressDragRunnable, 320);
+    }
+
+    private void cancelLongPressTimer() {
+        if (longPressDragRunnable != null) {
+            handler.removeCallbacks(longPressDragRunnable);
+            longPressDragRunnable = null;
+        }
+    }
+
+    private float getCurrentLastX(int id, float fallback) {
+        for (int j = 0; j < ptrCount; j++) {
+            if (ptrId[j] == id) return ptrLastX[j];
+        }
+        return fallback;
+    }
+
+    private float getCurrentLastY(int id, float fallback) {
+        for (int j = 0; j < ptrCount; j++) {
+            if (ptrId[j] == id) return ptrLastY[j];
+        }
+        return fallback;
+    }
+
     private void releaseDragNow() {
         cancelDragLockTimer();
         if (dragActive) {
             dragActive = false;
             dragMoved = false;
+            dragFromDeferredTap1 = false;
+            dragFromLongPress = false;
             dragContinuation = false;
             dragContinuationMoved = false;
             listener.onMouseButton(false, (byte) 0x01);
@@ -859,7 +1095,7 @@ public final class WindowsTrackpadEngine {
             dragLockPending = false;
             releaseDragNow();
         };
-        handler.postDelayed(dragLockReleaseRunnable, 320);
+        handler.postDelayed(dragLockReleaseRunnable, 340);
     }
 
     private void cancelDragLockTimer() {

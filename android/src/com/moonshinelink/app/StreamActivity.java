@@ -268,7 +268,11 @@ public class StreamActivity extends Activity {
     private SeekBar sbTpSpeed;
     private TogglePillView swTpAccel;
     private TogglePillView swTpTapClick;
-    private TogglePillView swTpDoubleDrag;
+    private LinearLayout trackpadDragQuickRow;
+    private View trackpadDragQuickDivider;
+    private final TextView[] mainDragModeBtns = new TextView[2];
+    private TextView lblTpDragModeDesc;
+    private final TextView[] tpDragModeBtns = new TextView[3];
     private TogglePillView swTpDragLock;
     private TogglePillView swTpTwoRight;
     private TogglePillView swTpBottomRight;
@@ -1647,6 +1651,55 @@ public class StreamActivity extends Activity {
         }
         touchCard.addView(segBar);
 
+        // Quick 1-tap switcher between Double-Tap Drag and Long-Press Drag (visible in Trackpad mode)
+        trackpadDragQuickDivider = makeHairlineDivider(8);
+        touchCard.addView(trackpadDragQuickDivider);
+
+        trackpadDragQuickRow = new LinearLayout(this);
+        trackpadDragQuickRow.setOrientation(LinearLayout.HORIZONTAL);
+        trackpadDragQuickRow.setGravity(Gravity.CENTER_VERTICAL);
+        trackpadDragQuickRow.setPadding(dp(4), dp(8), dp(4), dp(2));
+        TextView dmLabel = new TextView(this);
+        dmLabel.setText("拖拽方式");
+        dmLabel.setTextColor(COL_TEXT_PRIMARY);
+        dmLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        trackpadDragQuickRow.addView(dmLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout dmSeg = new LinearLayout(this);
+        dmSeg.setOrientation(LinearLayout.HORIZONTAL);
+        dmSeg.setBackground(roundedBg(COL_CARD_SUB, 9, 0));
+        dmSeg.setPadding(dp(2), dp(2), dp(2), dp(2));
+        final String[] dmNames = { "双击拖拽", "长按拖拽" };
+        final int[] dmVals = {
+                WindowsTrackpadEngine.DRAG_MODE_DOUBLE_TAP,
+                WindowsTrackpadEngine.DRAG_MODE_LONG_PRESS
+        };
+        for (int i = 0; i < 2; i++) {
+            final int targetDm = dmVals[i];
+            TextView btn = new TextView(this);
+            btn.setText(dmNames[i]);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.4f);
+            btn.setGravity(Gravity.CENTER);
+            btn.setSingleLine(true);
+            btn.setPadding(dp(10), dp(5), dp(10), dp(5));
+            btn.setOnClickListener(v -> {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                if (trackpadEngine != null) trackpadEngine.reset(true);
+                trackpadConfig.dragMode = targetDm;
+                persistStreamPreferences();
+                refreshAllPanelWidgets();
+                String msg = (targetDm == WindowsTrackpadEngine.DRAG_MODE_LONG_PRESS)
+                        ? "已切为「长按拖拽」（单指按住 0.3 秒震动后拖动，单击零延迟）"
+                        : "已切为「双击拖拽」（轻触两下第二下不松手拖动）";
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            });
+            mainDragModeBtns[i] = btn;
+            dmSeg.addView(btn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        trackpadDragQuickRow.addView(dmSeg);
+        touchCard.addView(trackpadDragQuickRow);
+
         touchCard.addView(makeHairlineDivider(8));
 
         LinearLayout mbRow = new LinearLayout(this);
@@ -2258,11 +2311,50 @@ public class StreamActivity extends Activity {
             persistStreamPreferences(); refreshAllPanelWidgets();
         }));
         tapCard.addView(makeHairlineDivider(6));
-        swTpDoubleDrag = new TogglePillView(this); swTpDoubleDrag.setDarkMode(true);
-        tapCard.addView(makeCompactToggleRow("点两下并拖动以多选", "双击不松手拖动窗口或框选文本", swTpDoubleDrag, v -> {
-            trackpadConfig.doubleTapDrag = !trackpadConfig.doubleTapDrag;
-            persistStreamPreferences(); refreshAllPanelWidgets();
-        }));
+        LinearLayout dragModeBox = new LinearLayout(this);
+        dragModeBox.setOrientation(LinearLayout.VERTICAL);
+        dragModeBox.setPadding(dp(2), dp(6), dp(2), dp(4));
+        TextView dmTitle = new TextView(this);
+        dmTitle.setText("拖拽手势方式");
+        dmTitle.setTextColor(COL_TEXT_PRIMARY);
+        dmTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        dmTitle.setTypeface(null, Typeface.BOLD);
+        lblTpDragModeDesc = new TextView(this);
+        lblTpDragModeDesc.setTextColor(COL_TEXT_SECONDARY);
+        lblTpDragModeDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.6f);
+        dragModeBox.addView(dmTitle);
+        dragModeBox.addView(lblTpDragModeDesc, marginTopLp(2));
+
+        LinearLayout tpDmSeg = new LinearLayout(this);
+        tpDmSeg.setOrientation(LinearLayout.HORIZONTAL);
+        tpDmSeg.setBackground(roundedBg(COL_CARD_SUB, 10, 0));
+        tpDmSeg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        final String[] tpDmLabels = { "双击拖拽", "长按拖拽", "关闭" };
+        final int[] tpDmVals = {
+                WindowsTrackpadEngine.DRAG_MODE_DOUBLE_TAP,
+                WindowsTrackpadEngine.DRAG_MODE_LONG_PRESS,
+                WindowsTrackpadEngine.DRAG_MODE_OFF
+        };
+        for (int i = 0; i < 3; i++) {
+            final int targetDm = tpDmVals[i];
+            TextView b = new TextView(this);
+            b.setText(tpDmLabels[i]);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setPadding(dp(4), dp(7), dp(4), dp(7));
+            b.setOnClickListener(v -> {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                if (trackpadEngine != null) trackpadEngine.reset(true);
+                trackpadConfig.dragMode = targetDm;
+                persistStreamPreferences();
+                refreshAllPanelWidgets();
+            });
+            tpDragModeBtns[i] = b;
+            tpDmSeg.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        dragModeBox.addView(tpDmSeg, marginTopLp(8));
+        tapCard.addView(dragModeBox);
         tapCard.addView(makeHairlineDivider(6));
         swTpDragLock = new TogglePillView(this); swTpDragLock.setDarkMode(true);
         tapCard.addView(makeCompactToggleRow("拖拽锁定（边沿续拖）", "拖动到屏幕边缘松手 0.3 秒内可继续拖动", swTpDragLock, v -> {
@@ -2335,7 +2427,7 @@ public class StreamActivity extends Activity {
         refCard.addView(makeHairlineDivider(8));
         TextView guide = new TextView(this);
         guide.setText(
-                "• 单指：滑动指针 / 轻触左键 / 双击拖拽（支持续拖）\n"
+                "• 单指：滑动指针 / 轻触左键 / 双击不松手或长按 0.3 秒拖拽（支持续拖）\n"
               + "• 双指：轻触右键 / 上下左右滚轮 / 捏合缩放\n"
               + "• 三指：上滑任务视图 / 下滑显示桌面 / 左右切换窗口 / 轻触搜索\n"
               + "• 四指：左右切换虚拟桌面 / 上下任务视图与桌面 / 轻触通知中心");
@@ -2945,10 +3037,37 @@ public class StreamActivity extends Activity {
                     : toolbarHideMode == HIDE_FADE_3S ? "3秒淡出" : "边缘胶囊");
         }
 
-        // Trackpad settings page
+        // Trackpad settings page + main panel quick drag switcher
+        boolean isTrackpad = (inputMode == INPUT_TRACKPAD);
+        if (trackpadDragQuickRow != null) trackpadDragQuickRow.setVisibility(isTrackpad ? View.VISIBLE : View.GONE);
+        if (trackpadDragQuickDivider != null) trackpadDragQuickDivider.setVisibility(isTrackpad ? View.VISIBLE : View.GONE);
         if (trackpadConfig != null) {
+            final int[] quickDmVals = {
+                    WindowsTrackpadEngine.DRAG_MODE_DOUBLE_TAP,
+                    WindowsTrackpadEngine.DRAG_MODE_LONG_PRESS
+            };
+            for (int i = 0; i < 2; i++) {
+                boolean on = (trackpadConfig.dragMode == quickDmVals[i]);
+                if (mainDragModeBtns[i] != null) {
+                    mainDragModeBtns[i].setBackground(on ? makeAccentGradient(7) : null);
+                    mainDragModeBtns[i].setTextColor(on ? Color.WHITE : COL_TEXT_SECONDARY);
+                    mainDragModeBtns[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+                }
+            }
+            for (int i = 0; i < 3; i++) {
+                boolean on = (trackpadConfig.dragMode == i);
+                if (tpDragModeBtns[i] != null) {
+                    tpDragModeBtns[i].setBackground(on ? makeAccentGradient(8) : null);
+                    tpDragModeBtns[i].setTextColor(on ? Color.WHITE : COL_TEXT_SECONDARY);
+                    tpDragModeBtns[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+                }
+            }
+            if (lblTpDragModeDesc != null) {
+                lblTpDragModeDesc.setText(WindowsTrackpadEngine.TrackpadConfig.dragModeDesc(trackpadConfig.dragMode));
+            }
             if (lblRowTrackpadHint != null) {
-                lblRowTrackpadHint.setText(String.format(Locale.US, "Win 原生 · %.1fx", trackpadConfig.cursorSpeed));
+                lblRowTrackpadHint.setText(WindowsTrackpadEngine.TrackpadConfig.dragModeLabel(trackpadConfig.dragMode)
+                        + String.format(Locale.US, " · %.1fx", trackpadConfig.cursorSpeed));
             }
             if (lblTpSpeedVal != null) {
                 lblTpSpeedVal.setText(String.format(Locale.US, "光标移动速度：%.1fx", trackpadConfig.cursorSpeed));
@@ -2959,7 +3078,6 @@ public class StreamActivity extends Activity {
             if (swTpAccel != null) swTpAccel.setChecked(trackpadConfig.pointerAcceleration);
             if (swTpTapClick != null) swTpTapClick.setChecked(trackpadConfig.singleFingerTap);
             if (swTpTwoRight != null) swTpTwoRight.setChecked(trackpadConfig.twoFingerRightClick);
-            if (swTpDoubleDrag != null) swTpDoubleDrag.setChecked(trackpadConfig.doubleTapDrag);
             if (swTpDragLock != null) swTpDragLock.setChecked(trackpadConfig.dragLock);
             if (swTpBottomRight != null) swTpBottomRight.setChecked(trackpadConfig.bottomRightClick);
             if (swTpScroll != null) swTpScroll.setChecked(trackpadConfig.twoFingerScroll);
