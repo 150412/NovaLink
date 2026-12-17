@@ -1574,6 +1574,10 @@ public class StreamActivity extends Activity {
                 inputMode = targetMode;
                 persistStreamPreferences();
                 refreshAllPanelWidgets();
+                if (targetMode == INPUT_TRACKPAD && streamStarted.get()) {
+                    StreamInputRouter.sendMouseMove((short) 2, (short) 0);
+                    StreamInputRouter.sendMouseMove((short) -2, (short) 0);
+                }
                 String hint = targetMode == INPUT_TRACKPAD
                         ? "已切为「触控板」（单指滑控指针 / 点击左键 / 双指滚轮与右键）"
                         : "已切为「原生多点」（Windows 原生多点触屏手势）";
@@ -2911,8 +2915,9 @@ public class StreamActivity extends Activity {
 
         int action = event.getActionMasked();
 
-        // Pro 3D Camera Control override (when enabled in 视角控制 settings)
-        if (cam3dConfig != null && cam3dConfig.enabled) {
+        // Pro 3D Camera Control override (active ONLY when virtual keypad mapping is ON!)
+        if (cam3dConfig != null && cam3dConfig.enabled
+                && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF) {
             int rootW = Math.max(1, rootLayout.getWidth());
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
@@ -3394,6 +3399,14 @@ public class StreamActivity extends Activity {
                                 reconnectAttempts = 0;
                                 streamStartElapsedMs = System.currentTimeMillis();
                                 streamStarted.set(true);
+                                if (inputMode == INPUT_TRACKPAD) {
+                                    mainHandler.postDelayed(() -> {
+                                        if (streamStarted.get() && inputMode == INPUT_TRACKPAD) {
+                                            StreamInputRouter.sendMouseMove((short) 2, (short) 0);
+                                            StreamInputRouter.sendMouseMove((short) -2, (short) 0);
+                                        }
+                                    }, 180);
+                                }
                                 if (muteHostDuringStream) {
                                     sendHostRemoteAction("mute", false);
                                 }

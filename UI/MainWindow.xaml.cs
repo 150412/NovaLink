@@ -95,6 +95,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         Loaded += (_, _) => PlayWindowOpenAnimation();
+        StateChanged += MainWindow_StateChanged;
 
         _tray = new TrayIconManager(
             _settings,
@@ -164,6 +165,17 @@ public partial class MainWindow : Window
         PlayWindowOpenAnimation();
     }
 
+    private WindowState _prevWindowState = WindowState.Normal;
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        if (_prevWindowState == WindowState.Minimized && WindowState != WindowState.Minimized)
+        {
+            PlayWindowOpenAnimation();
+        }
+        _prevWindowState = WindowState;
+    }
+
     public void PlayWindowOpenAnimation()
     {
         if (RootBorder == null) return;
@@ -171,8 +183,8 @@ public partial class MainWindow : Window
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var dur = TimeSpan.FromMilliseconds(240);
 
-        var sc = new ScaleTransform(0.955, 0.955);
-        var tt = new TranslateTransform(0, 14);
+        var sc = new ScaleTransform(0.92, 0.92);
+        var tt = new TranslateTransform(0, 22);
         var grp = new TransformGroup();
         grp.Children.Add(sc);
         grp.Children.Add(tt);
@@ -182,9 +194,9 @@ public partial class MainWindow : Window
         RootBorder.Opacity = 0;
 
         RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.955, 1.0, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.955, 1.0, dur) { EasingFunction = ease });
-        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1.0, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1.0, dur) { EasingFunction = ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(22, 0, dur) { EasingFunction = ease });
     }
 
     private void ResetRootTransform()
@@ -192,7 +204,69 @@ public partial class MainWindow : Window
         if (RootBorder == null) return;
         RootBorder.BeginAnimation(OpacityProperty, null);
         RootBorder.Opacity = 1;
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
         RootBorder.RenderTransform = Transform.Identity;
+    }
+
+    private void PlayMinimizeToTrayAnimation(Action onCompleted)
+    {
+        if (RootBorder == null || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            onCompleted();
+            return;
+        }
+        if (_closingAnimated) return;
+        _closingAnimated = true;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var dur = TimeSpan.FromMilliseconds(260);
+
+        var sc = new ScaleTransform(1.0, 1.0);
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.95, 1.0);
+        RootBorder.RenderTransform = sc;
+
+        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
+        int fired = 0;
+        fadeOut.Completed += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
+        };
+        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.18, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.18, dur) { EasingFunction = ease });
+    }
+
+    private void PlayMinimizeToTaskbarAnimation(Action onCompleted)
+    {
+        if (RootBorder == null || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            onCompleted();
+            return;
+        }
+        if (_closingAnimated) return;
+        _closingAnimated = true;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var dur = TimeSpan.FromMilliseconds(200);
+
+        var sc = new ScaleTransform(1.0, 1.0);
+        var tt = new TranslateTransform(0, 0);
+        var grp = new TransformGroup();
+        grp.Children.Add(sc);
+        grp.Children.Add(tt);
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 1.0);
+        RootBorder.RenderTransform = grp;
+
+        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
+        int fired = 0;
+        fadeOut.Completed += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
+        };
+        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.65, dur) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.65, dur) { EasingFunction = ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 80, dur) { EasingFunction = ease });
     }
 
     private void PlayWindowCloseAnimation(Action onCompleted)
@@ -2834,7 +2908,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private void MinWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MinWindow_Click(object sender, RoutedEventArgs e)
+    {
+        PlayMinimizeToTaskbarAnimation(() =>
+        {
+            WindowState = WindowState.Minimized;
+            ResetRootTransform();
+            _closingAnimated = false;
+        });
+    }
 
     private void MaxWindow_Click(object sender, RoutedEventArgs e)
     {
@@ -2845,7 +2927,7 @@ public partial class MainWindow : Window
     {
         if (_settings.Current.MinimizeToTrayOnClose)
         {
-            PlayWindowCloseAnimation(() =>
+            PlayMinimizeToTrayAnimation(() =>
             {
                 Hide();
                 ResetRootTransform();
@@ -2904,7 +2986,7 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.Current.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
-            PlayWindowCloseAnimation(() =>
+            PlayMinimizeToTrayAnimation(() =>
             {
                 Hide();
                 ResetRootTransform();

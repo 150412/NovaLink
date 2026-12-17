@@ -96,6 +96,18 @@ public sealed class NativeInputInjector
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
 
+    public void SendRelativeMouseOnMonitor(int dx, int dy, int monLeft, int monTop, int monWidth, int monHeight)
+    {
+        if (monWidth > 0 && monHeight > 0 && GetCursorPos(out POINT pt))
+        {
+            if (pt.x < monLeft || pt.x >= monLeft + monWidth || pt.y < monTop || pt.y >= monTop + monHeight)
+            {
+                SendAbsoluteMouse(monWidth / 2, monHeight / 2, monWidth, monHeight, monLeft, monTop, monWidth, monHeight);
+            }
+        }
+        SendRelativeMouse(dx, dy);
+    }
+
     public void SendRelativeMouse(int dx, int dy)
     {
         if (dx == 0 && dy == 0) return;
@@ -451,6 +463,9 @@ public sealed class NativeInputInjector
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
