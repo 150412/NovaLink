@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -20,6 +21,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
 
         if (args.Length >= 2 && string.Equals(args[0], "--vdd-setup", StringComparison.OrdinalIgnoreCase))
@@ -596,4 +598,7 @@ public static class Program
         Console.WriteLine("SELFTEST_V7_PASS");
         return 0;
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
 }

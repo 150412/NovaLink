@@ -119,12 +119,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-UDP"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-TCP"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\{#MyAppExeName}"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""NovaLink-App-Allow"" dir=in action=allow program=""{app}\{#MyAppExeName}"" profile=any"; StatusMsg: "正在配置 Windows 防火墙程序放行规则..."; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""NovaLink-UltraLink-UDP"" dir=in action=allow protocol=UDP localport=47992,47996,47997 profile=any"; StatusMsg: "正在配置 Windows 防火墙放行规则 (UDP)..."; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""NovaLink-UltraLink-TCP"" dir=in action=allow protocol=TCP localport=47991,47995 profile=any"; StatusMsg: "正在配置 Windows 防火墙放行规则 (TCP)..."; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /IM MoonShineLink.exe"; Flags: runhidden; RunOnceId: "KillNovaLinkOnUninstall"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-App-Allow"""; Flags: runhidden; RunOnceId: "DelFwApp"; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-UDP"""; Flags: runhidden; RunOnceId: "DelFwUdp"; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-TCP"""; Flags: runhidden; RunOnceId: "DelFwTcp"; Check: IsAdminInstallMode
 

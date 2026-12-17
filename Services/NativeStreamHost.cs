@@ -408,6 +408,10 @@ public sealed class NativeStreamHost : IDisposable
             if (vOut != null && vOut.Width > 0 && vOut.Height > 0)
             {
                 deviceName = vOut.DeviceName;
+                if (VirtualDisplayManager.TryGetPhysicalDisplayBounds(vOut.DeviceName, out var physVdd))
+                {
+                    return physVdd;
+                }
                 var scr = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s =>
                     string.Equals(s.DeviceName, vOut.DeviceName, StringComparison.OrdinalIgnoreCase));
                 if (scr != null) return scr.Bounds;
@@ -418,6 +422,10 @@ public sealed class NativeStreamHost : IDisposable
         if (primary != null)
         {
             deviceName = primary.DeviceName;
+            if (VirtualDisplayManager.TryGetPhysicalDisplayBounds(primary.DeviceName, out var physPrimary))
+            {
+                return physPrimary;
+            }
             return primary.Bounds;
         }
         return new Rectangle(0, 0, 1920, 1080);
@@ -1784,10 +1792,15 @@ public sealed class NativeStreamHost : IDisposable
                 _rebindDisplay = false;
                 _reconfigEncoder = false;
                 _forceKeyFrame = true;
+                uint beforeFrames = frameId;
                 string pipelineStage = "init";
                 try
                 {
                     RunHardwareVideoPipeline(ref frameId, ref pipelineStage, ct);
+                    if (_rebindDisplay && frameId == beforeFrames && !ct.IsCancellationRequested)
+                    {
+                        Thread.Sleep(80);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1860,11 +1873,23 @@ public sealed class NativeStreamHost : IDisposable
 
                 if (pickedOut == null) throw new InvalidOperationException("未找到可用的桌面显示输出");
 
+                string pickedDevName = pickedOut.Description.DeviceName;
                 var outBounds = pickedOut.Description.DesktopCoordinates;
-                uint srcW = (uint)Math.Max(1, outBounds.Right - outBounds.Left);
-                uint srcH = (uint)Math.Max(1, outBounds.Bottom - outBounds.Top);
-                _monLeft = outBounds.Left;
-                _monTop = outBounds.Top;
+                uint srcW, srcH;
+                if (VirtualDisplayManager.TryGetPhysicalDisplayBounds(pickedDevName, out var physMon))
+                {
+                    _monLeft = physMon.Left;
+                    _monTop = physMon.Top;
+                    srcW = (uint)Math.Max(1, physMon.Width);
+                    srcH = (uint)Math.Max(1, physMon.Height);
+                }
+                else
+                {
+                    _monLeft = outBounds.Left;
+                    _monTop = outBounds.Top;
+                    srcW = (uint)Math.Max(1, outBounds.Right - outBounds.Left);
+                    srcH = (uint)Math.Max(1, outBounds.Bottom - outBounds.Top);
+                }
                 _monWidth = (int)srcW;
                 _monHeight = (int)srcH;
 
@@ -1874,6 +1899,14 @@ public sealed class NativeStreamHost : IDisposable
                 {
                     using var out1 = pickedOut.QueryInterface<IDXGIOutput1>();
                     dup = out1.DuplicateOutput(captureDevice!);
+                    var dupMode = dup.Description.ModeDescription;
+                    if (dupMode.Width > 0 && dupMode.Height > 0)
+                    {
+                        srcW = dupMode.Width;
+                        srcH = dupMode.Height;
+                        _monWidth = (int)srcW;
+                        _monHeight = (int)srcH;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -2104,7 +2137,12 @@ public sealed class NativeStreamHost : IDisposable
                                     {
                                         using var deskTex = resW.QueryInterface<ID3D11Texture2D>();
                                         var td = deskTex.Description;
-                                        if (td.Width != srcW || td.Height != srcH) { _rebindDisplay = true; break; }
+                                        if (td.Width != srcW || td.Height != srcH)
+                                        {
+                                            _host._log($"[内置串流] 检测到采集尺寸变化 ({srcW}x{srcH} -> {td.Width}x{td.Height})，重新绑定采集管线");
+                                            _rebindDisplay = true;
+                                            break;
+                                        }
                                         if (td.Format == Format.B8G8R8A8_UNorm)
                                         {
                                             if (!ownsCaptureDevice) ctx.CopyResource(cleanBgraTex, deskTex);
@@ -2167,6 +2205,7 @@ public sealed class NativeStreamHost : IDisposable
                                         var td = deskTex.Description;
                                         if (td.Width != srcW || td.Height != srcH)
                                         {
+                                            _host._log($"[内置串流] 检测到采集尺寸变化 ({srcW}x{srcH} -> {td.Width}x{td.Height})，重新绑定采集管线");
                                             _rebindDisplay = true;
                                             break;
                                         }

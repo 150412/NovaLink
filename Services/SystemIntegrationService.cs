@@ -553,34 +553,37 @@ public static class SystemIntegrationService
         {
             try
             {
-                string checkArgs = "advfirewall firewall show rule name=\"MoonShineLink-UltraLink-v7-UDP\"";
-                using var chk = Process.Start(new ProcessStartInfo
-                {
-                    FileName = "netsh",
-                    Arguments = checkArgs,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                });
-                chk?.WaitForExit(2500);
-                if (chk != null && chk.ExitCode == 0) return;
-
-                string[] cmds =
-                {
-                    "advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-UDP\" dir=in action=allow protocol=UDP localport=47992,47996,47997 profile=any",
-                    "advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-TCP\" dir=in action=allow protocol=TCP localport=47991,47995 profile=any"
-                };
-                foreach (string c in cmds)
+                static int RunNetsh(string args)
                 {
                     using var p = Process.Start(new ProcessStartInfo
                     {
                         FileName = "netsh",
-                        Arguments = c,
+                        Arguments = args,
                         UseShellExecute = false,
-                        CreateNoWindow = true
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
                     });
-                    p?.WaitForExit(3000);
+                    if (p == null) return -1;
+                    p.WaitForExit(3000);
+                    return p.ExitCode;
+                }
+
+                // Clear any stale Windows Query-User Public Block rules for this executable & add an explicit Allow rule
+                string? exePath = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exePath) && RunNetsh("advfirewall firewall show rule name=\"NovaLink-App-Allow\"") != 0)
+                {
+                    RunNetsh($"advfirewall firewall delete rule name=all program=\"{exePath}\"");
+                    RunNetsh($"advfirewall firewall add rule name=\"NovaLink-App-Allow\" dir=in action=allow program=\"{exePath}\" profile=any");
+                }
+
+                if (RunNetsh("advfirewall firewall show rule name=\"MoonShineLink-UltraLink-v7-UDP\"") != 0)
+                {
+                    RunNetsh("advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-UDP\" dir=in action=allow protocol=UDP localport=47992,47996,47997 profile=any");
+                }
+                if (RunNetsh("advfirewall firewall show rule name=\"MoonShineLink-UltraLink-v7-TCP\"") != 0)
+                {
+                    RunNetsh("advfirewall firewall add rule name=\"MoonShineLink-UltraLink-v7-TCP\" dir=in action=allow protocol=TCP localport=47991,47995 profile=any");
                 }
             }
             catch { }

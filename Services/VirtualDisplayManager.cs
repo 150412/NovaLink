@@ -275,6 +275,23 @@ public static class VirtualDisplayManager
     }
 
     /// <summary>
+    /// Returns true physical pixel coordinates &amp; dimensions from Win32 EnumDisplaySettingsW,
+    /// completely immune to Windows System-DPI virtualization across mixed-DPI monitors / MttVDD.
+    /// </summary>
+    public static bool TryGetPhysicalDisplayBounds(string deviceName, out System.Drawing.Rectangle bounds)
+    {
+        bounds = default;
+        if (string.IsNullOrWhiteSpace(deviceName)) return false;
+        var dm = new DEVMODEW { dmSize = (short)Marshal.SizeOf<DEVMODEW>() };
+        if (EnumDisplaySettingsW(deviceName, ENUM_CURRENT_SETTINGS, ref dm) && dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+        {
+            bounds = new System.Drawing.Rectangle(dm.dmPositionX, dm.dmPositionY, dm.dmPelsWidth, dm.dmPelsHeight);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Builds Virtual Display Driver 26.12.3 XML bound to the real hardware GPU.
     /// IMPORTANT: Windows IddCx hard-caps TargetModes at 100 (Status -1073741637 / STATUS_NOT_SUPPORTED if >100!).
     /// MttVDD generates (entries + unique(W,H) * globalRefreshRates) modes, so we strictly deduplicate by (W,H),
