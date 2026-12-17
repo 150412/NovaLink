@@ -54,6 +54,7 @@ public final class NativeStreamClient {
     private static final byte IN_UNICODE = 6;
     private static final byte IN_RELEASE_ALL = 7;
     private static final byte IN_TOUCH = 8;
+    private static final byte IN_TRACKPAD_GESTURE = 9;
 
     public interface Listener {
         void onStatus(String msg);
@@ -916,11 +917,26 @@ public final class NativeStreamClient {
     }
 
     public void sendMouseScroll(short dy) {
+        sendMouseScroll(dy, (short) 0);
+    }
+
+    public void sendMouseScroll(short dy, short dx) {
         byte[] p = new byte[5];
         p[0] = IN_MOUSE_SCROLL;
         p[1] = (byte) ((dy >>> 8) & 0xFF); p[2] = (byte) (dy & 0xFF);
-        p[3] = 0; p[4] = 0;
+        p[3] = (byte) ((dx >>> 8) & 0xFF); p[4] = (byte) (dx & 0xFF);
         sendUnreliableInput(p);
+    }
+
+    public void sendTrackpadGesture(byte action, short param1, byte param2) {
+        byte[] p = new byte[5];
+        p[0] = IN_TRACKPAD_GESTURE;
+        p[1] = action;
+        p[2] = (byte) ((param1 >>> 8) & 0xFF);
+        p[3] = (byte) (param1 & 0xFF);
+        p[4] = param2;
+        if (action == 2) sendUnreliableInput(p);
+        else sendReliableInput(p);
     }
 
     public void sendKeyboard(short vkCode, boolean down) {

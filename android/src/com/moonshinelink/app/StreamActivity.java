@@ -69,6 +69,7 @@ import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 import com.moonshinelink.app.ui.VirtualButtonConfig;
 import com.moonshinelink.app.ui.VirtualControlsOverlay;
+import com.moonshinelink.app.ui.WindowsTrackpadEngine;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -130,6 +131,7 @@ public class StreamActivity extends Activity {
     private static final int PAGE_PERIPHERALS = 3;
     private static final int PAGE_MORE = 4;
     private static final int PAGE_SHORTCUTS = 5;
+    private static final int PAGE_TRACKPAD = 6;
 
     // Toolbar display modes
     private static final int HIDE_NEVER = 0;      // 悬浮开关（常亮）
@@ -215,7 +217,7 @@ public class StreamActivity extends Activity {
     // Multi-level semi-transparent control panel (sits directly left of rightDockRail)
     private FrameLayout panelBackdrop;
     private FrameLayout panelContainer;
-    private final View[] panelPages = new View[6];
+    private final View[] panelPages = new View[7];
     private int currentPanelPage = PAGE_MAIN;
     private boolean panelOpen = false;
 
@@ -255,6 +257,30 @@ public class StreamActivity extends Activity {
     private TogglePillView swMouseButtons;
     private TextView lblRowDisplayHint;
     private TextView lblRowMoreHint;
+    private TextView lblRowTrackpadHint;
+
+    // Trackpad settings page widgets + engine + top-center gesture HUD
+    private WindowsTrackpadEngine.TrackpadConfig trackpadConfig;
+    private WindowsTrackpadEngine trackpadEngine;
+    private TextView trackpadGestureHud;
+    private Runnable hideGestureHudRunnable;
+    private TextView lblTpSpeedVal;
+    private SeekBar sbTpSpeed;
+    private TogglePillView swTpAccel;
+    private TogglePillView swTpTapClick;
+    private TogglePillView swTpDoubleDrag;
+    private TogglePillView swTpDragLock;
+    private TogglePillView swTpTwoRight;
+    private TogglePillView swTpBottomRight;
+    private TogglePillView swTpScroll;
+    private TextView lblTpScrollDir;
+    private TogglePillView swTpInertia;
+    private TogglePillView swTpPinch;
+    private TextView lblTp3Swipe;
+    private TextView lblTp3Tap;
+    private TextView lblTp4Swipe;
+    private TextView lblTp4Tap;
+    private TogglePillView swTpHud;
 
     // Display page widgets
     private final LinearLayout[] fpsTabs = new LinearLayout[4];
@@ -415,6 +441,8 @@ public class StreamActivity extends Activity {
         restoreHostAudioOnExit = sp.getBoolean("restore_host_audio_on_exit", true);
         toolbarHideMode = sp.getInt("toolbar_hide_mode", HIDE_FADE_3S);
         lastNonOffProfile = sp.getInt("last_non_off_profile", VirtualButtonConfig.PROFILE_FPS);
+        trackpadConfig = WindowsTrackpadEngine.TrackpadConfig.load(sp);
+        initTrackpadEngine();
 
         if (endpoint == null) {
             finish();
@@ -426,6 +454,9 @@ public class StreamActivity extends Activity {
         buildUi();
 
         // Restore last used virtual controls profile silently without overwriting remembered inputMode
+        if (virtualControls != null && trackpadConfig != null) {
+            virtualControls.setCameraSensitivity(trackpadConfig.cursorSpeed);
+        }
         int savedProfile = sp.getInt(KEY_LAST_VCONTROL_PROFILE, VirtualButtonConfig.PROFILE_OFF);
         if (savedProfile > VirtualButtonConfig.PROFILE_OFF && savedProfile < VirtualButtonConfig.PROFILE_COUNT) {
             lastNonOffProfile = savedProfile;
@@ -544,6 +575,9 @@ public class StreamActivity extends Activity {
                 ed.putInt(KEY_LAST_VCONTROL_PROFILE, virtualControls.getProfile());
             }
             ed.apply();
+            if (trackpadConfig != null) {
+                trackpadConfig.save(getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE));
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -672,6 +706,7 @@ public class StreamActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (trackpadEngine != null) trackpadEngine.reset(true);
         persistStreamPreferences();
         super.onPause();
     }
@@ -691,7 +726,10 @@ public class StreamActivity extends Activity {
         if (hudTelemetryText != null) hudTelemetryText.setVisibility(showHud && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (mouseButtonsPad != null) mouseButtonsPad.setVisibility(showMouseButtonsPad && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (virtualControls != null) virtualControls.setVisibility(vis);
-        if (isInPictureInPictureMode) setPanelOpen(false);
+        if (isInPictureInPictureMode) {
+            if (trackpadEngine != null) trackpadEngine.reset(true);
+            setPanelOpen(false);
+        }
         mainHandler.post(this::updateSurfaceLayout);
     }
 
@@ -935,6 +973,21 @@ public class StreamActivity extends Activity {
         hudLp.topMargin = dp(10);
         rootLayout.addView(hudTelemetryText, hudLp);
 
+        // 4b. Translucent Top-Center Windows Trackpad Gesture Feedback Pill (non-interactive)
+        trackpadGestureHud = new TextView(this);
+        trackpadGestureHud.setTextColor(Color.WHITE);
+        trackpadGestureHud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+        trackpadGestureHud.setTypeface(null, Typeface.BOLD);
+        trackpadGestureHud.setBackground(roundedBg(0xDD0F172A, 18, 0x6638BDF8));
+        trackpadGestureHud.setPadding(dp(14), dp(6), dp(14), dp(6));
+        trackpadGestureHud.setClickable(false);
+        trackpadGestureHud.setFocusable(false);
+        trackpadGestureHud.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ghLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        ghLp.topMargin = dp(18);
+        rootLayout.addView(trackpadGestureHud, ghLp);
+
         // 5. Floating Draggable Mouse Quick Buttons Pad ("显示鼠标按键")
         buildFloatingMousePad();
 
@@ -1002,6 +1055,7 @@ public class StreamActivity extends Activity {
         mouseButtonsPad.addView(dragGrip, gLp);
 
         mouseButtonsPad.addView(makeHoldMouseBtn("左键", (byte) 0x01));
+        mouseButtonsPad.addView(makeHoldMouseBtn("中键", (byte) 0x02));
         mouseButtonsPad.addView(makeHoldMouseBtn("右键", (byte) 0x03));
         mouseButtonsPad.addView(makeScrollMouseBtn("滚轮↑", (short) 120));
         mouseButtonsPad.addView(makeScrollMouseBtn("滚轮↓", (short) -120));
@@ -1290,13 +1344,14 @@ public class StreamActivity extends Activity {
         panelContainer.setClickable(true);
         panelContainer.setVisibility(View.GONE);
 
-        // Build all 6 sub-pages
+        // Build all 7 sub-pages
         panelPages[PAGE_MAIN] = buildMainPanelPage();
         panelPages[PAGE_DISPLAY] = buildDisplayPanelPage();
         panelPages[PAGE_SECURITY] = buildSecurityPanelPage();
         panelPages[PAGE_PERIPHERALS] = buildPeripheralsPanelPage();
         panelPages[PAGE_MORE] = buildMorePanelPage();
         panelPages[PAGE_SHORTCUTS] = buildShortcutsPanelPage();
+        panelPages[PAGE_TRACKPAD] = buildTrackpadPanelPage();
 
         for (int i = 0; i < panelPages.length; i++) {
             panelPages[i].setVisibility(i == PAGE_MAIN ? View.VISIBLE : View.GONE);
@@ -1314,6 +1369,7 @@ public class StreamActivity extends Activity {
     private void setPanelOpen(boolean open) {
         panelOpen = open;
         if (open) {
+            if (trackpadEngine != null) trackpadEngine.reset(true);
             mainHandler.removeCallbacks(autoFadeDockRunnable);
             if (miniFloatToggle != null) miniFloatToggle.setVisibility(View.GONE);
             if (dockHandleTab != null) dockHandleTab.setVisibility(View.GONE);
@@ -1571,6 +1627,7 @@ public class StreamActivity extends Activity {
             tab.addView(bar, bLp);
             tab.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
+                if (trackpadEngine != null) trackpadEngine.reset(true);
                 inputMode = targetMode;
                 persistStreamPreferences();
                 refreshAllPanelWidgets();
@@ -1579,7 +1636,7 @@ public class StreamActivity extends Activity {
                     StreamInputRouter.sendMouseMove((short) -2, (short) 0);
                 }
                 String hint = targetMode == INPUT_TRACKPAD
-                        ? "已切为「触控板」（单指滑控指针 / 点击左键 / 双指滚轮与右键）"
+                        ? "已切为「触控板」（Windows 原生多指手势与缩放）"
                         : "已切为「原生多点」（Windows 原生多点触屏手势）";
                 Toast.makeText(this, hint, Toast.LENGTH_SHORT).show();
             });
@@ -1614,6 +1671,10 @@ public class StreamActivity extends Activity {
         mbRow.addView(mbLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         mbRow.addView(swMouseButtons);
         touchCard.addView(mbRow);
+
+        touchCard.addView(makeHairlineDivider(6));
+        lblRowTrackpadHint = new TextView(this);
+        touchCard.addView(makeNavRow(StreamIcons.TOUCH, "触控板手势与设置", lblRowTrackpadHint, v -> showPanelPage(PAGE_TRACKPAD)));
         root.addView(touchCard, marginTopLp(10));
 
         // Grouped Navigation Menu Card: 显示 / 安全 / 外设与按键 / 更多
@@ -2042,11 +2103,14 @@ public class StreamActivity extends Activity {
                 if (fromUser) {
                     float val = 0.5f + p * 0.1f;
                     virtualControls.setCameraSensitivity(val);
+                    if (trackpadConfig != null) trackpadConfig.cursorSpeed = val;
                     lblDrawerSens.setText(String.format(Locale.US, "视角滑动 / 指针灵敏度：%.1fx", val));
+                    if (lblTpSpeedVal != null) lblTpSpeedVal.setText(String.format(Locale.US, "光标移动速度：%.1fx", val));
+                    if (sbTpSpeed != null) sbTpSpeed.setProgress(p);
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) { persistStreamPreferences(); }
         });
         sensCard.addView(lblDrawerSens);
         sensCard.addView(sbSens, marginTopLp(6));
@@ -2129,6 +2193,260 @@ public class StreamActivity extends Activity {
         sv.addView(root);
         page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return page;
+    }
+
+        // --- PAGE 6: < 触控板设置 (Windows 11 原生精确式触控板完整设置) ---
+    private View buildTrackpadPanelPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(makeSubPageHeader("触控板设置"));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(4), dp(14), dp(22));
+
+        // 1. 光标与速度
+        root.addView(makePanelSectionLabel("光标与速度"));
+        LinearLayout speedCard = makeSurfaceCard();
+        lblTpSpeedVal = new TextView(this);
+        lblTpSpeedVal.setTextColor(COL_TEXT_PRIMARY);
+        lblTpSpeedVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        lblTpSpeedVal.setTypeface(null, Typeface.BOLD);
+        sbTpSpeed = new SeekBar(this);
+        sbTpSpeed.setMax(30);
+        sbTpSpeed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (fromUser && trackpadConfig != null) {
+                    float val = 0.5f + p * 0.1f;
+                    trackpadConfig.cursorSpeed = val;
+                    if (virtualControls != null) virtualControls.setCameraSensitivity(val);
+                    lblTpSpeedVal.setText(String.format(Locale.US, "光标移动速度：%.1fx", val));
+                    if (lblRowTrackpadHint != null) {
+                        lblRowTrackpadHint.setText(String.format(Locale.US, "Win 原生 · %.1fx", val));
+                    }
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) { persistStreamPreferences(); }
+        });
+        speedCard.addView(lblTpSpeedVal);
+        speedCard.addView(sbTpSpeed, marginTopLp(6));
+        speedCard.addView(makeHairlineDivider(8));
+        swTpAccel = new TogglePillView(this);
+        swTpAccel.setDarkMode(true);
+        speedCard.addView(makeCompactToggleRow("提高指针精确度（速度加速度）", "慢滑精细微调，快滑横跨全屏", swTpAccel, v -> {
+            trackpadConfig.pointerAcceleration = !trackpadConfig.pointerAcceleration;
+            persistStreamPreferences();
+            refreshAllPanelWidgets();
+        }));
+        root.addView(speedCard, marginTopLp(6));
+
+        // 2. 点击与拖拽
+        root.addView(makePanelSectionLabel("点击"));
+        LinearLayout tapCard = makeSurfaceCard();
+        swTpTapClick = new TogglePillView(this); swTpTapClick.setDarkMode(true);
+        tapCard.addView(makeCompactToggleRow("单指轻触左键", "轻触单击，双击/三击原生支持", swTpTapClick, v -> {
+            trackpadConfig.singleFingerTap = !trackpadConfig.singleFingerTap;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        tapCard.addView(makeHairlineDivider(6));
+        swTpTwoRight = new TogglePillView(this); swTpTwoRight.setDarkMode(true);
+        tapCard.addView(makeCompactToggleRow("双指轻触右键", "双指同时轻触弹出右键菜单", swTpTwoRight, v -> {
+            trackpadConfig.twoFingerRightClick = !trackpadConfig.twoFingerRightClick;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        tapCard.addView(makeHairlineDivider(6));
+        swTpDoubleDrag = new TogglePillView(this); swTpDoubleDrag.setDarkMode(true);
+        tapCard.addView(makeCompactToggleRow("点两下并拖动以多选", "双击不松手拖动窗口或框选文本", swTpDoubleDrag, v -> {
+            trackpadConfig.doubleTapDrag = !trackpadConfig.doubleTapDrag;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        tapCard.addView(makeHairlineDivider(6));
+        swTpDragLock = new TogglePillView(this); swTpDragLock.setDarkMode(true);
+        tapCard.addView(makeCompactToggleRow("拖拽锁定（边沿续拖）", "拖动到屏幕边缘松手 0.3 秒内可继续拖动", swTpDragLock, v -> {
+            trackpadConfig.dragLock = !trackpadConfig.dragLock;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        tapCard.addView(makeHairlineDivider(6));
+        swTpBottomRight = new TogglePillView(this); swTpBottomRight.setDarkMode(true);
+        tapCard.addView(makeCompactToggleRow("按触控板右下角右键", "单指轻触屏幕右下区域触发右键", swTpBottomRight, v -> {
+            trackpadConfig.bottomRightClick = !trackpadConfig.bottomRightClick;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        root.addView(tapCard, marginTopLp(6));
+
+        // 3. 滚动和缩放
+        root.addView(makePanelSectionLabel("滚动和缩放"));
+        LinearLayout scrollCard = makeSurfaceCard();
+        swTpScroll = new TogglePillView(this); swTpScroll.setDarkMode(true);
+        scrollCard.addView(makeCompactToggleRow("双指拖动滚动（上下 / 左右）", "支持高精度 2D 平滑滚轮与智能轴锁", swTpScroll, v -> {
+            trackpadConfig.twoFingerScroll = !trackpadConfig.twoFingerScroll;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        scrollCard.addView(makeHairlineDivider(6));
+        lblTpScrollDir = new TextView(this);
+        scrollCard.addView(makeKeyValueRow("滚动方向", lblTpScrollDir, v -> showTrackpadScrollDirDialog()));
+        scrollCard.addView(makeHairlineDivider(2));
+        swTpInertia = new TogglePillView(this); swTpInertia.setDarkMode(true);
+        scrollCard.addView(makeCompactToggleRow("惯性阻尼滚动", "双指轻甩后自然滑行，轻触即停", swTpInertia, v -> {
+            trackpadConfig.scrollInertia = !trackpadConfig.scrollInertia;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        scrollCard.addView(makeHairlineDivider(6));
+        swTpPinch = new TogglePillView(this); swTpPinch.setDarkMode(true);
+        scrollCard.addView(makeCompactToggleRow("双指捏合缩放", "双指张开/捏合缩放网页、文档与图片", swTpPinch, v -> {
+            trackpadConfig.pinchZoom = !trackpadConfig.pinchZoom;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        root.addView(scrollCard, marginTopLp(6));
+
+        // 4. 三指手势
+        root.addView(makePanelSectionLabel("三指手势"));
+        LinearLayout g3Card = makeSurfaceCard();
+        g3Card.setPadding(dp(14), dp(4), dp(14), dp(4));
+        lblTp3Swipe = new TextView(this);
+        g3Card.addView(makeKeyValueRow("三指滑动", lblTp3Swipe, v -> showTrackpadSwipeDialog(true)));
+        g3Card.addView(makeHairlineDivider(0));
+        lblTp3Tap = new TextView(this);
+        g3Card.addView(makeKeyValueRow("三指轻触", lblTp3Tap, v -> showTrackpadTapDialog(true)));
+        root.addView(g3Card, marginTopLp(6));
+
+        // 5. 四指手势
+        root.addView(makePanelSectionLabel("四指手势"));
+        LinearLayout g4Card = makeSurfaceCard();
+        g4Card.setPadding(dp(14), dp(4), dp(14), dp(4));
+        lblTp4Swipe = new TextView(this);
+        g4Card.addView(makeKeyValueRow("四指滑动", lblTp4Swipe, v -> showTrackpadSwipeDialog(false)));
+        g4Card.addView(makeHairlineDivider(0));
+        lblTp4Tap = new TextView(this);
+        g4Card.addView(makeKeyValueRow("四指轻触", lblTp4Tap, v -> showTrackpadTapDialog(false)));
+        root.addView(g4Card, marginTopLp(6));
+
+        // 6. 反馈与手势速查
+        root.addView(makePanelSectionLabel("提示与手势速查"));
+        LinearLayout refCard = makeSurfaceCard();
+        swTpHud = new TogglePillView(this); swTpHud.setDarkMode(true);
+        refCard.addView(makeCompactToggleRow("顶部手势提示胶囊", "触发多指手势或缩放时短暂显示名称", swTpHud, v -> {
+            trackpadConfig.gestureHudEnabled = !trackpadConfig.gestureHudEnabled;
+            persistStreamPreferences(); refreshAllPanelWidgets();
+        }));
+        refCard.addView(makeHairlineDivider(8));
+        TextView guide = new TextView(this);
+        guide.setText(
+                "• 单指：滑动指针 / 轻触左键 / 双击拖拽（支持续拖）\n"
+              + "• 双指：轻触右键 / 上下左右滚轮 / 捏合缩放\n"
+              + "• 三指：上滑任务视图 / 下滑显示桌面 / 左右切换窗口 / 轻触搜索\n"
+              + "• 四指：左右切换虚拟桌面 / 上下任务视图与桌面 / 轻触通知中心");
+        guide.setTextColor(COL_TEXT_SECONDARY);
+        guide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        guide.setLineSpacing(dp(3), 1f);
+        guide.setPadding(dp(2), dp(8), dp(2), dp(6));
+        refCard.addView(guide);
+
+        Button btnResetTp = makeCompactPillBtn("恢复 Windows 默认设置", false, v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            trackpadConfig.resetDefaults();
+            if (virtualControls != null) virtualControls.setCameraSensitivity(trackpadConfig.cursorSpeed);
+            persistStreamPreferences();
+            refreshAllPanelWidgets();
+            Toast.makeText(this, "已恢复 Windows 原生触控板默认配置", Toast.LENGTH_SHORT).show();
+        });
+        refCard.addView(btnResetTp, marginTopLp(8));
+        root.addView(refCard, marginTopLp(6));
+
+        sv.addView(root);
+        page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return page;
+    }
+
+    private LinearLayout makeCompactToggleRow(String title, String desc, TogglePillView toggle, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(6), dp(2), dp(4));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = new TextView(this);
+        t1.setText(title);
+        t1.setTextColor(COL_TEXT_PRIMARY);
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        t1.setTypeface(null, Typeface.BOLD);
+        TextView t2 = new TextView(this);
+        t2.setText(desc);
+        t2.setTextColor(COL_TEXT_SECONDARY);
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.6f);
+        col.addView(t1);
+        col.addView(t2, marginTopLp(2));
+
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.rightMargin = dp(8);
+        row.addView(col, colLp);
+        row.addView(toggle);
+
+        View.OnClickListener wrapped = v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            click.onClick(v);
+        };
+        toggle.setOnClickListener(wrapped);
+        row.setOnClickListener(wrapped);
+        return row;
+    }
+
+    private void showTrackpadScrollDirDialog() {
+        final String[] labels = { "向下滑动向上滚动（Win 默认）", "向下滑动向下滚动（传统）" };
+        new AlertDialog.Builder(this)
+                .setTitle("选择双指滚动方向")
+                .setItems(labels, (d, which) -> {
+                    trackpadConfig.naturalScroll = (which == 0);
+                    persistStreamPreferences();
+                    refreshAllPanelWidgets();
+                }).show();
+    }
+
+    private void showTrackpadSwipeDialog(final boolean isThreeFinger) {
+        final String[] labels = {
+                "切换应用并显示桌面",
+                "切换桌面并显示桌面",
+                "更改音频和音量",
+                "无"
+        };
+        final int[] vals = {
+                WindowsTrackpadEngine.SWIPE_SWITCH_APPS,
+                WindowsTrackpadEngine.SWIPE_SWITCH_DESKTOPS,
+                WindowsTrackpadEngine.SWIPE_MEDIA_VOLUME,
+                WindowsTrackpadEngine.SWIPE_NONE
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(isThreeFinger ? "三指滑动手势" : "四指滑动手势")
+                .setItems(labels, (d, which) -> {
+                    if (isThreeFinger) trackpadConfig.threeFingerSwipe = vals[which];
+                    else trackpadConfig.fourFingerSwipe = vals[which];
+                    persistStreamPreferences();
+                    refreshAllPanelWidgets();
+                }).show();
+    }
+
+    private void showTrackpadTapDialog(final boolean isThreeFinger) {
+        final String[] labels = isThreeFinger
+                ? new String[]{ "打开搜索 (Win+S)", "鼠标中键", "播放 / 暂停", "无" }
+                : new String[]{ "通知中心 (Win+N)", "快速设置 (Win+A)", "鼠标中键", "播放 / 暂停", "无" };
+        final int[] vals = isThreeFinger
+                ? new int[]{ WindowsTrackpadEngine.TAP_SEARCH, WindowsTrackpadEngine.TAP_MIDDLE_CLICK,
+                        WindowsTrackpadEngine.TAP_PLAY_PAUSE, WindowsTrackpadEngine.TAP_NONE }
+                : new int[]{ WindowsTrackpadEngine.TAP_NOTIFICATIONS, WindowsTrackpadEngine.TAP_QUICK_SETTINGS,
+                        WindowsTrackpadEngine.TAP_MIDDLE_CLICK, WindowsTrackpadEngine.TAP_PLAY_PAUSE,
+                        WindowsTrackpadEngine.TAP_NONE };
+        new AlertDialog.Builder(this)
+                .setTitle(isThreeFinger ? "三指轻触手势" : "四指轻触手势")
+                .setItems(labels, (d, which) -> {
+                    if (isThreeFinger) trackpadConfig.threeFingerTap = vals[which];
+                    else trackpadConfig.fourFingerTap = vals[which];
+                    persistStreamPreferences();
+                    refreshAllPanelWidgets();
+                }).show();
     }
 
     // --- PAGE 5: < 系统快捷操作 ---
@@ -2626,6 +2944,36 @@ public class StreamActivity extends Activity {
             lblAutoHideVal.setText(toolbarHideMode == HIDE_NEVER ? "永不隐藏"
                     : toolbarHideMode == HIDE_FADE_3S ? "3秒淡出" : "边缘胶囊");
         }
+
+        // Trackpad settings page
+        if (trackpadConfig != null) {
+            if (lblRowTrackpadHint != null) {
+                lblRowTrackpadHint.setText(String.format(Locale.US, "Win 原生 · %.1fx", trackpadConfig.cursorSpeed));
+            }
+            if (lblTpSpeedVal != null) {
+                lblTpSpeedVal.setText(String.format(Locale.US, "光标移动速度：%.1fx", trackpadConfig.cursorSpeed));
+            }
+            if (sbTpSpeed != null) {
+                sbTpSpeed.setProgress(Math.max(0, Math.min(30, Math.round((trackpadConfig.cursorSpeed - 0.5f) * 10f))));
+            }
+            if (swTpAccel != null) swTpAccel.setChecked(trackpadConfig.pointerAcceleration);
+            if (swTpTapClick != null) swTpTapClick.setChecked(trackpadConfig.singleFingerTap);
+            if (swTpTwoRight != null) swTpTwoRight.setChecked(trackpadConfig.twoFingerRightClick);
+            if (swTpDoubleDrag != null) swTpDoubleDrag.setChecked(trackpadConfig.doubleTapDrag);
+            if (swTpDragLock != null) swTpDragLock.setChecked(trackpadConfig.dragLock);
+            if (swTpBottomRight != null) swTpBottomRight.setChecked(trackpadConfig.bottomRightClick);
+            if (swTpScroll != null) swTpScroll.setChecked(trackpadConfig.twoFingerScroll);
+            if (lblTpScrollDir != null) {
+                lblTpScrollDir.setText(trackpadConfig.naturalScroll ? "向下滑向上滚" : "传统方向");
+            }
+            if (swTpInertia != null) swTpInertia.setChecked(trackpadConfig.scrollInertia);
+            if (swTpPinch != null) swTpPinch.setChecked(trackpadConfig.pinchZoom);
+            if (lblTp3Swipe != null) lblTp3Swipe.setText(WindowsTrackpadEngine.TrackpadConfig.swipePresetLabel(trackpadConfig.threeFingerSwipe));
+            if (lblTp3Tap != null) lblTp3Tap.setText(WindowsTrackpadEngine.TrackpadConfig.tapActionLabel(trackpadConfig.threeFingerTap));
+            if (lblTp4Swipe != null) lblTp4Swipe.setText(WindowsTrackpadEngine.TrackpadConfig.swipePresetLabel(trackpadConfig.fourFingerSwipe));
+            if (lblTp4Tap != null) lblTp4Tap.setText(WindowsTrackpadEngine.TrackpadConfig.tapActionLabel(trackpadConfig.fourFingerTap));
+            if (swTpHud != null) swTpHud.setChecked(trackpadConfig.gestureHudEnabled);
+        }
     }
 
     private void updateTrafficEstimateUi() {
@@ -3061,110 +3409,71 @@ public class StreamActivity extends Activity {
             return true;
         }
 
-        // Precision Trackpad Mode (触控板: 单指滑控指针 / 轻触左键 / 双击按住拖拽 / 双指滚轮与右键)
-        switch (action) {
-            case MotionEvent.ACTION_DOWN:
-                bgPointerId = event.getPointerId(0);
-                lastTouchX = event.getX(0);
-                lastTouchY = event.getY(0);
-                downX = lastTouchX;
-                downY = lastTouchY;
-                camRemX = 0f;
-                camRemY = 0f;
-                downTimeMs = System.currentTimeMillis();
-                maxPointerCount = 1;
-                if ((downTimeMs - lastTapUpTimeMs) < 260) {
-                    cancelPendingMouseUp(true);
-                    StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
-                    trackpadDragHeld = true;
-                }
-                break;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                maxPointerCount = Math.max(maxPointerCount, event.getPointerCount());
-                if (trackpadDragHeld) {
-                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                    trackpadDragHeld = false;
-                }
-                if (event.getPointerCount() >= 2) {
-                    twoFingerLastY = (event.getY(0) + event.getY(1)) * 0.5f;
-                }
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (event.getPointerCount() >= 2) {
-                    float avgY = (event.getY(0) + event.getY(1)) * 0.5f;
-                    float dyScroll = avgY - twoFingerLastY;
-                    twoFingerLastY = avgY;
-                    if (Math.abs(dyScroll) > 1.5f) {
-                        StreamInputRouter.sendMouseHighResScroll((short) (dyScroll * 4f));
-                    }
-                } else {
-                    int idx = event.findPointerIndex(bgPointerId);
-                    if (idx < 0 && event.getPointerCount() > 0) {
-                        idx = 0;
-                        bgPointerId = event.getPointerId(0);
-                        lastTouchX = event.getX(0);
-                        lastTouchY = event.getY(0);
-                    }
-                    if (idx >= 0) {
-                        float x = event.getX(idx);
-                        float y = event.getY(idx);
-                        float dxRaw = x - lastTouchX;
-                        float dyRaw = y - lastTouchY;
-                        float speed = (float) Math.hypot(dxRaw, dyRaw);
-                        float accel = 1.0f + Math.min(0.85f, speed * 0.022f);
-                        float sens = (virtualControls != null ? virtualControls.getCameraSensitivity() : 1.5f) * accel;
-                        camRemX += dxRaw * sens;
-                        camRemY += dyRaw * sens;
-                        lastTouchX = x;
-                        lastTouchY = y;
-                        int ix = Math.round(camRemX);
-                        int iy = Math.round(camRemY);
-                        if (ix != 0 || iy != 0) {
-                            camRemX -= ix;
-                            camRemY -= iy;
-                            StreamInputRouter.sendMouseMove(
-                                    (short) Math.max(-32000, Math.min(32000, ix)),
-                                    (short) Math.max(-32000, Math.min(32000, iy)));
-                        }
-                    }
-                }
-                break;
-            case MotionEvent.ACTION_POINTER_UP: {
-                int upIdx = event.getActionIndex();
-                if (event.getPointerId(upIdx) == bgPointerId) {
-                    int newIdx = upIdx == 0 ? 1 : 0;
-                    if (newIdx < event.getPointerCount()) {
-                        bgPointerId = event.getPointerId(newIdx);
-                        lastTouchX = event.getX(newIdx);
-                        lastTouchY = event.getY(newIdx);
-                    }
-                }
-                break;
-            }
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (trackpadDragHeld) {
-                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
-                    trackpadDragHeld = false;
-                } else if (action == MotionEvent.ACTION_UP) {
-                    long now = System.currentTimeMillis();
-                    long dt = now - downTimeMs;
-                    int idx = event.findPointerIndex(bgPointerId);
-                    float endX = idx >= 0 ? event.getX(idx) : downX;
-                    float endY = idx >= 0 ? event.getY(idx) : downY;
-                    float dist = (float) Math.hypot(endX - downX, endY - downY);
-                    if (dt < 250 && dist < dp(14)) {
-                        byte btn = maxPointerCount >= 2 ? (byte) 0x03 : (byte) 0x01;
-                        cancelPendingMouseUp(true);
-                        StreamInputRouter.sendMouseButton((byte) 0x07, btn);
-                        scheduleDelayedMouseUp(btn, 55);
-                        if (maxPointerCount == 1) lastTapUpTimeMs = now;
-                    }
-                }
-                bgPointerId = MotionEvent.INVALID_POINTER_ID;
-                break;
+        // Windows 10/11 Native Precision Touchpad Engine
+        if (trackpadEngine != null) {
+            return trackpadEngine.onTouchEvent(event, rootLayout.getWidth(), rootLayout.getHeight());
         }
         return true;
+    }
+
+    private void initTrackpadEngine() {
+        trackpadEngine = new WindowsTrackpadEngine(this, mainHandler, trackpadConfig, new WindowsTrackpadEngine.Listener() {
+            @Override
+            public void onMouseMove(short dx, short dy) {
+                if (streamStarted.get()) StreamInputRouter.sendMouseMove(dx, dy);
+            }
+
+            @Override
+            public void onMouseButton(boolean down, byte button) {
+                if (streamStarted.get()) {
+                    StreamInputRouter.sendMouseButton(down ? (byte) 0x07 : (byte) 0x08, button);
+                }
+            }
+
+            @Override
+            public void onMouseScroll(short dy, short dx) {
+                if (streamStarted.get()) StreamInputRouter.sendMouseScroll2D(dy, dx);
+            }
+
+            @Override
+            public void onTrackpadGesture(byte action, short param1, byte param2) {
+                if (streamStarted.get()) StreamInputRouter.sendTrackpadGesture(action, param1, param2);
+            }
+
+            @Override
+            public void onGestureFeedback(String label, boolean strongHaptic) {
+                if (rootLayout != null) {
+                    DisplayScaleHelper.vibrateTick(rootLayout, StreamActivity.this, strongHaptic);
+                }
+                if (label != null && !label.isEmpty()) {
+                    showTrackpadGesturePill(label);
+                }
+            }
+        });
+    }
+
+    private void showTrackpadGesturePill(String label) {
+        if (trackpadGestureHud == null || destroyed.get()) return;
+        trackpadGestureHud.setText(label);
+        if (hideGestureHudRunnable != null) {
+            mainHandler.removeCallbacks(hideGestureHudRunnable);
+        }
+        trackpadGestureHud.animate().cancel();
+        if (trackpadGestureHud.getVisibility() != View.VISIBLE) {
+            trackpadGestureHud.setVisibility(View.VISIBLE);
+            trackpadGestureHud.setAlpha(0f);
+            trackpadGestureHud.setScaleX(0.92f);
+            trackpadGestureHud.setScaleY(0.92f);
+        }
+        trackpadGestureHud.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120).start();
+        hideGestureHudRunnable = () -> {
+            if (trackpadGestureHud == null || destroyed.get()) return;
+            trackpadGestureHud.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(180)
+                    .withEndAction(() -> {
+                        if (trackpadGestureHud != null) trackpadGestureHud.setVisibility(View.GONE);
+                    }).start();
+        };
+        mainHandler.postDelayed(hideGestureHudRunnable, 750);
     }
 
     private void cancelPendingMouseDown() {
@@ -3634,6 +3943,8 @@ public class StreamActivity extends Activity {
             clipChangedListener = null;
         }
         cancelPendingMouseDown();
+        if (trackpadEngine != null) trackpadEngine.reset(false);
+        if (hideGestureHudRunnable != null) mainHandler.removeCallbacks(hideGestureHudRunnable);
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
         }

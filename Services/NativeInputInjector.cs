@@ -50,11 +50,45 @@ public sealed class NativeInputInjector
     private const uint POINTER_FLAG_UPDATE = 0x00020000;
     private const uint POINTER_FLAG_UP = 0x00040000;
 
+    // Windows Precision Touchpad gesture action codes (bit-exact with Android WindowsTrackpadEngine.java)
+    public const byte GESTURE_PINCH_BEGIN = 1;
+    public const byte GESTURE_PINCH_DELTA = 2;
+    public const byte GESTURE_PINCH_END = 3;
+    public const byte GESTURE_APP_SWITCH_BEGIN = 4;
+    public const byte GESTURE_APP_SWITCH_STEP = 5;
+    public const byte GESTURE_APP_SWITCH_END = 6;
+    public const byte GESTURE_APP_SWITCH_CANCEL = 7;
+    public const byte GESTURE_TASK_VIEW = 10;
+    public const byte GESTURE_SHOW_DESKTOP = 11;
+    public const byte GESTURE_DESKTOP_NEXT = 12;
+    public const byte GESTURE_DESKTOP_PREV = 13;
+    public const byte GESTURE_OPEN_SEARCH = 14;
+    public const byte GESTURE_NOTIFICATIONS = 15;
+    public const byte GESTURE_QUICK_SETTINGS = 16;
+    public const byte GESTURE_VOLUME_UP = 17;
+    public const byte GESTURE_VOLUME_DOWN = 18;
+    public const byte GESTURE_MEDIA_PLAY_PAUSE = 19;
+    public const byte GESTURE_MEDIA_NEXT = 20;
+    public const byte GESTURE_MEDIA_PREV = 21;
+    public const byte GESTURE_BROWSER_BACK = 22;
+    public const byte GESTURE_BROWSER_FWD = 23;
+
     private readonly ConcurrentDictionary<ushort, byte> _heldVks = new();
     private readonly ConcurrentDictionary<byte, byte> _heldMouseButtons = new();
     private readonly object _touchLock = new();
     private bool _touchInitialized;
     private readonly Dictionary<int, TouchContact> _activeTouches = new();
+
+    private readonly object _gestureLock = new();
+    private bool _pinchActive;
+    private long _pinchLastTickMs;
+    private int _pinchGen;
+    private bool _appSwitchActive;
+    private bool _appSwitchOpenDone;
+    private bool _appSwitchEndPending;
+    private int _appSwitchPendingSteps;
+    private int _appSwitchGen;
+    private long _appSwitchLastTickMs;
 
     private sealed class TouchContact
     {
@@ -428,8 +462,302 @@ public sealed class NativeInputInjector
         _activeTouches.Clear();
     }
 
+    public void HandleTrackpadGesture(byte action, short param1, byte param2)
+    {
+        switch (action)
+        {
+            case GESTURE_PINCH_BEGIN:
+                lock (_gestureLock) { BeginPinchLocked(); }
+                break;
+            case GESTURE_PINCH_DELTA:
+                if (param1 != 0)
+                {
+                    lock (_gestureLock)
+                    {
+                        BeginPinchLocked();
+                        _pinchLastTickMs = Environment.TickCount64;
+                    }
+                    SendMouseScroll(param1, 0);
+                }
+                break;
+            case GESTURE_PINCH_END:
+                lock (_gestureLock) { EndPinchLocked(); }
+                break;
+            case GESTURE_APP_SWITCH_BEGIN:
+                lock (_gestureLock) { BeginAppSwitchLocked(param1); }
+                break;
+            case GESTURE_APP_SWITCH_STEP:
+            {
+                bool tapNow = false;
+                ushort arrowVk = param1 >= 0 ? (ushort)0x27 : (ushort)0x25;
+                lock (_gestureLock)
+                {
+                    if (!_appSwitchActive)
+                    {
+                        BeginAppSwitchLocked(param1);
+                    }
+                    else
+                    {
+                        _appSwitchLastTickMs = Environment.TickCount64;
+                        if (_appSwitchOpenDone) tapNow = true;
+                        else _appSwitchPendingSteps += (param1 >= 0 ? 1 : -1);
+                    }
+                }
+                if (tapNow) TapVirtualKey(arrowVk);
+                break;
+            }
+            case GESTURE_APP_SWITCH_END:
+            {
+                bool tapEnter = false;
+                lock (_gestureLock)
+                {
+                    if (_appSwitchActive)
+                    {
+                        if (_appSwitchOpenDone)
+                        {
+                            _appSwitchActive = false;
+                            _appSwitchGen++;
+                            tapEnter = true;
+                        }
+                        else
+                        {
+                            _appSwitchEndPending = true;
+                        }
+                    }
+                }
+                if (tapEnter) TapVirtualKey(0x0D); // VK_RETURN
+                break;
+            }
+            case GESTURE_APP_SWITCH_CANCEL:
+            {
+                bool tapEsc = false;
+                lock (_gestureLock)
+                {
+                    if (_appSwitchActive)
+                    {
+                        tapEsc = _appSwitchOpenDone;
+                        _appSwitchActive = false;
+                        _appSwitchGen++;
+                    }
+                }
+                if (tapEsc) TapVirtualKey(0x1B); // VK_ESCAPE
+                break;
+            }
+            case GESTURE_TASK_VIEW:
+                SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x09); // Win + Tab
+                break;
+            case GESTURE_SHOW_DESKTOP:
+                SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x44); // Win + D
+                break;
+            case GESTURE_DESKTOP_NEXT:
+                SendVirtualKeyCombo(new ushort[] { 0x11, 0x5B }, 0x27); // Ctrl + Win + Right
+                break;
+            case GESTURE_DESKTOP_PREV:
+                SendVirtualKeyCombo(new ushort[] { 0x11, 0x5B }, 0x25); // Ctrl + Win + Left
+                break;
+            case GESTURE_OPEN_SEARCH:
+                SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x53); // Win + S
+                break;
+            case GESTURE_NOTIFICATIONS:
+                SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x4E); // Win + N
+                break;
+            case GESTURE_QUICK_SETTINGS:
+                SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x41); // Win + A
+                break;
+            case GESTURE_VOLUME_UP:
+                TapVirtualKey(0xAF); // VK_VOLUME_UP
+                break;
+            case GESTURE_VOLUME_DOWN:
+                TapVirtualKey(0xAE); // VK_VOLUME_DOWN
+                break;
+            case GESTURE_MEDIA_PLAY_PAUSE:
+                TapVirtualKey(0xB3); // VK_MEDIA_PLAY_PAUSE
+                break;
+            case GESTURE_MEDIA_NEXT:
+                TapVirtualKey(0xB0); // VK_MEDIA_NEXT_TRACK
+                break;
+            case GESTURE_MEDIA_PREV:
+                TapVirtualKey(0xB1); // VK_MEDIA_PREV_TRACK
+                break;
+            case GESTURE_BROWSER_BACK:
+                SendMouseButton(4, true);
+                SendMouseButton(4, false);
+                break;
+            case GESTURE_BROWSER_FWD:
+                SendMouseButton(5, true);
+                SendMouseButton(5, false);
+                break;
+        }
+    }
+
+    private void BeginPinchLocked()
+    {
+        _pinchLastTickMs = Environment.TickCount64;
+        if (_pinchActive) return;
+        _pinchActive = true;
+        int gen = ++_pinchGen;
+        SendVirtualKey(0x11, true); // VK_CONTROL DOWN
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                lock (_gestureLock)
+                {
+                    if (!_pinchActive || gen != _pinchGen) return;
+                    if (Environment.TickCount64 - _pinchLastTickMs > 800)
+                    {
+                        EndPinchLocked();
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    private void EndPinchLocked()
+    {
+        if (!_pinchActive) return;
+        _pinchActive = false;
+        _pinchGen++;
+        SendVirtualKey(0x11, false); // VK_CONTROL UP
+    }
+
+    private void BeginAppSwitchLocked(int dir)
+    {
+        int gen = ++_appSwitchGen;
+        _appSwitchActive = true;
+        _appSwitchOpenDone = false;
+        _appSwitchEndPending = false;
+        _appSwitchPendingSteps = dir >= 0 ? 1 : -1;
+        _appSwitchLastTickMs = Environment.TickCount64;
+
+        // Win + Tab opens Windows 10/11 visual Task View without UIPI Alt+Tab block
+        SendVirtualKeyCombo(new ushort[] { 0x5B }, 0x09);
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(190).ConfigureAwait(false);
+            int steps;
+            lock (_gestureLock)
+            {
+                if (!_appSwitchActive || gen != _appSwitchGen) return;
+                steps = _appSwitchPendingSteps;
+                _appSwitchPendingSteps = 0;
+            }
+
+            int absSteps = Math.Min(12, Math.Abs(steps));
+            ushort arrowVk = steps >= 0 ? (ushort)0x27 : (ushort)0x25;
+            for (int i = 0; i < absSteps; i++)
+            {
+                TapVirtualKey(arrowVk);
+                if (i + 1 < absSteps) await Task.Delay(20).ConfigureAwait(false);
+            }
+
+            bool finishNow = false;
+            lock (_gestureLock)
+            {
+                if (!_appSwitchActive || gen != _appSwitchGen) return;
+                _appSwitchOpenDone = true;
+                if (_appSwitchEndPending)
+                {
+                    finishNow = true;
+                    _appSwitchActive = false;
+                    _appSwitchGen++;
+                }
+            }
+
+            if (finishNow)
+            {
+                await Task.Delay(45).ConfigureAwait(false);
+                TapVirtualKey(0x0D); // VK_RETURN
+                return;
+            }
+
+            // Safety watchdog if user disconnects while holding 3-finger swipe
+            while (true)
+            {
+                await Task.Delay(400).ConfigureAwait(false);
+                bool cancelNow = false;
+                lock (_gestureLock)
+                {
+                    if (!_appSwitchActive || gen != _appSwitchGen) return;
+                    if (Environment.TickCount64 - _appSwitchLastTickMs > 6000)
+                    {
+                        _appSwitchActive = false;
+                        _appSwitchGen++;
+                        cancelNow = true;
+                    }
+                }
+                if (cancelNow)
+                {
+                    TapVirtualKey(0x1B); // VK_ESCAPE
+                    return;
+                }
+            }
+        });
+    }
+
+    private INPUT BuildVirtualKeyInput(ushort vk, bool down)
+    {
+        uint flags = down ? 0u : KEYEVENTF_KEYUP;
+        if (IsExtendedVk(vk)) flags |= KEYEVENTF_EXTENDEDKEY;
+        ushort scan = (ushort)(MapVirtualKeyW(vk, 0) & 0xFF);
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = scan,
+                    dwFlags = flags
+                }
+            }
+        };
+    }
+
+    private void SendVirtualKey(ushort vk, bool down)
+    {
+        var input = BuildVirtualKeyInput(vk, down);
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+    }
+
+    private void TapVirtualKey(ushort vk)
+    {
+        var inputs = new[]
+        {
+            BuildVirtualKeyInput(vk, true),
+            BuildVirtualKeyInput(vk, false)
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    private void SendVirtualKeyCombo(ushort[] modifiers, ushort mainKey)
+    {
+        var inputs = new INPUT[modifiers.Length * 2 + 2];
+        int idx = 0;
+        for (int i = 0; i < modifiers.Length; i++)
+            inputs[idx++] = BuildVirtualKeyInput(modifiers[i], true);
+        inputs[idx++] = BuildVirtualKeyInput(mainKey, true);
+        inputs[idx++] = BuildVirtualKeyInput(mainKey, false);
+        for (int i = modifiers.Length - 1; i >= 0; i--)
+            inputs[idx++] = BuildVirtualKeyInput(modifiers[i], false);
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
     public void ReleaseAll()
     {
+        lock (_gestureLock)
+        {
+            EndPinchLocked();
+            if (_appSwitchActive)
+            {
+                _appSwitchActive = false;
+                _appSwitchGen++;
+            }
+        }
         lock (_touchLock)
         {
             CancelAllTouchesLocked();

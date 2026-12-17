@@ -54,6 +54,7 @@ public sealed class NativeStreamHost : IDisposable
     private const byte IN_UNICODE = 6;
     private const byte IN_RELEASE_ALL = 7;
     private const byte IN_TOUCH = 8;
+    private const byte IN_TRACKPAD_GESTURE = 9;
     private const int MF_E_TRANSFORM_STREAM_CHANGE = unchecked((int)0xC00D6D61);
 
     private static readonly Guid IID_ICodecAPI = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
@@ -1457,6 +1458,14 @@ public sealed class NativeStreamHost : IDisposable
                         float ny = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(8, 2)) / 65535f;
                         float pressure = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(10, 2)) / 1024f;
                         _host._input.SendNativeTouch(evType, pointerId, nx, ny, pressure, _monLeft, _monTop, _monWidth, _monHeight);
+                        break;
+                    }
+                    case IN_TRACKPAD_GESTURE when data.Length >= 5:
+                    {
+                        byte action = data[1];
+                        short param1 = BinaryPrimitives.ReadInt16BigEndian(data.Slice(2, 2));
+                        byte param2 = data[4];
+                        _host._input.HandleTrackpadGesture(action, param1, param2);
                         break;
                     }
                 }
