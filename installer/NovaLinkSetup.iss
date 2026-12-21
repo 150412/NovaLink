@@ -1,11 +1,11 @@
-; 星驰远控 NovaLink v2.1.7891c Windows 标准安装程序脚本 (Inno Setup 6)
+; NovaLink v2.1.7891c Windows Standard Installer Script (Inno Setup 6)
 
-#define MyAppName "星驰远控 NovaLink"
-#define MyAppShortName "星驰远控"
+#define MyAppName "NovaLink"
+#define MyAppShortName "NovaLink"
 #define MyAppVersion "2.1.7891c"
 #define MyAppVersionNumeric "2.1.7891.0"
 #define MyAppPublisher "NovaLink"
-#define MyAppURL "https://github.com/150412/MoonShineLink"
+#define MyAppURL "https://github.com/150412/NovaLink"
 #define MyAppExeName "MoonShineLink.exe"
 
 [Setup]
@@ -23,7 +23,7 @@ AllowNoIcons=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=星驰远控-2.1.7891c-Setup
+OutputBaseFilename=NovaLink-2.1.7891c-Setup
 SetupIconFile=..\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -102,8 +102,8 @@ ExitSetupTitle=退出安装程序
 ExitSetupMessage=安装尚未完成。如果现在退出，将不会安装此程序。%n%n您确定要退出安装程序吗？
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式（星驰远控）"; GroupDescription: "快捷方式与启动："
-Name: "autostart"; Description: "开机自动启动星驰远控（后台托盘运行）"; GroupDescription: "快捷方式与启动："; Flags: unchecked
+Name: "desktopicon"; Description: "创建桌面快捷方式（NovaLink）"; GroupDescription: "快捷方式与启动："
+Name: "autostart"; Description: "开机自动启动 NovaLink（后台静默守护）"; GroupDescription: "快捷方式与启动："; Flags: unchecked
 Name: "firewall"; Description: "自动放行 Windows 防火墙端口（推荐，确保局域网与异地直连畅通）"; GroupDescription: "网络配置："
 
 [Files]
@@ -111,9 +111,9 @@ Source: "..\publish-installer\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Source: "..\Assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v2.1.7891c - 2K 120Hz 低延迟异地远控"
-Name: "{group}\卸载 {#MyAppShortName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v2.1.7891c - 2K 120Hz 低延迟异地远控"; Tasks: desktopicon
+Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.1.7891c - 2K 120Hz Low-Latency Remote Desktop"
+Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.1.7891c - 2K 120Hz Low-Latency Remote Desktop"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsAdminInstallMode
@@ -124,7 +124,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
 [Run]
 Filename: "sc.exe"; Parameters: "stop NovaLinkService"; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "sc.exe"; Parameters: "delete NovaLinkService"; Flags: runhidden; Check: IsAdminInstallMode
-Filename: "sc.exe"; Parameters: "create NovaLinkService binPath= ""\""{app}\{#MyAppExeName}\"" --service"" start= auto obj= LocalSystem DisplayName= ""星驰远控 NovaLink 锁屏前后台守护服务"""; StatusMsg: "正在安装开机最高优先级锁屏守护服务..."; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "create NovaLinkService binPath= ""\""{app}\{#MyAppExeName}\"" --service"" start= auto obj= LocalSystem DisplayName= ""NovaLink Pre-Login Guard Service"""; StatusMsg: "正在安装开机最高优先级锁屏守护服务..."; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "sc.exe"; Parameters: "failure NovaLinkService reset= 0 actions= restart/3000/restart/5000/restart/10000"; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "sc.exe"; Parameters: "start NovaLinkService"; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""NovaLinkAutoStart"" /F"; Flags: runhidden; Check: IsAdminInstallMode

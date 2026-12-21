@@ -87,7 +87,7 @@ public static class PrivacyCurtainOverlay
                                             },
                                             new TextBlock
                                             {
-                                                Text = "星驰远控正在远程操作本机 · 本地物理屏幕已防窥遮蔽",
+                                                Text = "NovaLink 正在远程操作本机 · 本地物理屏幕已防窥遮蔽",
                                                 Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139)),
                                                 FontSize = 13,
                                                 Margin = new Thickness(0, 10, 0, 0),

@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows;
 using MoonShineLink.Config;
+using MoonShineLink.Localization;
 
 namespace MoonShineLink.UI;
 
@@ -14,6 +15,9 @@ public sealed class TrayIconManager : IDisposable
 
     private System.Windows.Forms.NotifyIcon? _notifyIcon;
     private System.Windows.Forms.ContextMenuStrip? _menu;
+    private System.Windows.Forms.ToolStripMenuItem? _openItem;
+    private System.Windows.Forms.ToolStripMenuItem? _copyItem;
+    private System.Windows.Forms.ToolStripMenuItem? _exitItem;
     private Icon? _icon;
     private bool _disposed;
 
@@ -30,38 +34,51 @@ public sealed class TrayIconManager : IDisposable
         _icon = CreateBrandIcon();
         _menu = new System.Windows.Forms.ContextMenuStrip();
 
-        var openItem = new System.Windows.Forms.ToolStripMenuItem("打开星驰远控主界面")
+        _openItem = new System.Windows.Forms.ToolStripMenuItem(AppI18n.T("打开 NovaLink 主界面"))
         {
             Font = new Font("Microsoft YaHei UI", 9F, System.Drawing.FontStyle.Bold)
         };
-        openItem.Click += (_, _) => _showWindow();
+        _openItem.Click += (_, _) => _showWindow();
 
-        var copyItem = new System.Windows.Forms.ToolStripMenuItem($"复制连接口令 ({_settings.Current.FormattedDeviceId})");
-        copyItem.Click += (_, _) => _copyInvite();
+        _copyItem = new System.Windows.Forms.ToolStripMenuItem(AppI18n.T($"复制连接口令 ({_settings.Current.FormattedDeviceId})"));
+        _copyItem.Click += (_, _) => _copyInvite();
 
-        var exitItem = new System.Windows.Forms.ToolStripMenuItem("完全退出 (停止被控服务)");
-        exitItem.Click += (_, _) => _exitApp();
+        _exitItem = new System.Windows.Forms.ToolStripMenuItem(AppI18n.T("完全退出 (停止被控服务)"));
+        _exitItem.Click += (_, _) => _exitApp();
 
-        _menu.Items.Add(openItem);
-        _menu.Items.Add(copyItem);
+        _menu.Items.Add(_openItem);
+        _menu.Items.Add(_copyItem);
         _menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        _menu.Items.Add(exitItem);
+        _menu.Items.Add(_exitItem);
 
         _notifyIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = _icon,
-            Text = $"星驰远控 PRO v{AppSettings.AppVersionString} ({_settings.Current.FormattedDeviceId})",
+            Text = $"NovaLink v{AppSettings.AppVersionString} ({_settings.Current.FormattedDeviceId})",
             ContextMenuStrip = _menu,
             Visible = true
         };
         _notifyIcon.DoubleClick += (_, _) => _showWindow();
     }
 
+    public void RefreshLocalizedText()
+    {
+        if (_disposed) return;
+        try
+        {
+            if (_openItem != null) _openItem.Text = AppI18n.T("打开 NovaLink 主界面");
+            if (_copyItem != null) _copyItem.Text = AppI18n.T($"复制连接口令 ({_settings.Current.FormattedDeviceId})");
+            if (_exitItem != null) _exitItem.Text = AppI18n.T("完全退出 (停止被控服务)");
+            if (_notifyIcon != null) _notifyIcon.Text = $"NovaLink v{AppSettings.AppVersionString} ({_settings.Current.FormattedDeviceId})";
+        }
+        catch { }
+    }
+
     public void ShowMinimizedBalloon()
     {
         try
         {
-            _notifyIcon?.ShowBalloonTip(2000, "星驰远控 NovaLink", "已最小化到系统托盘，被控串流服务继续运行中", System.Windows.Forms.ToolTipIcon.Info);
+            _notifyIcon?.ShowBalloonTip(2000, "NovaLink", AppI18n.T("已最小化到系统托盘，被控串流服务继续运行中"), System.Windows.Forms.ToolTipIcon.Info);
         }
         catch { }
     }

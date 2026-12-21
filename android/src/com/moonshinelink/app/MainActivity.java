@@ -65,6 +65,7 @@ import com.moonshinelink.app.net.WanDirectClient;
 import com.moonshinelink.app.net.WanPresenceMonitor;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
+import com.moonshinelink.app.ui.I18n;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 
@@ -206,6 +207,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        I18n.init(this);
         syncPreferencesFromStore();
         if (DisplayScaleHelper.sanitizeActivityMetrics(this) || hasDensityDrifted()) {
             buildUi();
@@ -262,7 +264,7 @@ public class MainActivity extends Activity {
             finishWithCloseAnimation();
         } else {
             lastBackExitMs = now;
-            Toast.makeText(this, "再按一次返回退出星驰远控", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.t("再按一次返回退出 NovaLink"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -295,6 +297,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         DisplayScaleHelper.sanitizeActivityMetrics(this);
+        I18n.init(this);
         detectPhoneNativeLandscapeResolution();
         syncPreferencesFromStore();
 
@@ -527,6 +530,7 @@ public class MainActivity extends Activity {
         uiReadyForAnim = false;
         switchTab(currentTab);
         uiReadyForAnim = true;
+        I18n.localizeViewTree(rootStack);
     }
 
     private void switchTab(int idx) {
@@ -720,7 +724,7 @@ public class MainActivity extends Activity {
         root.addView(offlineDevicesContainer);
 
         lblEmptyDevicesHint = new TextView(this);
-        lblEmptyDevicesHint.setText("暂未发现在线工作站\n请确认电脑已启动星驰远控 · 下拉刷新或点击右上角扫码秒连");
+        lblEmptyDevicesHint.setText("暂未发现在线工作站\n请确认电脑已启动 NovaLink · 下拉刷新或点击右上角扫码秒连");
         lblEmptyDevicesHint.setTextColor(cSubText);
         lblEmptyDevicesHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
         lblEmptyDevicesHint.setLineSpacing(dp(4), 1f);
@@ -776,6 +780,11 @@ public class MainActivity extends Activity {
         }
 
         lblEmptyDevicesHint.setVisibility((onlineList.isEmpty() && offlineList.isEmpty()) ? View.VISIBLE : View.GONE);
+        I18n.localizeViewTree(lblOnlineHeader);
+        I18n.localizeViewTree(lblOfflineHeader);
+        I18n.localizeViewTree(onlineDevicesContainer);
+        I18n.localizeViewTree(offlineDevicesContainer);
+        I18n.localizeViewTree(lblEmptyDevicesHint);
     }
 
     private void connectEndpointOneTap(HostEndpoint ep) {
@@ -1249,12 +1258,12 @@ public class MainActivity extends Activity {
             String rt = (ep != null && ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
                     ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                     : "在线";
-            lblDetailStatusText.setText(rt.contains("在线") ? rt : ("在线 · " + rt));
+            lblDetailStatusText.setText(I18n.t(rt.contains("在线") ? rt : ("在线 · " + rt)));
             lblDetailStatusText.setTextColor(Color.WHITE);
         } else {
             detailStatusPill.setBackground(roundedBg(cPillBg, 14));
             detailStatusDot.setBackground(roundedBg(0xFF94A3B8, 4));
-            lblDetailStatusText.setText("离线");
+            lblDetailStatusText.setText(I18n.t("离线"));
             lblDetailStatusText.setTextColor(cSubText);
         }
     }
@@ -1323,7 +1332,7 @@ public class MainActivity extends Activity {
             detailQuickLaunchContainer.addView(tv, tvLp);
 
             detailQuickLaunchContainer.setOnClickListener(v ->
-                    Toast.makeText(this, "在电脑端星驰远控首页「快速启动」添加常用程序后，将自动同步到此一键远程启动", Toast.LENGTH_LONG).show());
+                    Toast.makeText(this, I18n.t("在电脑端 NovaLink 首页「快速启动」添加常用程序后，将自动同步到此一键远程启动"), Toast.LENGTH_LONG).show());
             return;
         }
 
@@ -1756,7 +1765,7 @@ public class MainActivity extends Activity {
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView brandName = new TextView(this);
-        brandName.setText("星驰远控 NovaLink");
+        brandName.setText("NovaLink");
         brandName.setTextColor(cText);
         brandName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.8f);
         brandName.setTypeface(null, Typeface.BOLD);
@@ -1812,6 +1821,41 @@ public class MainActivity extends Activity {
         bentoR2.addView(btScale, br2a);
         bentoR2.addView(btTheme, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(bentoR2, topLp(10));
+
+        // Prominent Language Selector Card (Auto / 简体中文 / English / 繁體中文 / 日本語)
+        LinearLayout langCard = new LinearLayout(this);
+        langCard.setOrientation(LinearLayout.HORIZONTAL);
+        langCard.setGravity(Gravity.CENTER_VERTICAL);
+        langCard.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
+        langCard.setElevation(darkTheme ? dp(2) : dp(3));
+        langCard.setPadding(dp(16), dp(14), dp(14), dp(14));
+        FrameLayout langIconBox = new FrameLayout(this);
+        langIconBox.setBackground(roundedBg(0x220EA5E9, 10));
+        ImageView langIv = new ImageView(this);
+        langIv.setImageDrawable(StreamIcons.create(StreamIcons.NETWORK, 0xFF0EA5E9, dp(18)));
+        langIconBox.addView(langIv, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        langCard.addView(langIconBox, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        TextView langTitle = new TextView(this);
+        langTitle.setText("界面语言");
+        langTitle.setTextColor(cText);
+        langTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.2f);
+        langTitle.setTypeface(null, Typeface.BOLD);
+        langTitle.setPadding(dp(12), 0, dp(8), 0);
+        langCard.addView(langTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView langVal = new TextView(this);
+        langVal.setText(I18n.getSettingDisplayLabel() + "  ›");
+        langVal.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        langVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f);
+        langVal.setTypeface(null, Typeface.BOLD);
+        langCard.addView(langVal);
+        attachPressSpring(langCard, 0.97f);
+        langCard.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            showLanguagePickerDialog();
+        });
+        root.addView(langCard, topLp(10));
 
         // Grouped Card 1: 串流与网络性能
         swP2pSmart = new TogglePillView(this);
@@ -1874,7 +1918,7 @@ public class MainActivity extends Activity {
         refreshSettingsWidgets();
 
         TextView verTv = new TextView(this);
-        verTv.setText("星驰远控 NovaLink v2.1.7891c · UltraLink v7 Engine");
+        verTv.setText("NovaLink v2.1.7891c · UltraLink v7 Engine");
         verTv.setTextColor(cSubText);
         verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         verTv.setGravity(Gravity.CENTER);
@@ -1885,12 +1929,32 @@ public class MainActivity extends Activity {
         return scroll;
     }
 
-    private void toggleTheme() {
-        darkTheme = !darkTheme;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("dark_theme", darkTheme)
-                .putBoolean("dark_theme_v2", darkTheme)
-                .apply();
+    private void showLanguagePickerDialog() {
+        final String[] codes = { I18n.LANG_AUTO, I18n.LANG_ZH_CN, I18n.LANG_EN, I18n.LANG_ZH_TW, I18n.LANG_JA };
+        final String[] labels = {
+                I18n.t("跟随系统") + " (Auto)",
+                "简体中文",
+                "English",
+                "繁體中文",
+                "日本語"
+        };
+        int curIdx = 0;
+        String cur = I18n.getCurrentSetting();
+        for (int i = 0; i < codes.length; i++) {
+            if (codes[i].equals(cur)) { curIdx = i; break; }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(I18n.t("选择界面语言"))
+                .setSingleChoiceItems(labels, curIdx, (dlg, which) -> {
+                    dlg.dismiss();
+                    I18n.setLanguage(this, codes[which]);
+                    rebuildUiAnimated();
+                })
+                .setNegativeButton(I18n.t("取消"), null)
+                .show();
+    }
+
+    private void rebuildUiAnimated() {
         applyThemePalette();
         buildUi();
         if (rootStack != null) {
@@ -1906,6 +1970,16 @@ public class MainActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
         }
         renderControllableDevices();
+        refreshVpnCardUi();
+    }
+
+    private void toggleTheme() {
+        darkTheme = !darkTheme;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("dark_theme", darkTheme)
+                .putBoolean("dark_theme_v2", darkTheme)
+                .apply();
+        rebuildUiAnimated();
     }
 
     // ==================== CORE NETWORKING, DISCOVERY, VPN & FILE TRANSFER ====================
@@ -2083,8 +2157,8 @@ public class MainActivity extends Activity {
     private void refreshVpnCardUi() {
         if (lblVpnCardStatus == null || btnVpnToggle == null) return;
         String v6Info = !cachedLocalIpv6.isEmpty() ? "✅ 本机公网 IPv6 就绪" : "IPv4 STUN 打洞模式";
-        lblVpnCardStatus.setText("⚡ " + v6Info + " · 零VPN直连，无需系统VPN权限");
-        btnVpnToggle.setText("保存中继/刷新");
+        lblVpnCardStatus.setText(I18n.t("⚡ " + v6Info + " · 零VPN直连，无需系统VPN权限"));
+        btnVpnToggle.setText(I18n.t("保存中继/刷新"));
     }
 
     private void toggleVpnFromCard() {
@@ -2743,8 +2817,8 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSettingsWidgets() {
-        if (lblRowQualityVal != null) lblRowQualityVal.setText(qualityLevelName(qualityLevel));
-        if (lblRowTouchVal != null) lblRowTouchVal.setText(getInputModeShortName(inputMode));
+        if (lblRowQualityVal != null) lblRowQualityVal.setText(I18n.t(qualityLevelName(qualityLevel)));
+        if (lblRowTouchVal != null) lblRowTouchVal.setText(I18n.t(getInputModeShortName(inputMode)));
         if (lblRowScaleVal != null) lblRowScaleVal.setText(Math.round(DisplayScaleHelper.loadUserUiScale(this) * 100) + "%");
         if (swP2pSmart != null) { swP2pSmart.setDarkMode(darkTheme); swP2pSmart.setChecked(p2pSmartOpt); }
         if (swHevc != null) { swHevc.setDarkMode(darkTheme); swHevc.setChecked(preferHevc); }
@@ -3309,13 +3383,13 @@ public class MainActivity extends Activity {
                     headerPill.setTranslationY(-dp(42) + pull * 0.78f);
                     lblIcon.setRotation(pull >= triggerPx ? 180f : ratio * 180f);
                     if (pull >= triggerPx) {
-                        lblState.setText("释放立即刷新");
+                        lblState.setText(I18n.t("释放立即刷新"));
                         if (!thresholdTicked) {
                             thresholdTicked = true;
                             DisplayScaleHelper.vibrateTick(this, getContext(), false);
                         }
                     } else {
-                        lblState.setText("下拉刷新设备");
+                        lblState.setText(I18n.t("下拉刷新设备"));
                         thresholdTicked = false;
                     }
                     return true;
@@ -3342,7 +3416,7 @@ public class MainActivity extends Activity {
             lblIcon.animate().cancel();
             lblIcon.setRotation(0f);
             lblIcon.setText("↻");
-            lblState.setText("正在扫描设备...");
+            lblState.setText(I18n.t("正在扫描设备..."));
             childScroll.animate().cancel();
             headerPill.animate().cancel();
             childScroll.animate().translationY(dp(54)).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();

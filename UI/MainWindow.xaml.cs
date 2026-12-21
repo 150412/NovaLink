@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MoonShineLink.Config;
+using MoonShineLink.Localization;
 using MoonShineLink.Services;
 
 namespace MoonShineLink.UI;
@@ -94,8 +95,14 @@ public partial class MainWindow : Window
         _exitAction = exitAction;
 
         InitializeComponent();
+        AppI18n.SetLanguage(_settings.Current.Language);
         SourceInitialized += (_, _) => ApplyNativeDwmRoundedCorners();
-        Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
+        Loaded += (_, _) =>
+        {
+            AppI18n.ApplyToWindow(this);
+            HighlightLanguagePills();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
+        };
         StateChanged += MainWindow_StateChanged;
 
         _tray = new TrayIconManager(
@@ -115,6 +122,8 @@ public partial class MainWindow : Window
 
         ApplyTheme(string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase));
         LoadAllSettingsToUi();
+        AppI18n.ApplyToWindow(this);
+        HighlightLanguagePills();
         SwitchPage(0);
         SwitchSettingsTab(0);
         _initializing = false;
@@ -519,9 +528,10 @@ public partial class MainWindow : Window
                 System.Windows.Media.Color.FromRgb(29, 78, 216),
                 System.Windows.Media.Color.FromRgb(37, 99, 235),
                 System.Windows.Media.Color.FromRgb(2, 132, 199));
-            if (MenuToggleTheme != null) MenuToggleTheme.Header = "🌙 切换深色暗夜外观";
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("🌙 切换深色 / 浅色外观");
         }
         HighlightThemePills();
+        HighlightLanguagePills();
         HighlightRailButtons();
         HighlightSettingsTabButtons();
         RenderSidebarMyDevices();
@@ -1261,7 +1271,7 @@ public partial class MainWindow : Window
 
         BtnHeroEnterDesktop.Visibility = !dev.IsSelf && dev.IsPc ? Visibility.Visible : Visibility.Collapsed;
         LblHeroPreviewHint.Text = dev.IsSelf
-            ? $"星驰远控 · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接"
+            ? AppI18n.T($"NovaLink · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接")
             : $"{dev.Address} · {(string.IsNullOrEmpty(dev.Remark) ? "点击封面进入 120Hz 远控" : dev.Remark)}";
         UpdateHomeP2pSummaryUi();
     }
@@ -1573,7 +1583,7 @@ public partial class MainWindow : Window
         _settings.Save();
         await RefreshAllDevicesAsync();
         await RefreshPairedCountAsync();
-        System.Windows.MessageBox.Show("已清空所有历史配对证书！现在用手机直接点击连接即可重新秒连。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+        System.Windows.MessageBox.Show("已清空所有历史配对证书！现在用手机直接点击连接即可重新秒连。", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ==================== VIRTUAL DISPLAY ====================
@@ -1675,7 +1685,7 @@ public partial class MainWindow : Window
             }
             else if (ok)
             {
-                System.Windows.MessageBox.Show("虚拟屏驱动与 2K 120Hz 配置已写入，若未立即出现请在 Windows 显示设置中确认。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+                System.Windows.MessageBox.Show("虚拟屏驱动与 2K 120Hz 配置已写入，若未立即出现请在 Windows 显示设置中确认。", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
         catch (Exception ex)
@@ -1707,7 +1717,7 @@ public partial class MainWindow : Window
         if (ok)
         {
             AppendLog($"已将虚拟屏 {st.ActiveVirtualDisplayName} 切换为 {w}×{h} @ {hz}Hz");
-            System.Windows.MessageBox.Show($"已成功将虚拟屏切换为 {w}×{h} @ {hz}Hz！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show($"已成功将虚拟屏切换为 {w}×{h} @ {hz}Hz！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else
         {
@@ -1763,7 +1773,7 @@ public partial class MainWindow : Window
             RefreshDisplayUi();
             UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
-            System.Windows.MessageBox.Show("已恢复为本机单物理显示器模式！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("已恢复为本机单物理显示器模式！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { AppendLog("恢复单物理屏异常: " + ex.Message); }
     }
@@ -1790,7 +1800,7 @@ public partial class MainWindow : Window
             _settings.Save();
             await _sunshine.RestartAsync();
             RefreshDisplayUi();
-            System.Windows.MessageBox.Show("显示策略已保存，Sunshine 串流内核已重载生效！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("显示策略已保存，Sunshine 串流内核已重载生效！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -2046,11 +2056,11 @@ public partial class MainWindow : Window
 
     private void CopyInviteToClipboard()
     {
-        string text = $"【星驰远控 NovaLink v2.0】\n识别码: {_settings.Current.FormattedDeviceId}\n临时密码: {_settings.Current.ConnectPasscode}\n扫码链接: {_coordinator.BuildConnectUrl()}";
+        string text = $"【NovaLink v{AppSettings.AppVersionString}】\nID: {_settings.Current.FormattedDeviceId}\nPasscode: {_settings.Current.ConnectPasscode}\nLink: {_coordinator.BuildConnectUrl()}";
         try
         {
             System.Windows.Clipboard.SetText(text);
-            System.Windows.MessageBox.Show("已复制本机识别码、密码与连接链接到剪贴板！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("已复制本机识别码、密码与连接链接到剪贴板！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }
     }
@@ -2122,7 +2132,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             AppendLog("发起远控失败: " + ex.Message);
-            System.Windows.MessageBox.Show("连接失败：\n" + ex.Message, "星驰远控", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show("连接失败：\n" + ex.Message, "NovaLink", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -2138,7 +2148,7 @@ public partial class MainWindow : Window
         RefreshQrVisual();
         UpdateStatusPills();
         AppendLog($"设备名已更新为：{name}");
-        System.Windows.MessageBox.Show($"设备名已保存为「{name}」！", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+        System.Windows.MessageBox.Show($"设备名已保存为「{name}」！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void SwGenPreventSleep_Click(object sender, RoutedEventArgs e)
@@ -2239,7 +2249,7 @@ public partial class MainWindow : Window
     {
         if (SystemIntegrationService.IsRunningAsAdministrator())
         {
-            System.Windows.MessageBox.Show("当前已处于管理员高权限模式，可正常穿透所有全屏游戏输入。", "星驰远控", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("当前已处于管理员高权限模式，可正常穿透所有全屏游戏输入。", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         _settings.Current.RunAsAdminForGameInput = true;
@@ -2272,6 +2282,31 @@ public partial class MainWindow : Window
             _settings.Current.ThemeMode = theme;
             _settings.Save();
             ApplyTheme(theme == "dark");
+        }
+    }
+
+    private void SetLanguageChoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && b.Tag is string lang)
+        {
+            _settings.Current.Language = lang;
+            _settings.Save();
+            AppI18n.SetLanguage(lang);
+            AppI18n.ApplyToWindow(this);
+            HighlightLanguagePills();
+            _tray?.RefreshLocalizedText();
+            UpdateStatusPills();
+            UpdateControlledHeroUi();
+            RefreshDisplayUi();
+            RefreshTunnelUi();
+            RefreshTransfersUi();
+            if (RootBorder != null)
+            {
+                RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(160))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+            }
         }
     }
 
@@ -2658,6 +2693,11 @@ public partial class MainWindow : Window
 
     private void HighlightThemePills() =>
         StylePillGroup(new[] { BtnThemeLight, BtnThemeDark }, b => string.Equals(b.Tag?.ToString(), _settings.Current.ThemeMode, StringComparison.OrdinalIgnoreCase));
+
+    private void HighlightLanguagePills() =>
+        StylePillGroup(
+            new[] { BtnLangAuto, BtnLangZhCn, BtnLangEn, BtnLangZhTw, BtnLangJa },
+            b => string.Equals(b.Tag?.ToString(), string.IsNullOrWhiteSpace(_settings.Current.Language) ? AppI18n.LangAuto : _settings.Current.Language, StringComparison.OrdinalIgnoreCase));
 
     private void HighlightHotkeyPrefixPills() =>
         StylePillGroup(new[] { BtnHk1, BtnHk2, BtnHk3, BtnHk4 }, b => string.Equals(b.Tag?.ToString(), _settings.Current.HotkeyPrefix, StringComparison.OrdinalIgnoreCase));

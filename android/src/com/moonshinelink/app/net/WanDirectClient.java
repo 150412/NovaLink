@@ -267,7 +267,7 @@ public final class WanDirectClient {
                     ackLatch.await(4200, TimeUnit.MILLISECONDS);
                 }
                 if (ackJsonRef.get() == null) {
-                    throw new IllegalStateException("未收到电脑 " + ep.displayCode() + " 响应（请确认电脑已运行星驰远控 v7.0+ 且开启异地直连）");
+                    throw new IllegalStateException("未收到电脑 " + ep.displayCode() + " 响应（请确认电脑已运行NovaLink v7.0+ 且开启异地直连）");
                 }
             } finally {
                 sig.close();

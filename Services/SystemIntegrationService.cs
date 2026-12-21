@@ -484,9 +484,9 @@ public static class SystemIntegrationService
         }
         else
         {
-            RunHiddenCommand("sc.exe", $"create \"{PreLoginWindowsService.ServiceName}\" binPath= \"{binPath}\" start= auto obj= LocalSystem DisplayName= \"星驰远控 NovaLink 锁屏前后台守护服务\"", 4000);
+            RunHiddenCommand("sc.exe", $"create \"{PreLoginWindowsService.ServiceName}\" binPath= \"{binPath}\" start= auto obj= LocalSystem DisplayName= \"NovaLink Pre-Login Guard Service\"", 4000);
         }
-        RunHiddenCommand("sc.exe", $"description \"{PreLoginWindowsService.ServiceName}\" \"星驰远控最高优先级守护服务：电脑开机未登入系统前后台自启，支持手机远程解锁锁屏。\"", 3000);
+        RunHiddenCommand("sc.exe", $"description \"{PreLoginWindowsService.ServiceName}\" \"NovaLink high-priority pre-login guard service for remote unlock before Windows sign-in.\"", 3000);
         RunHiddenCommand("sc.exe", $"failure \"{PreLoginWindowsService.ServiceName}\" reset= 0 actions= restart/3000/restart/5000/restart/10000", 3000);
         RunHiddenCommand("sc.exe", $"start \"{PreLoginWindowsService.ServiceName}\"", 4000);
     }

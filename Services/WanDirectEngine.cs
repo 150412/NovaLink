@@ -967,7 +967,7 @@ public sealed class WanDirectEngine : IDisposable
             }
             catch
             {
-                throw new TimeoutException($"未收到电脑 {cleanId} 的在线响应（请确认对方已运行星驰远控 v7.0 且开启异地直连）");
+                throw new TimeoutException($"未收到电脑 {cleanId} 的在线响应（请确认对方已运行NovaLink v7.0 且开启异地直连）");
             }
 
             using var doc = JsonDocument.Parse(ackJson);

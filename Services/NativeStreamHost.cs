@@ -281,7 +281,7 @@ public sealed class NativeStreamHost : IDisposable
                 {
                     p.Kill(entireProcessTree: true);
                     p.WaitForExit(1000);
-                    _log($"[进程净化] 已终止旧版后台 sunshine.exe (PID {p.Id})，现在全部串流功能由星驰远控单进程直接承载");
+                    _log($"[进程净化] 已终止旧版后台 sunshine.exe (PID {p.Id})，现在全部串流功能由NovaLink单进程直接承载");
                 }
                 catch { }
                 finally { p.Dispose(); }

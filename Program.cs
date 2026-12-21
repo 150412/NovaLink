@@ -478,7 +478,7 @@ public static class Program
             try { wan.StartHost(); }
             catch (Exception ex) { Log($"[UltraLink v7] 启动异常: {ex.Message}"); }
 
-            Log($"星驰远控 NovaLink v{AppSettings.AppVersionString} 就绪！{wan.StatusBadgeText}");
+            Log($"NovaLink v{AppSettings.AppVersionString} 就绪！{wan.StatusBadgeText}");
         });
 
         if (startInTray)

@@ -73,6 +73,7 @@ public sealed class AppSettings
     public int SunshineWebPort { get; set; } = 47990;
 
     // General (常规)
+    public string Language { get; set; } = "auto"; // auto | zh-CN | en | zh-TW | ja
     public bool LaunchOnStartup { get; set; } = false;
     public string ReceiveFolder { get; set; } = "";
     public bool MinimizeToTrayOnClose { get; set; } = true;

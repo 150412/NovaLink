@@ -17,7 +17,7 @@
     <InformationalVersion>2.1.7891c</InformationalVersion>
     <AssemblyVersion>2.1.7891.0</AssemblyVersion>
     <FileVersion>2.1.7891.0</FileVersion>
-    <Product>星驰远控 NovaLink</Product>
+    <Product>NovaLink</Product>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;publish-installer\**;dist\**;.cache\**;android\**;installer\**</DefaultItemExcludes>
   </PropertyGroup>
 

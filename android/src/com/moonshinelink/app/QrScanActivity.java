@@ -52,6 +52,7 @@ import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.HybridBinarizer;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
+import com.moonshinelink.app.ui.I18n;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -191,7 +192,7 @@ public class QrScanActivity extends Activity {
         centerGuide.addView(frame, new LinearLayout.LayoutParams(dp(248), dp(248)));
 
         TextView tip = new TextView(this);
-        tip.setText("将电脑端「星驰远控」二维码放入框内即可自动配对秒连");
+        tip.setText("将电脑端「NovaLink」二维码放入框内即可自动配对秒连");
         tip.setTextColor(0xFFE2E8F0);
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         tip.setBackground(roundedBg(0x9907171B, 10, 0));
@@ -242,6 +243,8 @@ public class QrScanActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         setContentView(root);
+        I18n.init(this);
+        I18n.localizeViewTree(root);
         DisplayScaleHelper.applyEdgeToEdge(this, true, root, topBar, bottomBar);
     }
 

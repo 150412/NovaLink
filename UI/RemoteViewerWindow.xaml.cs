@@ -83,7 +83,7 @@ public partial class RemoteViewerWindow : Window
         CmbViewerQuality.SelectedIndex = Math.Clamp(qualityIndex, 0, 4);
         _suppressQualityEvent = false;
 
-        Title = $"星驰远控 v7 · {displayTitle}";
+        Title = $"NovaLink · {displayTitle}";
         LblViewerTitle.Text = $"{displayTitle} · {transport.RouteTag}";
 
         _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

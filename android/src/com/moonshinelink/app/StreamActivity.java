@@ -72,6 +72,7 @@ import com.moonshinelink.app.net.NativeStreamClient;
 import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.net.WanDirectClient;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
+import com.moonshinelink.app.ui.I18n;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 import com.moonshinelink.app.ui.VirtualButtonConfig;
@@ -420,6 +421,7 @@ public class StreamActivity extends Activity {
         }
 
         detectPhoneLandscapeResolution();
+        I18n.init(this);
 
         if (Build.VERSION.SDK_INT >= 33) {
             endpoint = getIntent().getSerializableExtra(EXTRA_ENDPOINT, HostEndpoint.class);
@@ -468,6 +470,7 @@ public class StreamActivity extends Activity {
         registerPredictiveBackGuard();
         requestDisplayRefreshRate(fps);
         buildUi();
+        I18n.localizeViewTree(rootLayout);
 
         // Restore last used virtual controls profile silently without overwriting remembered inputMode
         if (virtualControls != null && trackpadConfig != null) {
@@ -3305,16 +3308,17 @@ public class StreamActivity extends Activity {
             if (lblTp4Tap != null) lblTp4Tap.setText(WindowsTrackpadEngine.TrackpadConfig.tapActionLabel(trackpadConfig.fourFingerTap));
             if (swTpHud != null) swTpHud.setChecked(trackpadConfig.gestureHudEnabled);
         }
+        I18n.localizeViewTree(panelContainer);
     }
 
     private void updateTrafficEstimateUi() {
         int mbps = Math.max(4, requestedBitrateKbps / 1000);
         int mbPerMin = Math.round(mbps * 7.5f);
         if (lblCustomBitrateVal != null) {
-            lblCustomBitrateVal.setText("自定义串流码率：" + mbps + " Mbps");
+            lblCustomBitrateVal.setText(I18n.t("自定义串流码率：" + mbps + " Mbps"));
         }
         if (lblTrafficEstimate != null) {
-            lblTrafficEstimate.setText("使用移动流量时，预估消耗：约 " + mbPerMin + " MB/分钟");
+            lblTrafficEstimate.setText(I18n.t("使用移动流量时，预估消耗：约 " + mbPerMin + " MB/分钟"));
         }
     }
 

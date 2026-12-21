@@ -1288,7 +1288,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>星驰远控 NovaLink v7.0 · 零VPN直连 2K 120Hz 远控</title>
+<title>NovaLink v2.1.7891c · Zero-VPN 2K 120Hz Remote Control</title>
 <style>
 body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:linear-gradient(150deg,#EFFBF8,#E2F4F0); color:#0F172A; padding:22px; min-height:100vh; box-sizing:border-box; }
 .wrap { max-width:460px; margin:0 auto; }
@@ -1306,13 +1306,13 @@ code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; fo
 </head>
 <body>
 <div class="wrap">
-  <h1>星驰远控 NovaLink <span class="badge">v7.0</span></h1>
+  <h1>NovaLink <span class="badge">v2.1.7891c</span></h1>
   <p class="sub">目标主机：<strong>{{safeHost}}</strong> · 识别码 <code>{{safeId}}</code> · IP <code>{{safeIp}}</code></p>
 
   <div class="card">
     <div style="font-weight:700;font-size:16px;">📱 Android 一体端 v7.0（推荐）</div>
     <p class="sub" style="margin:6px 0 10px;">全新 UltraLink v7 零VPN直连打洞引擎 · 原生 UDP+FEC 极低延迟 · 异地畅开 2K 120Hz</p>
-    <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒星驰远控秒连</a>
+    <a class="btn btn-teal" href="{{safeDeep}}">🚀 一键唤醒 NovaLink 秒连</a>
     <a class="btn btn-soft" href="/download/apk">⬇ 极速下载 / 升级 v7.0 安卓 APK</a>
   </div>
 
