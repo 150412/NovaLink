@@ -2271,8 +2271,14 @@ public sealed class NativeStreamHost : IDisposable
                         // Query Windows hardware cursor so Trackpad & desktop mouse are ALWAYS crisp & locked 120Hz!
                         seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                         var curState = cursorCompositor.QueryState(_monLeft, _monTop, (int)srcW, (int)srcH);
+                        bool cursorVisChanged = curState.Visible != lastCurVis;
                         LastHostCursorVisible = curState.Visible;
-                        bool cursorChanged = curState.Visible != lastCurVis
+                        if (cursorVisChanged && _udpPeer != null)
+                        {
+                            try { _udpPeer.Send(UltraLinkProtocol.BuildKeepalivePacket(isAck: true, ConnId, 0, (byte)(curState.Visible ? 1 : 0))); }
+                            catch { }
+                        }
+                        bool cursorChanged = cursorVisChanged
                             || (curState.Visible && (curState.DrawX != lastCurX || curState.DrawY != lastCurY || curState.Handle != lastCurHandle));
                         if (cursorChanged)
                         {

@@ -536,7 +536,7 @@ public final class VirtualKeyStudioModal {
         body.addView(makeSectionLabel(ctx, "按键隐藏"));
         body.addView(buildToggleDescCard(ctx,
                 "⊕  自动隐藏虚拟按键",
-                "游戏解锁鼠标（如打开背包/菜单）时自动隐藏虚拟按键，恢复指针操作；锁定视角时自动恢复。",
+                "游戏唤出鼠标（如打开背包/地图/菜单）时自动隐藏虚拟按键并切换原生多点触控；锁定视角时自动恢复。",
                 cfg.autoHideKeys, checked -> {
                     cfg.autoHideKeys = checked;
                     onChanged.onChanged(cfg);
@@ -1344,8 +1344,8 @@ public final class VirtualKeyStudioModal {
             final float dx = deltas[i][0], dy = deltas[i][1];
             TextView nb = makeMiniStepBtn(ctx, dirs[i], C_KEY, C_TEXT);
             nb.setOnClickListener(v -> {
-                item.xPct = Math.max(0.03f, Math.min(0.97f, item.xPct + dx));
-                item.yPct = Math.max(0.05f, Math.min(0.95f, item.yPct + dy));
+                item.xPct = Math.max(0.0f, Math.min(1.0f, item.xPct + dx));
+                item.yPct = Math.max(0.0f, Math.min(1.0f, item.yPct + dy));
                 onLiveUpdate.run();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);

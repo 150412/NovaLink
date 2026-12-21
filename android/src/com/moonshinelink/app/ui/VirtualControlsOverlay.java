@@ -1431,6 +1431,8 @@ public class VirtualControlsOverlay extends FrameLayout {
                 positionResizeHandle();
                 return true;
             } else if (act == MotionEvent.ACTION_MOVE) {
+                if (editorDock != null) editorDock.setAlpha(0.22f);
+                if (editorTopWrap != null) editorTopWrap.setAlpha(0.22f);
                 int cw = Math.max(1, getWidth());
                 int ch = Math.max(1, getHeight());
                 int rawLeft = Math.max(0, Math.min(cw - lp.width, startMargins[0] + Math.round(ev.getRawX() - startRaw[0])));
@@ -1438,21 +1440,33 @@ public class VirtualControlsOverlay extends FrameLayout {
                 float cxPct = (rawLeft + lp.width * 0.5f) / cw;
                 float cyPct = (rawTop + lp.height * 0.5f) / ch;
 
-                // Smart magnetic alignment to sibling centers or screen center (50%)
+                // Pure pixel-free placement by default! Only snap to grid / magnetic guides when snapToGrid is explicitly enabled.
                 guideAlignX = -1f;
                 guideAlignY = -1f;
-                if (Math.abs(cxPct - 0.5f) < 0.012f) { cxPct = 0.5f; guideAlignX = 0.5f; }
-                if (Math.abs(cyPct - 0.5f) < 0.015f) { cyPct = 0.5f; guideAlignY = 0.5f; }
-                for (ControlItem other : items) {
-                    if (other == item) continue;
-                    if (guideAlignX < 0 && Math.abs(cxPct - other.xPct) < 0.010f) { cxPct = other.xPct; guideAlignX = other.xPct; }
-                    if (guideAlignY < 0 && Math.abs(cyPct - other.yPct) < 0.012f) { cyPct = other.yPct; guideAlignY = other.yPct; }
+                if (snapToGrid) {
+                    if (Math.abs(cxPct - 0.5f) < 0.012f) { cxPct = 0.5f; guideAlignX = 0.5f; }
+                    if (Math.abs(cyPct - 0.5f) < 0.015f) { cyPct = 0.5f; guideAlignY = 0.5f; }
+                    for (ControlItem other : items) {
+                        if (other == item) continue;
+                        if (guideAlignX < 0 && Math.abs(cxPct - other.xPct) < 0.010f) { cxPct = other.xPct; guideAlignX = other.xPct; }
+                        if (guideAlignY < 0 && Math.abs(cyPct - other.yPct) < 0.012f) { cyPct = other.yPct; guideAlignY = other.yPct; }
+                    }
+                    if (guideAlignX < 0) cxPct = Math.round(cxPct * 40f) / 40f;
+                    if (guideAlignY < 0) cyPct = Math.round(cyPct * 40f) / 40f;
+                    rawLeft = Math.max(0, Math.min(cw - lp.width, Math.round(cxPct * cw - lp.width * 0.5f)));
+                    rawTop = Math.max(0, Math.min(ch - lp.height, Math.round(cyPct * ch - lp.height * 0.5f)));
+                } else {
+                    // Show subtle visual alignment guide when passing within 3px WITHOUT pulling or restricting finger coordinates!
+                    float tolX = 3f / cw;
+                    float tolY = 3f / ch;
+                    if (Math.abs(cxPct - 0.5f) < tolX) guideAlignX = 0.5f;
+                    if (Math.abs(cyPct - 0.5f) < tolY) guideAlignY = 0.5f;
+                    for (ControlItem other : items) {
+                        if (other == item) continue;
+                        if (guideAlignX < 0 && Math.abs(cxPct - other.xPct) < tolX) guideAlignX = other.xPct;
+                        if (guideAlignY < 0 && Math.abs(cyPct - other.yPct) < tolY) guideAlignY = other.yPct;
+                    }
                 }
-                if (snapToGrid && guideAlignX < 0) cxPct = Math.round(cxPct * 40f) / 40f;
-                if (snapToGrid && guideAlignY < 0) cyPct = Math.round(cyPct * 40f) / 40f;
-
-                rawLeft = Math.max(0, Math.min(cw - lp.width, Math.round(cxPct * cw - lp.width * 0.5f)));
-                rawTop = Math.max(0, Math.min(ch - lp.height, Math.round(cyPct * ch - lp.height * 0.5f)));
 
                 lp.leftMargin = rawLeft;
                 lp.topMargin = rawTop;
@@ -1463,6 +1477,8 @@ public class VirtualControlsOverlay extends FrameLayout {
                 positionResizeHandle();
                 return true;
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                if (editorDock != null) editorDock.setAlpha(1.0f);
+                if (editorTopWrap != null) editorTopWrap.setAlpha(1.0f);
                 guideAlignX = -1f;
                 guideAlignY = -1f;
                 controlsCanvas.invalidate();

@@ -114,9 +114,13 @@ Name: "{group}\卸载 {#MyAppShortName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "星驰远控 NovaLink v1.30.88 - 2K 120Hz 低延迟异地远控"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsAdminInstallMode
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "NovaLink"; Flags: deletevalue; Check: IsAdminInstallMode
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "MoonShineLink"; Flags: deletevalue uninsdeletevalue
 
 [Run]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""NovaLinkAutoStart"" /F"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "schtasks.exe"; Parameters: "/Create /TN ""NovaLinkAutoStart"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\{#MyAppExeName}\"" --tray"" /F"; StatusMsg: "正在配置开机静默自启任务..."; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-UDP"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-TCP"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\{#MyAppExeName}"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
@@ -126,6 +130,7 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""NovaLink-Ul
 Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""NovaLinkAutoStart"" /F"; Flags: runhidden; RunOnceId: "DelAutoStartTask"; Check: IsAdminInstallMode
 Filename: "taskkill"; Parameters: "/F /IM MoonShineLink.exe"; Flags: runhidden; RunOnceId: "KillNovaLinkOnUninstall"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-App-Allow"""; Flags: runhidden; RunOnceId: "DelFwApp"; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-UDP"""; Flags: runhidden; RunOnceId: "DelFwUdp"; Check: IsAdminInstallMode

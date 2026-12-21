@@ -199,7 +199,7 @@ public class StreamActivity extends Activity {
     private TextView uuModeHudPill;
     private boolean rightClickModeOverride = false;
     private boolean rightClickPointerHeld = false;
-    private boolean lastHostCursorVis = true;
+    private volatile int lastHostCursorVisState = -1; // -1=unknown, 0=hidden/locked, 1=visible/unlocked
     private Runnable pendingAutoHideRunnable = null;
     private LinearLayout statusBox;
     private TextView statusOverlay;
@@ -3556,9 +3556,14 @@ public class StreamActivity extends Activity {
             return true;
         }
 
-        // Pro 3D Camera Control override (active ONLY when virtual keypad mapping is ON!)
-        if (cam3dConfig != null && cam3dConfig.enabled
-                && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF) {
+        // Pro 3D Camera Control override (active ONLY when cursor is locked; when game summons cursor, auto-switch to Native Multi-Touch!)
+        boolean is3dModeOn = cam3dConfig != null && cam3dConfig.enabled
+                && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+        boolean cursorUnlockedMultiTouch = is3dModeOn
+                && lastHostCursorVisState == 1
+                && (cam3dConfig.triggerMode == 0 || cam3dConfig.autoHideKeys);
+
+        if (is3dModeOn && !cursorUnlockedMultiTouch) {
             int rootW = Math.max(1, rootLayout.getWidth());
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
@@ -3686,7 +3691,7 @@ public class StreamActivity extends Activity {
             }
         }
 
-        if (inputMode == INPUT_NATIVE_TOUCH) {
+        if (inputMode == INPUT_NATIVE_TOUCH || cursorUnlockedMultiTouch) {
             int idx = event.getActionIndex();
             if (action == MotionEvent.ACTION_MOVE) {
                 for (int i = 0; i < event.getPointerCount(); i++) {
@@ -4030,29 +4035,54 @@ public class StreamActivity extends Activity {
                                 if (rttMs > 0) lastMeasuredRttMs = rttMs;
                             }
                             @Override public void onHostCursorVisibility(boolean visible) {
-                                if (visible == lastHostCursorVis) return;
-                                lastHostCursorVis = visible;
+                                int nextState = visible ? 1 : 0;
+                                int prevState = lastHostCursorVisState;
+                                if (nextState == prevState) return;
+                                lastHostCursorVisState = nextState;
                                 mainHandler.post(() -> {
                                     if (pendingAutoHideRunnable != null) {
                                         mainHandler.removeCallbacks(pendingAutoHideRunnable);
                                         pendingAutoHideRunnable = null;
                                     }
-                                    if (cam3dConfig == null || !cam3dConfig.enabled || !cam3dConfig.autoHideKeys
-                                            || virtualControls == null || virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
-                                        return;
-                                    }
-                                    final boolean targetHide = visible;
-                                    pendingAutoHideRunnable = () -> {
-                                        pendingAutoHideRunnable = null;
-                                        if (virtualControls != null && cam3dConfig != null && cam3dConfig.enabled && cam3dConfig.autoHideKeys) {
-                                            virtualControls.setAutoHiddenByCursor(targetHide);
+                                    boolean is3dActive = cam3dConfig != null && cam3dConfig.enabled
+                                            && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+                                    if (!is3dActive) return;
+
+                                    boolean autoSwitchMode = (cam3dConfig.triggerMode == 0 || cam3dConfig.autoHideKeys);
+                                    if (visible) {
+                                        if (autoSwitchMode && cam3dDragActive) {
+                                            if (cam3dHeldMouseBtn != 0) {
+                                                StreamInputRouter.sendMouseButton((byte) 0x08, cam3dHeldMouseBtn);
+                                                cam3dHeldMouseBtn = 0;
+                                            }
+                                            cam3dDragActive = false;
+                                            bgPointerId = MotionEvent.INVALID_POINTER_ID;
                                         }
-                                    };
-                                    mainHandler.postDelayed(pendingAutoHideRunnable, 220);
+                                        if (autoSwitchMode && prevState == 0) {
+                                            showTrackpadGesturePill("👆 已唤出鼠标 · 自动切换多点触控");
+                                        }
+                                    } else {
+                                        if (autoSwitchMode && prevState == 1) {
+                                            StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
+                                            showTrackpadGesturePill("◎ 已锁定视角 · 恢复 3D 视角控制");
+                                        }
+                                    }
+
+                                    if (cam3dConfig.autoHideKeys) {
+                                        final boolean targetHide = visible;
+                                        pendingAutoHideRunnable = () -> {
+                                            pendingAutoHideRunnable = null;
+                                            if (virtualControls != null && cam3dConfig != null && cam3dConfig.enabled && cam3dConfig.autoHideKeys) {
+                                                virtualControls.setAutoHiddenByCursor(targetHide);
+                                            }
+                                        };
+                                        mainHandler.postDelayed(pendingAutoHideRunnable, visible ? 100 : 40);
+                                    }
                                 });
                             }
                             @Override public void onDisconnected(int errorCode, String reason) {
                                 streamStarted.set(false);
+                                lastHostCursorVisState = -1;
                                 mainHandler.post(() -> {
                                     if (virtualControls != null) {
                                         virtualControls.setStreamActive(false);

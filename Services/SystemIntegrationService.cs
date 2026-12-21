@@ -10,7 +10,9 @@ namespace MoonShineLink.Services;
 public static class SystemIntegrationService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "MoonShineLink";
+    private const string RunValueName = "NovaLink";
+    private const string LegacyRunValueName = "MoonShineLink";
+    private const string AutoStartTaskName = "NovaLinkAutoStart";
     private const int IpUnicastIfOption = 31;
 
     private static bool IsProxyOrVirtualInterface(NetworkInterface ni)
@@ -356,12 +358,49 @@ public static class SystemIntegrationService
         }
     }
 
+    private static bool RunHiddenCommand(string fileName, string arguments, int timeoutMs = 4000)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (p == null) return false;
+            if (!p.WaitForExit(timeoutMs))
+            {
+                try { p.Kill(); } catch { }
+                return false;
+            }
+            return p.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasAutoStartScheduledTask()
+    {
+        return RunHiddenCommand("schtasks.exe", $"/Query /TN \"{AutoStartTaskName}\"", 2500);
+    }
+
     public static bool IsLaunchOnStartupEnabled()
     {
         try
         {
+            if (HasAutoStartScheduledTask()) return true;
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            return key?.GetValue(RunValueName) is string s && !string.IsNullOrWhiteSpace(s);
+            if (key == null) return false;
+            if (key.GetValue(RunValueName) is string s1 && !string.IsNullOrWhiteSpace(s1)) return true;
+            if (key.GetValue(LegacyRunValueName) is string s2 && !string.IsNullOrWhiteSpace(s2)) return true;
+            return false;
         }
         catch
         {
@@ -373,24 +412,61 @@ public static class SystemIntegrationService
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
-            if (key == null) return false;
-            if (enable)
+            // Always clean up old/duplicate entries first so Windows never double-launches on boot
+            RunHiddenCommand("schtasks.exe", $"/Delete /TN \"{AutoStartTaskName}\" /F", 3000);
+            using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true))
             {
-                string? exe = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(exe)) return false;
-                key.SetValue(RunValueName, $"\"{exe}\"");
+                key?.DeleteValue(RunValueName, throwOnMissingValue: false);
+                key?.DeleteValue(LegacyRunValueName, throwOnMissingValue: false);
             }
-            else
+
+            if (!enable) return true;
+
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return false;
+
+            // When running as Administrator, create a silent elevated logon Scheduled Task (zero window + zero UAC popup!)
+            if (IsRunningAsAdministrator())
             {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+                string tr = $"\\\"{exe}\\\" --tray";
+                if (RunHiddenCommand("schtasks.exe", $"/Create /TN \"{AutoStartTaskName}\" /SC ONLOGON /RL HIGHEST /TR \"{tr}\" /F", 4000))
+                {
+                    return true;
+                }
             }
+
+            // Fallback (standard user): HKCU Run with --tray for completely silent tray launch
+            using var runKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+            if (runKey == null) return false;
+            runKey.SetValue(RunValueName, $"\"{exe}\" --tray");
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Automatically upgrades any legacy non-silent startup registry entry (missing --tray)
+    /// to silent tray auto-start (or elevated silent Scheduled Task when running as Admin).
+    /// </summary>
+    public static void MigrateLegacyStartupToSilent()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
+            string? vNew = key?.GetValue(RunValueName) as string;
+            string? vOld = key?.GetValue(LegacyRunValueName) as string;
+            bool hasLegacy = !string.IsNullOrWhiteSpace(vOld);
+            bool hasNonSilent = !string.IsNullOrWhiteSpace(vNew) && !vNew.Contains("--tray", StringComparison.OrdinalIgnoreCase);
+            bool canUpgradeToAdminTask = IsRunningAsAdministrator() && (!string.IsNullOrWhiteSpace(vNew) || hasLegacy);
+            if (hasLegacy || hasNonSilent || canUpgradeToAdminTask)
+            {
+                SetLaunchOnStartup(true);
+            }
+        }
+        catch { }
     }
 
     public static void ApplyPreventSleep(bool preventSleep)

@@ -159,6 +159,7 @@ public partial class MainWindow : Window
 
     public void ShowWithAnimation()
     {
+        ShowInTaskbar = true;
         Show();
         WindowState = WindowState.Normal;
         Activate();

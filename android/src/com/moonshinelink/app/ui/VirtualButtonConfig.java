@@ -905,11 +905,11 @@ public class VirtualButtonConfig {
     }
 
     public static boolean loadSnapToGrid(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("snap_grid", true);
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("snap_grid_free_v2", false);
     }
 
     public static void saveSnapToGrid(Context ctx, boolean snap) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("snap_grid", snap).apply();
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("snap_grid_free_v2", snap).apply();
     }
 
     public static List<ControlItem> loadProfile(Context ctx, int profile) {

@@ -77,7 +77,12 @@ public static class Program
         }
 
         bool noElevate = args.Any(a => string.Equals(a, "--no-elevate", StringComparison.OrdinalIgnoreCase));
-        return RunWpfApp(noElevate);
+        bool startInTray = args.Any(a =>
+            string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase));
+        return RunWpfApp(noElevate, startInTray);
     }
 
     private static int RunExportQr(string outPath)
@@ -127,11 +132,11 @@ public static class Program
         return 0;
     }
 
-    private static int RunWpfApp(bool noElevate = false)
+    private static int RunWpfApp(bool noElevate = false, bool startInTray = false)
     {
         var settings = new SettingsStore();
 
-        if (!noElevate && settings.Current.RunAsAdminForGameInput && !SystemIntegrationService.IsRunningAsAdministrator())
+        if (!noElevate && !startInTray && settings.Current.RunAsAdminForGameInput && !SystemIntegrationService.IsRunningAsAdministrator())
         {
             if (SystemIntegrationService.TryRelaunchAsAdministrator("--elevated"))
             {
@@ -154,6 +159,8 @@ public static class Program
 
         if (!isFirstInstance)
         {
+            if (startInTray) return 0;
+
             bool existingResponded = false;
             try
             {
@@ -186,6 +193,7 @@ public static class Program
         using var showWindowAckEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowAckEventName);
 
         SystemIntegrationService.ApplyPreventSleep(settings.Current.PreventSleep);
+        SystemIntegrationService.MigrateLegacyStartupToSilent();
 
         using var job = new ChildProcessJobObject();
         MainWindow? window = null;
@@ -325,7 +333,15 @@ public static class Program
             Log($"星驰远控 NovaLink v{AppSettings.AppVersionString} 就绪！{wan.StatusBadgeText}");
         });
 
-        window.Show();
+        if (startInTray)
+        {
+            window.ShowInTaskbar = false;
+            Log("[开机自启] 已静默启动至系统托盘（不弹出主界面）");
+        }
+        else
+        {
+            window.Show();
+        }
         int code = app.Run();
         ShutdownServicesFast();
         return code;

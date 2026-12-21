@@ -593,12 +593,14 @@ public final class NativeStreamClient {
                     case UltraLinkProtocol.MAGIC_KA_ACK:
                         if (len >= 16) {
                             long sent = UltraLinkProtocol.readInt64(rx, off + 8);
-                            long rtt = Math.max(1L, nowMs - sent);
-                            lastRttMs = rtt;
-                            if (relChannel != null) relChannel.updateRtt((int) rtt);
-                            if (listener != null) {
-                                listener.onRttMeasured(rtt);
-                                if (len >= 17) listener.onHostCursorVisibility(rx[off + 16] != 0);
+                            if (sent > 0) {
+                                long rtt = Math.max(1L, nowMs - sent);
+                                lastRttMs = rtt;
+                                if (relChannel != null) relChannel.updateRtt((int) rtt);
+                                if (listener != null) listener.onRttMeasured(rtt);
+                            }
+                            if (listener != null && len >= 17) {
+                                listener.onHostCursorVisibility(rx[off + 16] != 0);
                             }
                         }
                         break;
