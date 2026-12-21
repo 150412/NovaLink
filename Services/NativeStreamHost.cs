@@ -536,8 +536,9 @@ public sealed class NativeStreamHost : IDisposable
         if (magic == UltraLinkProtocol.MAGIC_KEEPALIVE && buf.Length >= 16)
         {
             long sentTs = BinaryPrimitives.ReadInt64BigEndian(buf.AsSpan(8, 8));
-            peer.Send(UltraLinkProtocol.BuildKeepalivePacket(isAck: true, connId, sentTs));
             var active = _activeSession;
+            byte curVis = (byte)(active == null || active.LastHostCursorVisible ? 1 : 0);
+            peer.Send(UltraLinkProtocol.BuildKeepalivePacket(isAck: true, connId, sentTs, curVis));
             if (active != null && !active.IsClosed && active.ConnId == connId)
             {
                 active.TouchActivity(now);
@@ -968,6 +969,7 @@ public sealed class NativeStreamHost : IDisposable
         private int _abrIdrCount;
         private long _abrLastTickMs;
         private long _abrSessionStartMs;
+        public volatile bool LastHostCursorVisible = true;
         private long _abrLastCutMs;
         private int _abrCleanSeconds;
         private int _latestRttMs;
@@ -2269,6 +2271,7 @@ public sealed class NativeStreamHost : IDisposable
                         // Query Windows hardware cursor so Trackpad & desktop mouse are ALWAYS crisp & locked 120Hz!
                         seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                         var curState = cursorCompositor.QueryState(_monLeft, _monTop, (int)srcW, (int)srcH);
+                        LastHostCursorVisible = curState.Visible;
                         bool cursorChanged = curState.Visible != lastCurVis
                             || (curState.Visible && (curState.DrawX != lastCurX || curState.DrawY != lastCurY || curState.Handle != lastCurHandle));
                         if (cursorChanged)

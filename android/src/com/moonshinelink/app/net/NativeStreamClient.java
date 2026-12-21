@@ -62,6 +62,7 @@ public final class NativeStreamClient {
         void onConnected(int width, int height, int fps, String codec, String encoder);
         void onFrameDecoded();
         void onRttMeasured(long rttMs);
+        default void onHostCursorVisibility(boolean visible) {}
         void onDisconnected(int errorCode, String reason);
     }
 
@@ -595,7 +596,10 @@ public final class NativeStreamClient {
                             long rtt = Math.max(1L, nowMs - sent);
                             lastRttMs = rtt;
                             if (relChannel != null) relChannel.updateRtt((int) rtt);
-                            if (listener != null) listener.onRttMeasured(rtt);
+                            if (listener != null) {
+                                listener.onRttMeasured(rtt);
+                                if (len >= 17) listener.onHostCursorVisibility(rx[off + 16] != 0);
+                            }
                         }
                         break;
 

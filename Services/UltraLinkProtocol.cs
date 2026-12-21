@@ -57,12 +57,13 @@ public static class UltraLinkProtocol
         return pkt;
     }
 
-    public static byte[] BuildKeepalivePacket(bool isAck, uint connId, long timestampMs)
+    public static byte[] BuildKeepalivePacket(bool isAck, uint connId, long timestampMs, byte cursorVisibleFlag = 1)
     {
-        byte[] pkt = new byte[16];
+        byte[] pkt = new byte[isAck ? 17 : 16];
         BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(0, 4), isAck ? MAGIC_KA_ACK : MAGIC_KEEPALIVE);
         BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(4, 4), connId);
         BinaryPrimitives.WriteInt64BigEndian(pkt.AsSpan(8, 8), timestampMs);
+        if (isAck) pkt[16] = cursorVisibleFlag;
         return pkt;
     }
 

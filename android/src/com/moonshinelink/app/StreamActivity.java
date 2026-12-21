@@ -196,6 +196,11 @@ public class StreamActivity extends Activity {
     private FrameLayout rootLayout;
     private SurfaceView surfaceView;
     private VirtualControlsOverlay virtualControls;
+    private TextView uuModeHudPill;
+    private boolean rightClickModeOverride = false;
+    private boolean rightClickPointerHeld = false;
+    private boolean lastHostCursorVis = true;
+    private Runnable pendingAutoHideRunnable = null;
     private LinearLayout statusBox;
     private TextView statusOverlay;
     private LinearLayout errorActionsRow;
@@ -932,10 +937,83 @@ public class StreamActivity extends Activity {
             @Override
             public void onCam3dConfigChanged(VirtualButtonConfig.Cam3dConfig cfg) {
                 cam3dConfig = cfg;
+                if (cfg != null && (!cfg.enabled || !cfg.autoHideKeys) && virtualControls != null) {
+                    virtualControls.setAutoHiddenByCursor(false);
+                }
+            }
+        });
+        virtualControls.setOnFunctionActionListener(new VirtualControlsOverlay.OnFunctionActionListener() {
+            @Override
+            public void onOpenSoftKeyboard() {
+                toggleSoftKeyboard();
+            }
+
+            @Override
+            public void onMagnifierChanged(boolean active, float normX, float normY) {
+                if (surfaceView == null) return;
+                if (active) {
+                    float px = Math.max(0f, Math.min(surfaceView.getWidth(), normX * surfaceView.getWidth()));
+                    float py = Math.max(0f, Math.min(surfaceView.getHeight(), normY * surfaceView.getHeight()));
+                    surfaceView.setPivotX(px);
+                    surfaceView.setPivotY(py);
+                    surfaceView.animate().scaleX(2.0f).scaleY(2.0f).setDuration(90).start();
+                    showUuModeHud("🔍 界面放大 2.0x · 滑动平移");
+                } else {
+                    surfaceView.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start();
+                    showUuModeHud(rightClickModeOverride ? "🖱 右键模式已开启" : null);
+                }
+            }
+
+            @Override
+            public void onRightClickModeChanged(boolean active) {
+                rightClickModeOverride = active;
+                if (!active && rightClickPointerHeld && streamStarted.get()) {
+                    rightClickPointerHeld = false;
+                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x03);
+                }
+                showUuModeHud(active ? "🖱 右键模式已开启 · 点击屏幕触发右键" : null);
+            }
+
+            @Override
+            public void onScreenTap(float normX, float normY, boolean rightClick, boolean down) {
+                if (!streamStarted.get() || surfaceView == null) return;
+                int svW = Math.max(1, surfaceView.getWidth());
+                int svH = Math.max(1, surfaceView.getHeight());
+                int rx = Math.max(0, Math.min(svW, Math.round(normX * svW)));
+                int ry = Math.max(0, Math.min(svH, Math.round(normY * svH)));
+                if (down) {
+                    StreamInputRouter.sendMousePosition((short) rx, (short) ry, (short) svW, (short) svH);
+                }
+                StreamInputRouter.sendMouseButton(down ? (byte) 0x07 : (byte) 0x08, rightClick ? (byte) 0x03 : (byte) 0x01);
+            }
+
+            @Override
+            public void onSchemeChanged(VirtualButtonConfig.KeymapScheme scheme) {
+                if (scheme != null && scheme.cam3d != null) {
+                    cam3dConfig = scheme.cam3d.copy();
+                }
+                refreshAllPanelWidgets();
             }
         });
         rootLayout.addView(virtualControls, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Compact HUD pill for UU Function Keys (Magnifier / Right-Click Mode)
+        uuModeHudPill = new TextView(this);
+        uuModeHudPill.setTextColor(Color.WHITE);
+        uuModeHudPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        uuModeHudPill.setTypeface(null, Typeface.BOLD);
+        uuModeHudPill.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable hudBg = new GradientDrawable();
+        hudBg.setColor(0xDD1E3A5F);
+        hudBg.setCornerRadius(dp(16));
+        hudBg.setStroke(dp(1), 0xFF60A5FA);
+        uuModeHudPill.setBackground(hudBg);
+        uuModeHudPill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams uuHudLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        uuHudLp.topMargin = dp(12);
+        rootLayout.addView(uuModeHudPill, uuHudLp);
 
         // 3. Hidden IME EditText for soft keyboard input
         hiddenImeInput = new EditText(this);
@@ -1596,6 +1674,51 @@ public class StreamActivity extends Activity {
         kmRow.addView(kmCol, kcLp);
         kmRow.addView(swKeymap);
         keymapCard.addView(kmRow);
+
+        // UU-style inline quick actions: [📚 方案库 / 分享码] [✎ 编辑键位]
+        LinearLayout kmQuickRow = new LinearLayout(this);
+        kmQuickRow.setOrientation(LinearLayout.HORIZONTAL);
+        kmQuickRow.setPadding(0, dp(8), 0, 0);
+
+        Button btnOpenSchemes = new Button(this);
+        btnOpenSchemes.setText("📚 方案库 / 分享码");
+        btnOpenSchemes.setAllCaps(false);
+        btnOpenSchemes.setTextColor(0xFF93C5FD);
+        btnOpenSchemes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btnOpenSchemes.setTypeface(null, Typeface.BOLD);
+        btnOpenSchemes.setMinHeight(0); btnOpenSchemes.setMinimumHeight(0);
+        btnOpenSchemes.setPadding(dp(8), dp(6), dp(8), dp(6));
+        btnOpenSchemes.setBackground(makeUuPillBg(0xFF1E293B, 8, 0xFF334155));
+        btnOpenSchemes.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            setPanelOpen(false);
+            virtualControls.openSchemeManager();
+        });
+
+        Button btnQuickEdit = new Button(this);
+        btnQuickEdit.setText("✎ 编辑键位");
+        btnQuickEdit.setAllCaps(false);
+        btnQuickEdit.setTextColor(Color.WHITE);
+        btnQuickEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btnQuickEdit.setTypeface(null, Typeface.BOLD);
+        btnQuickEdit.setMinHeight(0); btnQuickEdit.setMinimumHeight(0);
+        btnQuickEdit.setPadding(dp(8), dp(6), dp(8), dp(6));
+        btnQuickEdit.setBackground(makeUuPillBg(0xFF2563EB, 8, 0xFF60A5FA));
+        btnQuickEdit.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            if (virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
+                virtualControls.setProfile(lastNonOffProfile);
+            }
+            setPanelOpen(false);
+            virtualControls.setEditMode(true);
+        });
+
+        LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f);
+        q1.rightMargin = dp(6);
+        LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        kmQuickRow.addView(btnOpenSchemes, q1);
+        kmQuickRow.addView(btnQuickEdit, q2);
+        keymapCard.addView(kmQuickRow);
         root.addView(keymapCard, marginTopLp(6));
 
         // Card 2: 触控板 / 原生多点 + 显示鼠标按键
@@ -2124,8 +2247,22 @@ public class StreamActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) : marginTopLp(6));
         }
 
+        Button btnSchemeLib = new Button(this);
+        btnSchemeLib.setText("📚 官方游戏方案库（原神/永劫/鸣潮/黑神话）与分享码导入");
+        btnSchemeLib.setAllCaps(false);
+        btnSchemeLib.setTextColor(0xFF93C5FD);
+        btnSchemeLib.setTypeface(null, Typeface.BOLD);
+        btnSchemeLib.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        btnSchemeLib.setBackground(makeUuPillBg(0xFF1E293B, 11, 0xFF3B82F6));
+        btnSchemeLib.setPadding(dp(12), dp(9), dp(12), dp(9));
+        btnSchemeLib.setOnClickListener(v -> {
+            setPanelOpen(false);
+            virtualControls.openSchemeManager();
+        });
+        presetCard.addView(btnSchemeLib, marginTopLp(10));
+
         Button btnEditLayout = new Button(this);
-        btnEditLayout.setText("自由编辑按键布局 / 大小与连招宏");
+        btnEditLayout.setText("自由编辑按键布局 / 功能夹与可视化宏");
         btnEditLayout.setAllCaps(false);
         btnEditLayout.setTextColor(Color.WHITE);
         btnEditLayout.setTypeface(null, Typeface.BOLD);
@@ -2942,7 +3079,7 @@ public class StreamActivity extends Activity {
         if (lblKeymapSub != null) {
             lblKeymapSub.setText(curProf == VirtualButtonConfig.PROFILE_OFF
                     ? "开启后显示游戏 / 办公虚拟键位"
-                    : "当前方案：" + VirtualButtonConfig.profileShortName(curProf));
+                    : "当前方案：" + (virtualControls != null ? virtualControls.getActiveSchemeName() : VirtualButtonConfig.profileShortName(curProf)));
         }
         if (swMouseButtons != null) swMouseButtons.setChecked(showMouseButtonsPad);
 
@@ -3371,6 +3508,25 @@ public class StreamActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private GradientDrawable makeUuPillBg(int fillColor, int radiusDp, int strokeColor) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fillColor);
+        gd.setCornerRadius(dp(radiusDp));
+        gd.setStroke(dp(1), strokeColor);
+        return gd;
+    }
+
+    private void showUuModeHud(String text) {
+        if (uuModeHudPill == null) return;
+        if (text == null || text.isEmpty()) {
+            uuModeHudPill.setVisibility(View.GONE);
+        } else {
+            uuModeHudPill.setText(text);
+            uuModeHudPill.setVisibility(View.VISIBLE);
+            uuModeHudPill.bringToFront();
+        }
+    }
+
     private boolean handleRootTouch(MotionEvent event) {
         if (!streamStarted.get() || (virtualControls != null && virtualControls.isEditMode())) return true;
         int svW = surfaceView.getWidth();
@@ -3380,6 +3536,25 @@ public class StreamActivity extends Activity {
         float svTop = surfaceView.getY();
 
         int action = event.getActionMasked();
+
+        // UU Mouse Right-Click Mode override: tapping/holding screen triggers mouse right-click down/up!
+        if (rightClickModeOverride) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                int rx = Math.max(0, Math.min(svW, Math.round(event.getX() - svLeft)));
+                int ry = Math.max(0, Math.min(svH, Math.round(event.getY() - svTop)));
+                StreamInputRouter.sendMousePosition((short) rx, (short) ry, (short) svW, (short) svH);
+                rightClickPointerHeld = true;
+                StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x03);
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (rightClickPointerHeld) {
+                    rightClickPointerHeld = false;
+                    StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x03);
+                }
+                return true;
+            }
+            return true;
+        }
 
         // Pro 3D Camera Control override (active ONLY when virtual keypad mapping is ON!)
         if (cam3dConfig != null && cam3dConfig.enabled
@@ -3853,6 +4028,28 @@ public class StreamActivity extends Activity {
                             }
                             @Override public void onRttMeasured(long rttMs) {
                                 if (rttMs > 0) lastMeasuredRttMs = rttMs;
+                            }
+                            @Override public void onHostCursorVisibility(boolean visible) {
+                                if (visible == lastHostCursorVis) return;
+                                lastHostCursorVis = visible;
+                                mainHandler.post(() -> {
+                                    if (pendingAutoHideRunnable != null) {
+                                        mainHandler.removeCallbacks(pendingAutoHideRunnable);
+                                        pendingAutoHideRunnable = null;
+                                    }
+                                    if (cam3dConfig == null || !cam3dConfig.enabled || !cam3dConfig.autoHideKeys
+                                            || virtualControls == null || virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
+                                        return;
+                                    }
+                                    final boolean targetHide = visible;
+                                    pendingAutoHideRunnable = () -> {
+                                        pendingAutoHideRunnable = null;
+                                        if (virtualControls != null && cam3dConfig != null && cam3dConfig.enabled && cam3dConfig.autoHideKeys) {
+                                            virtualControls.setAutoHiddenByCursor(targetHide);
+                                        }
+                                    };
+                                    mainHandler.postDelayed(pendingAutoHideRunnable, 220);
+                                });
                             }
                             @Override public void onDisconnected(int errorCode, String reason) {
                                 streamStarted.set(false);

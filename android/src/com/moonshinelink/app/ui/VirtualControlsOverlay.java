@@ -6,33 +6,30 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.limelight.nvstream.jni.MoonBridge;
 import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.ui.VirtualButtonConfig.ControlItem;
+import com.moonshinelink.app.ui.VirtualButtonConfig.FolderSubItem;
+import com.moonshinelink.app.ui.VirtualButtonConfig.KeymapScheme;
+import com.moonshinelink.app.ui.VirtualButtonConfig.MacroStep;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,19 +38,23 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Pro-grade customizable multi-touch Virtual Controls Overlay (v2.1.0):
- * - True multi-touch activePointerId isolation on every button, WASD wheel, LookPad & Xbox joystick
- * - Aim-on-Drag ("边按边滑瞄准"): hold Fire/Skill button and drag thumb simultaneously to aim 3D camera
- * - WASD Push-Top Sprint Lock ("上推疾跑"): push WASD stick past top edge to auto-hold Shift
- * - Crisp tactile haptic feedback + smooth micro-scale press animation
- * - Visual Edit Mode with magnetic alignment grid, corner drag-to-resize handle, duplicate & macro presets
+ * UU-Remote-grade customizable multi-touch Virtual Controls Overlay:
+ * - Unlimited schemes + Official Game Library + Share Codes (NLK1:...)
+ * - Wheel Folder (<=6 radial sectors, hold-slide-release or tap-to-open) & List Folder (<=10 2x5 grid)
+ * - Structured Visual Macro Engine (Click/Down/Up/Wait + Single/HoldLoop/ToggleLoop)
+ * - 4 Trigger Modes (Normal Hold, Toggle Lock, Rapid-Fire 2..20Hz, Trigger-on-Release)
+ * - UU Function Keys: Hide All, Magnifier 2x (hold+drag pan), Right-Click Mode, Soft Keyboard, Screen Tap
+ * - Scroll Bar strip, Dynamic/Arrows WASD Wheel, Aim-on-Drag, 0% Single-Button Complete Transparency
+ * - Auto-hide virtual keys smoothly when PC cursor unlocks in 3D Camera Control mode
  */
 public class VirtualControlsOverlay extends FrameLayout {
-    // Standard Moonlight / XInput button bitmasks (Limelight.h)
+    // Standard Moonlight / XInput button bitmasks
     private static final int GP_UP    = 0x0001;
     private static final int GP_DOWN  = 0x0002;
     private static final int GP_LEFT  = 0x0004;
@@ -75,10 +76,19 @@ public class VirtualControlsOverlay extends FrameLayout {
         default void onCam3dConfigChanged(VirtualButtonConfig.Cam3dConfig cfg) {}
     }
 
+    public interface OnFunctionActionListener {
+        void onOpenSoftKeyboard();
+        void onMagnifierChanged(boolean active, float normX, float normY);
+        void onRightClickModeChanged(boolean active);
+        void onScreenTap(float normX, float normY, boolean rightClick, boolean down);
+        default void onSchemeChanged(KeymapScheme scheme) {}
+    }
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService macroExec = Executors.newCachedThreadPool();
 
     private int currentProfile = VirtualButtonConfig.PROFILE_OFF;
+    private KeymapScheme activeScheme = null;
     private List<ControlItem> items = new ArrayList<>();
     private List<ControlItem> editSnapshot = null;
     private VirtualButtonConfig.Cam3dConfig cam3dConfig;
@@ -92,9 +102,23 @@ public class VirtualControlsOverlay extends FrameLayout {
     private int addStaggerCounter = 0;
     private ControlItem selectedItem = null;
     private OnProfileStateListener stateListener;
+    private OnFunctionActionListener functionListener;
+
+    // Visibility states
+    private boolean manualHideAll = false;
+    private boolean autoHiddenByCursor = false;
+    private boolean rightClickModeActive = false;
+
+    // Alignment guides while dragging
+    private float guideAlignX = -1f;
+    private float guideAlignY = -1f;
 
     private final EditGridCanvas controlsCanvas;
     private final View bgTouchReceiver;
+    private final FrameLayout folderPopupLayer;
+    private View activeFolderPopup = null;
+    private String activeListFolderId = null;
+
     private View.OnTouchListener backgroundTouchListener;
     private final View resizeHandle;
     private final LinearLayout editorTopWrap;
@@ -105,9 +129,6 @@ public class VirtualControlsOverlay extends FrameLayout {
     private View activeStudioModal = null;
     private TextView lblSelectedInfo;
     private Button btnItemInvisible;
-    private Button btnGlobalScale;
-    private Button btnGlobalAlpha;
-    private Button btnCamSens;
     private Button btnGridSnap;
 
     private static boolean isFullyInvisible(ControlItem item) {
@@ -119,6 +140,8 @@ public class VirtualControlsOverlay extends FrameLayout {
     private final Set<Byte> heldMouseButtons = new HashSet<>();
     private final Map<String, Boolean> toggledItems = new HashMap<>();
     private final Map<String, View> itemViews = new HashMap<>();
+    private final Map<String, Runnable> activeRapidRunnables = new HashMap<>();
+    private final Map<String, AtomicBoolean> activeMacroLoops = new ConcurrentHashMap<>();
 
     // Gamepad state
     private boolean gamepadRegistered = false;
@@ -159,6 +182,13 @@ public class VirtualControlsOverlay extends FrameLayout {
         addView(controlsCanvas, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Unclipped overlay layer for Wheel Folder radial menus & List Folder 2x5 panels
+        folderPopupLayer = new FrameLayout(context);
+        folderPopupLayer.setClipChildren(false);
+        folderPopupLayer.setClipToPadding(false);
+        addView(folderPopupLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         // Visual bottom-right drag-to-resize handle shown on selected control in Edit Mode
         resizeHandle = buildResizeHandle(context);
         resizeHandle.setVisibility(GONE);
@@ -174,7 +204,6 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
-                // Reposition existing views in-place instead of removeAllViews() so active touches NEVER cancel mid-gesture!
                 repositionViewsInPlace();
             }
         });
@@ -212,13 +241,17 @@ public class VirtualControlsOverlay extends FrameLayout {
         this.stateListener = l;
     }
 
+    public void setOnFunctionActionListener(OnFunctionActionListener l) {
+        this.functionListener = l;
+    }
+
     public void setBackgroundTouchListener(View.OnTouchListener l) {
         this.backgroundTouchListener = l;
     }
 
     public void setStreamActive(boolean active) {
         this.streamActive = active;
-        if (active && currentProfile == VirtualButtonConfig.PROFILE_GAMEPAD) {
+        if (active && hasGamepadControl()) {
             ensureGamepadArrival();
         }
     }
@@ -227,7 +260,22 @@ public class VirtualControlsOverlay extends FrameLayout {
         return currentProfile;
     }
 
+    public String getActiveSchemeName() {
+        if (currentProfile == VirtualButtonConfig.PROFILE_OFF) return "已关闭";
+        if (activeScheme != null && activeScheme.name != null && !activeScheme.name.isEmpty()) {
+            return activeScheme.name;
+        }
+        return VirtualButtonConfig.loadProfileCustomName(getContext(), currentProfile);
+    }
+
+    public KeymapScheme getActiveScheme() {
+        return activeScheme;
+    }
+
     public String getProfileLabel() {
+        if (activeScheme != null && currentProfile != VirtualButtonConfig.PROFILE_OFF) {
+            return "⌨ " + activeScheme.name;
+        }
         return VirtualButtonConfig.getProfileLabel(currentProfile);
     }
 
@@ -251,22 +299,112 @@ public class VirtualControlsOverlay extends FrameLayout {
         return next;
     }
 
+    /**
+     * Applies a UU-style KeymapScheme (from My Schemes or Official Library) immediately!
+     */
+    public void applyScheme(KeymapScheme scheme) {
+        if (scheme == null) return;
+        releaseAll();
+        dismissFolderPopup();
+        manualHideAll = false;
+        autoHiddenByCursor = false;
+        activeScheme = scheme;
+        currentProfile = VirtualButtonConfig.PROFILE_CUSTOM;
+        items = VirtualButtonConfig.deepCopyList(scheme.items);
+        if (scheme.cam3d != null) {
+            cam3dConfig = scheme.cam3d.copy();
+            VirtualButtonConfig.saveCam3dConfig(getContext(), cam3dConfig);
+            cameraSensitivity = (cam3dConfig.sensX + cam3dConfig.sensY) * 0.5f;
+            VirtualButtonConfig.saveCameraSensitivity(getContext(), cameraSensitivity);
+            if (stateListener != null) stateListener.onCam3dConfigChanged(cam3dConfig);
+        }
+        VirtualButtonConfig.saveActiveSchemeId(getContext(), scheme.id);
+        if (hasGamepadControl() && streamActive) ensureGamepadArrival();
+        selectedItem = null;
+        rebuildViews();
+        updateEditorLabels();
+        if (stateListener != null) {
+            stateListener.onProfileChanged(currentProfile, hasGamingMovementControl());
+        }
+        if (functionListener != null) {
+            functionListener.onSchemeChanged(scheme);
+        }
+    }
+
     public void setProfile(int profile) {
         releaseAll();
+        dismissFolderPopup();
+        manualHideAll = false;
+        autoHiddenByCursor = false;
         currentProfile = Math.max(0, Math.min(VirtualButtonConfig.PROFILE_COUNT - 1, profile));
         selectedItem = null;
         if (currentProfile == VirtualButtonConfig.PROFILE_OFF) {
             items = new ArrayList<>();
             setEditMode(false);
         } else {
-            items = VirtualButtonConfig.loadProfile(getContext(), currentProfile);
-            if (currentProfile == VirtualButtonConfig.PROFILE_GAMEPAD && streamActive) {
+            // If user had an active UU scheme and turned keymap back ON via PROFILE_CUSTOM, restore it!
+            String savedSchemeId = VirtualButtonConfig.loadActiveSchemeId(getContext());
+            KeymapScheme saved = (currentProfile == VirtualButtonConfig.PROFILE_CUSTOM && !savedSchemeId.isEmpty())
+                    ? VirtualButtonConfig.findSchemeById(getContext(), savedSchemeId) : null;
+            if (saved != null) {
+                activeScheme = saved;
+                items = VirtualButtonConfig.deepCopyList(saved.items);
+                if (saved.cam3d != null) {
+                    cam3dConfig = saved.cam3d.copy();
+                    VirtualButtonConfig.saveCam3dConfig(getContext(), cam3dConfig);
+                    if (stateListener != null) stateListener.onCam3dConfigChanged(cam3dConfig);
+                }
+            } else {
+                activeScheme = null;
+                items = VirtualButtonConfig.loadProfile(getContext(), currentProfile);
+            }
+            if (hasGamepadControl() && streamActive) {
                 ensureGamepadArrival();
             }
         }
         rebuildViews();
+        updateEditorLabels();
         if (stateListener != null) {
             stateListener.onProfileChanged(currentProfile, hasGamingMovementControl());
+        }
+    }
+
+    /**
+     * Smoothly auto-hides virtual keys when PC cursor is unlocked (e.g. inventory/menu open in 3D game).
+     * Leaves bgTouchReceiver completely intact so pointer/trackpad interaction works immediately!
+     */
+    public void setAutoHiddenByCursor(boolean hidden) {
+        if (this.autoHiddenByCursor == hidden) return;
+        this.autoHiddenByCursor = hidden;
+        if (editMode) return;
+        if (hidden) {
+            releaseAll();
+            dismissFolderPopup();
+        }
+        applyControlVisibilityState();
+    }
+
+    private void applyControlVisibilityState() {
+        for (ControlItem it : items) {
+            View v = itemViews.get(it.id);
+            if (v == null) continue;
+            boolean isHideKey = VirtualButtonConfig.TYPE_FUNC.equals(it.type)
+                    && VirtualButtonConfig.FUNC_HIDE_ALL.equals(it.action);
+            if (autoHiddenByCursor) {
+                v.setVisibility(GONE);
+            } else if (manualHideAll && !isHideKey) {
+                v.setVisibility(GONE);
+            } else {
+                v.setVisibility(VISIBLE);
+                if (manualHideAll && isHideKey) {
+                    v.setAlpha(0.35f);
+                } else {
+                    float eff = editMode
+                            ? (isFullyInvisible(it) ? 0.68f : Math.max(0.85f, globalAlpha * it.opacity))
+                            : (isFullyInvisible(it) ? 0.0f : Math.max(0.0f, Math.min(1.0f, globalAlpha * it.opacity)));
+                    v.setAlpha(eff);
+                }
+            }
         }
     }
 
@@ -281,13 +419,48 @@ public class VirtualControlsOverlay extends FrameLayout {
         return false;
     }
 
+    private boolean hasGamepadControl() {
+        if (currentProfile == VirtualButtonConfig.PROFILE_GAMEPAD) return true;
+        for (ControlItem it : items) {
+            if (VirtualButtonConfig.TYPE_GP_BTN.equals(it.type)
+                    || VirtualButtonConfig.TYPE_JOYSTICK_L.equals(it.type)
+                    || VirtualButtonConfig.TYPE_JOYSTICK_R.equals(it.type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public VirtualButtonConfig.Cam3dConfig getCam3dConfig() {
         return cam3dConfig;
+    }
+
+    public void openSchemeManager() {
+        String curId = activeScheme != null ? activeScheme.id : VirtualButtonConfig.loadActiveSchemeId(getContext());
+        showStudioModal(VirtualKeySchemeModal.buildSchemeManager(getContext(), curId, new VirtualKeySchemeModal.OnSchemeSelected() {
+            @Override
+            public void onApply(KeymapScheme scheme) {
+                dismissStudioModal();
+                applyScheme(scheme);
+                Toast.makeText(getContext(), "已应用方案：" + scheme.name, Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onEdit(KeymapScheme scheme) {
+                dismissStudioModal();
+                applyScheme(scheme);
+                setEditMode(true);
+            }
+        }, this::dismissStudioModal));
     }
 
     public void openCam3dSettings() {
         showStudioModal(VirtualKeyStudioModal.buildCam3dSettings(getContext(), cam3dConfig, cfg -> {
             VirtualButtonConfig.saveCam3dConfig(getContext(), cfg);
+            if (activeScheme != null) {
+                activeScheme.cam3d = cfg.copy();
+                VirtualButtonConfig.upsertUserScheme(getContext(), activeScheme);
+            }
             cameraSensitivity = (cfg.sensX + cfg.sensY) * 0.5f;
             VirtualButtonConfig.saveCameraSensitivity(getContext(), cameraSensitivity);
             if (stateListener != null) stateListener.onCam3dConfigChanged(cfg);
@@ -297,6 +470,10 @@ public class VirtualControlsOverlay extends FrameLayout {
     public boolean dismissStudioModalIfOpen() {
         if (activeStudioModal != null) {
             dismissStudioModal();
+            return true;
+        }
+        if (activeFolderPopup != null) {
+            dismissFolderPopup();
             return true;
         }
         return false;
@@ -309,7 +486,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         modal.bringToFront();
         modal.setAlpha(0f);
         modal.setTranslationY(dp(22));
-        modal.animate().alpha(1f).translationY(0f).setDuration(200)
+        modal.animate().alpha(1f).translationY(0f).setDuration(190)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
     }
 
@@ -326,25 +503,51 @@ public class VirtualControlsOverlay extends FrameLayout {
             final View closing = activeStudioModal;
             activeStudioModal = null;
             closing.animate().cancel();
-            closing.animate().alpha(0f).translationY(dp(18)).setDuration(150)
+            closing.animate().alpha(0f).translationY(dp(18)).setDuration(140)
                     .setInterpolator(new android.view.animation.AccelerateInterpolator())
                     .withEndAction(() -> removeView(closing)).start();
         }
     }
 
+    private void dismissFolderPopup() {
+        if (activeFolderPopup != null) {
+            folderPopupLayer.removeView(activeFolderPopup);
+            activeFolderPopup = null;
+        }
+        activeListFolderId = null;
+    }
+
+    private void persistCurrentLayout() {
+        if (activeScheme != null) {
+            activeScheme.items = VirtualButtonConfig.deepCopyList(items);
+            if (cam3dConfig != null) activeScheme.cam3d = cam3dConfig.copy();
+            VirtualButtonConfig.upsertUserScheme(getContext(), activeScheme);
+        } else if (currentProfile != VirtualButtonConfig.PROFILE_OFF) {
+            VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        }
+    }
+
     public void setEditMode(boolean editing) {
         if (editing && currentProfile == VirtualButtonConfig.PROFILE_OFF) {
-            setProfile(VirtualButtonConfig.PROFILE_FPS);
+            List<KeymapScheme> mine = VirtualButtonConfig.loadUserSchemes(getContext());
+            if (!mine.isEmpty()) {
+                applyScheme(mine.get(0));
+            } else {
+                setProfile(VirtualButtonConfig.PROFILE_FPS);
+            }
         }
         dismissStudioModal();
+        dismissFolderPopup();
         releaseAll();
+        manualHideAll = false;
+        autoHiddenByCursor = false;
         this.editMode = editing;
+        guideAlignX = -1f;
+        guideAlignY = -1f;
         if (!editing) {
             selectedItem = null;
             editSnapshot = null;
-            if (currentProfile != VirtualButtonConfig.PROFILE_OFF) {
-                VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
-            }
+            persistCurrentLayout();
         } else {
             editSnapshot = VirtualButtonConfig.deepCopyList(items);
             topBarCollapsed = false;
@@ -397,6 +600,24 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     public void releaseAll() {
+        // Cancel all rapid-fire timers
+        for (Runnable r : activeRapidRunnables.values()) {
+            mainHandler.removeCallbacks(r);
+        }
+        activeRapidRunnables.clear();
+
+        // Cancel all running macro loops
+        for (AtomicBoolean flag : activeMacroLoops.values()) {
+            flag.set(false);
+        }
+        activeMacroLoops.clear();
+
+        // Reset function modes
+        if (rightClickModeActive) {
+            rightClickModeActive = false;
+            if (functionListener != null) functionListener.onRightClickModeChanged(false);
+        }
+
         toggledItems.clear();
         if (streamActive) {
             for (Short vk : new HashSet<>(heldKeys)) {
@@ -420,7 +641,6 @@ public class VirtualControlsOverlay extends FrameLayout {
 
     private void rebuildViews() {
         controlsCanvas.removeAllViews();
-        // Always keep bgTouchReceiver at index 0 so 3D camera / trackpad works even when virtual controls are OFF!
         controlsCanvas.addView(bgTouchReceiver, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         itemViews.clear();
@@ -437,7 +657,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             return;
         }
 
-        // Render LOOK_PAD first (bottom z-order) so action buttons placed above a look pad stay clickable!
+        // Render LOOK_PAD first (bottom z-order)
         List<ControlItem> ordered = new ArrayList<>();
         for (ControlItem it : items) {
             if (VirtualButtonConfig.TYPE_LOOK_PAD.equals(it.type)) ordered.add(it);
@@ -471,6 +691,9 @@ public class VirtualControlsOverlay extends FrameLayout {
             controlsCanvas.addView(v, lp);
             itemViews.put(item.id, v);
         }
+        if (!editMode) {
+            applyControlVisibilityState();
+        }
         positionResizeHandle();
     }
 
@@ -484,6 +707,15 @@ public class VirtualControlsOverlay extends FrameLayout {
         if (VirtualButtonConfig.TYPE_LOOK_PAD.equals(item.type)) {
             return new CameraLookPadView(ctx, item, isSelected);
         }
+        if (VirtualButtonConfig.TYPE_SCROLL_BAR.equals(item.type)) {
+            return new ScrollBarView(ctx, item, isSelected);
+        }
+        if (VirtualButtonConfig.TYPE_WHEEL_FOLDER.equals(item.type)) {
+            return new WheelFolderView(ctx, item, isSelected);
+        }
+        if (VirtualButtonConfig.TYPE_LIST_FOLDER.equals(item.type)) {
+            return new ListFolderView(ctx, item, isSelected);
+        }
         if (VirtualButtonConfig.TYPE_JOYSTICK_L.equals(item.type) || VirtualButtonConfig.TYPE_JOYSTICK_R.equals(item.type)) {
             boolean isLeft = VirtualButtonConfig.TYPE_JOYSTICK_L.equals(item.type);
             return new VirtualJoystickView(ctx, item, isSelected, (x, y) -> {
@@ -492,13 +724,18 @@ public class VirtualControlsOverlay extends FrameLayout {
             });
         }
 
-        // Standard button view for KEY / MOUSE / MACRO / GP_BTN
+        // Standard button view for KEY / MOUSE / COMBO / MACRO / GP_BTN / FUNC / SCREEN_TAP
         TextView tv = new TextView(ctx);
         String display = item.label;
         if (editMode) {
-            if (item.aimOnDrag && isFullyInvisible(item)) display = item.label + "\n⌖ 隐形";
-            else if (isFullyInvisible(item)) display = item.label + "\n隐形";
-            else if (item.aimOnDrag) display = item.label + "\n⌖";
+            StringBuilder badge = new StringBuilder();
+            if (isFullyInvisible(item)) badge.append("隐形 ");
+            if (item.aimOnDrag) badge.append("⌖ ");
+            int tm = item.effectiveTriggerMode();
+            if (tm == VirtualButtonConfig.TRIGGER_RAPID_FIRE) badge.append("连发");
+            else if (tm == VirtualButtonConfig.TRIGGER_TOGGLE) badge.append("锁");
+            else if (tm == VirtualButtonConfig.TRIGGER_ON_RELEASE) badge.append("抬");
+            if (badge.length() > 0) display = item.label + "\n" + badge.toString().trim();
         }
         tv.setText(display);
         tv.setTextColor(Color.WHITE);
@@ -540,11 +777,13 @@ public class VirtualControlsOverlay extends FrameLayout {
         tv.setTextColor(active && !ghost ? 0xFF042F2E : Color.WHITE);
     }
 
-    // ==================== Play-Mode Multi-Touch & Aim-on-Drag Input ====================
+    // ==================== Play-Mode Multi-Touch, 4 Trigger Modes, Macro & UU Function Keys ====================
 
     private void attachPlayTouchHandler(TextView tv, ControlItem item) {
         final int[] activePid = { MotionEvent.INVALID_POINTER_ID };
         final float[] aimState = new float[4]; // lastX, lastY, remX, remY
+        final boolean isMagnifier = VirtualButtonConfig.TYPE_FUNC.equals(item.type)
+                && VirtualButtonConfig.FUNC_MAGNIFIER.equals(item.action);
 
         tv.setOnTouchListener((v, ev) -> {
             int act = ev.getActionMasked();
@@ -564,7 +803,14 @@ public class VirtualControlsOverlay extends FrameLayout {
                         if (!isFullyInvisible(item)) {
                             v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(40).start();
                         }
-                        onControlDown(tv, item);
+                        if (isMagnifier && functionListener != null) {
+                            applyButtonVisual(tv, item, true, false);
+                            float nx = Math.max(0.05f, Math.min(0.95f, ev.getRawX() / Math.max(1f, getWidth())));
+                            float ny = Math.max(0.05f, Math.min(0.95f, ev.getRawY() / Math.max(1f, getHeight())));
+                            functionListener.onMagnifierChanged(true, nx, ny);
+                        } else {
+                            onControlDown(tv, item);
+                        }
                     }
                     return true;
                 }
@@ -573,10 +819,17 @@ public class VirtualControlsOverlay extends FrameLayout {
                         int idx = ev.findPointerIndex(activePid[0]);
                         if (idx < 0) {
                             activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                            if (!isFullyInvisible(item)) {
-                                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                            if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                            if (isMagnifier && functionListener != null) {
+                                applyButtonVisual(tv, item, false, false);
+                                functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
+                            } else {
+                                onControlUp(tv, item);
                             }
-                            onControlUp(tv, item);
+                        } else if (isMagnifier && functionListener != null) {
+                            float nx = Math.max(0.05f, Math.min(0.95f, ev.getRawX() / Math.max(1f, getWidth())));
+                            float ny = Math.max(0.05f, Math.min(0.95f, ev.getRawY() / Math.max(1f, getHeight())));
+                            functionListener.onMagnifierChanged(true, nx, ny);
                         } else if (item.aimOnDrag && streamActive) {
                             float x = ev.getX(idx);
                             float y = ev.getY(idx);
@@ -602,10 +855,13 @@ public class VirtualControlsOverlay extends FrameLayout {
                     int upIdx = ev.getActionIndex();
                     if (ev.getPointerId(upIdx) == activePid[0]) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        if (!isFullyInvisible(item)) {
-                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (isMagnifier && functionListener != null) {
+                            applyButtonVisual(tv, item, false, false);
+                            functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
+                        } else {
+                            onControlUp(tv, item);
                         }
-                        onControlUp(tv, item);
                     }
                     return true;
                 }
@@ -613,10 +869,13 @@ public class VirtualControlsOverlay extends FrameLayout {
                 case MotionEvent.ACTION_CANCEL: {
                     if (activePid[0] != MotionEvent.INVALID_POINTER_ID) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        if (!isFullyInvisible(item)) {
-                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (isMagnifier && functionListener != null) {
+                            applyButtonVisual(tv, item, false, false);
+                            functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
+                        } else {
+                            onControlUp(tv, item);
                         }
-                        onControlUp(tv, item);
                     }
                     return true;
                 }
@@ -626,154 +885,276 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void onControlDown(TextView tv, ControlItem item) {
-        if (VirtualButtonConfig.TYPE_COMBO.equals(item.type)) {
-            applyButtonVisual(tv, item, true, false);
-            if (item.action != null && !item.action.trim().isEmpty()) {
-                String[] toks = item.action.split("[,+]+");
-                for (String raw : toks) {
-                    String t = raw.trim().toUpperCase(Locale.US);
-                    if (t.isEmpty()) continue;
-                    byte mb = VirtualButtonConfig.resolveMouseButton(t);
-                    if (mb != 0) {
-                        if (streamActive) {
-                            heldMouseButtons.add(mb);
-                            StreamInputRouter.sendMouseButton((byte) 0x07, mb);
-                        }
-                    } else if ("WHEEL_UP".equals(t)) {
-                        if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
-                    } else if ("WHEEL_DOWN".equals(t)) {
-                        if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
-                    } else {
-                        short vk = VirtualButtonConfig.resolveVk(t);
-                        if (vk != 0) {
-                            heldKeys.add(vk);
-                            sendKeyWithActiveModifiers(vk, true);
-                        }
-                    }
+        // 1. UU Function Keys
+        if (VirtualButtonConfig.TYPE_FUNC.equals(item.type)) {
+            String fa = item.action != null ? item.action : "";
+            if (VirtualButtonConfig.FUNC_HIDE_ALL.equals(fa)) {
+                manualHideAll = !manualHideAll;
+                dismissFolderPopup();
+                applyControlVisibilityState();
+                Toast.makeText(getContext(), manualHideAll ? "已一键隐藏虚拟按键（点击 👁 恢复）" : "已恢复显示虚拟按键", Toast.LENGTH_SHORT).show();
+            } else if (VirtualButtonConfig.FUNC_RIGHT_CLICK.equals(fa)) {
+                if (item.effectiveTriggerMode() == VirtualButtonConfig.TRIGGER_TOGGLE) {
+                    rightClickModeActive = !rightClickModeActive;
+                    toggledItems.put(item.id, rightClickModeActive);
+                    applyButtonVisual(tv, item, rightClickModeActive, false);
+                    if (functionListener != null) functionListener.onRightClickModeChanged(rightClickModeActive);
+                } else {
+                    rightClickModeActive = true;
+                    applyButtonVisual(tv, item, true, false);
+                    if (functionListener != null) functionListener.onRightClickModeChanged(true);
                 }
+            } else if (VirtualButtonConfig.FUNC_KEYBOARD.equals(fa)) {
+                applyButtonVisual(tv, item, true, false);
+                if (functionListener != null) functionListener.onOpenSoftKeyboard();
+            }
+            return;
+        }
+
+        // 2. Macro Engine (Single / HoldLoop / ToggleLoop)
+        if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
+            if (item.macroLoopMode == VirtualButtonConfig.MACRO_TOGGLE_LOOP) {
+                AtomicBoolean existing = activeMacroLoops.remove(item.id);
+                if (existing != null) {
+                    existing.set(false);
+                    toggledItems.put(item.id, false);
+                    applyButtonVisual(tv, item, false, false);
+                    return;
+                }
+                AtomicBoolean runFlag = new AtomicBoolean(true);
+                activeMacroLoops.put(item.id, runFlag);
+                toggledItems.put(item.id, true);
+                applyButtonVisual(tv, item, true, false);
+                executeMacroControlAsync(item, runFlag, true, () -> mainHandler.post(() -> {
+                    activeMacroLoops.remove(item.id);
+                    toggledItems.put(item.id, false);
+                    applyButtonVisual(tv, item, false, false);
+                }));
+            } else if (item.macroLoopMode == VirtualButtonConfig.MACRO_HOLD_LOOP) {
+                AtomicBoolean prev = activeMacroLoops.remove(item.id);
+                if (prev != null) prev.set(false);
+                AtomicBoolean runFlag = new AtomicBoolean(true);
+                activeMacroLoops.put(item.id, runFlag);
+                applyButtonVisual(tv, item, true, false);
+                executeMacroControlAsync(item, runFlag, true, () -> mainHandler.post(() -> applyButtonVisual(tv, item, false, false)));
+            } else {
+                applyButtonVisual(tv, item, true, false);
+                executeMacroControlAsync(item, new AtomicBoolean(true), false, () -> mainHandler.post(() -> applyButtonVisual(tv, item, false, false)));
+            }
+            return;
+        }
+
+        // 3. Standard Button-Like Types (KEY / MOUSE / COMBO / GP_BTN / SCREEN_TAP) with 4 Trigger Modes
+        int tm = item.effectiveTriggerMode();
+        if (tm == VirtualButtonConfig.TRIGGER_ON_RELEASE) {
+            applyButtonVisual(tv, item, true, false);
+            return; // Fires on finger UP!
+        }
+        if (tm == VirtualButtonConfig.TRIGGER_TOGGLE) {
+            boolean nowOn = !Boolean.TRUE.equals(toggledItems.get(item.id));
+            toggledItems.put(item.id, nowOn);
+            dispatchSimpleControlAction(item, nowOn);
+            applyButtonVisual(tv, item, nowOn, false);
+            return;
+        }
+        if (tm == VirtualButtonConfig.TRIGGER_RAPID_FIRE) {
+            applyButtonVisual(tv, item, true, false);
+            startRapidFire(item);
+            return;
+        }
+        // Default: TRIGGER_NORMAL
+        applyButtonVisual(tv, item, true, false);
+        dispatchSimpleControlAction(item, true);
+    }
+
+    private void onControlUp(TextView tv, ControlItem item) {
+        if (VirtualButtonConfig.TYPE_FUNC.equals(item.type)) {
+            String fa = item.action != null ? item.action : "";
+            if (VirtualButtonConfig.FUNC_RIGHT_CLICK.equals(fa)) {
+                if (item.effectiveTriggerMode() != VirtualButtonConfig.TRIGGER_TOGGLE) {
+                    rightClickModeActive = false;
+                    applyButtonVisual(tv, item, false, false);
+                    if (functionListener != null) functionListener.onRightClickModeChanged(false);
+                }
+            } else if (VirtualButtonConfig.FUNC_KEYBOARD.equals(fa)) {
+                applyButtonVisual(tv, item, false, false);
             }
             return;
         }
         if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
-            applyButtonVisual(tv, item, true, false);
-            executeMacroAsync(item.action, () -> mainHandler.post(() -> applyButtonVisual(tv, item, false, false)));
+            if (item.macroLoopMode == VirtualButtonConfig.MACRO_HOLD_LOOP) {
+                AtomicBoolean flag = activeMacroLoops.remove(item.id);
+                if (flag != null) flag.set(false);
+                applyButtonVisual(tv, item, false, false);
+            }
+            return;
+        }
+
+        int tm = item.effectiveTriggerMode();
+        if (tm == VirtualButtonConfig.TRIGGER_TOGGLE) {
+            return;
+        }
+        if (tm == VirtualButtonConfig.TRIGGER_RAPID_FIRE) {
+            stopRapidFire(item.id);
+            applyButtonVisual(tv, item, false, false);
+            return;
+        }
+        if (tm == VirtualButtonConfig.TRIGGER_ON_RELEASE) {
+            applyButtonVisual(tv, item, false, false);
+            fireQuickTapControl(item);
+            return;
+        }
+        // TRIGGER_NORMAL
+        applyButtonVisual(tv, item, false, false);
+        dispatchSimpleControlAction(item, false);
+    }
+
+    private void startRapidFire(final ControlItem item) {
+        stopRapidFire(item.id);
+        final int periodMs = Math.max(45, Math.min(500, 1000 / Math.max(2, item.rapidRateHz)));
+        final Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                if (!activeRapidRunnables.containsKey(item.id)) return;
+                fireQuickTapControl(item);
+                mainHandler.postDelayed(this, periodMs);
+            }
+        };
+        activeRapidRunnables.put(item.id, ticker);
+        ticker.run();
+    }
+
+    private void stopRapidFire(String itemId) {
+        Runnable r = activeRapidRunnables.remove(itemId);
+        if (r != null) mainHandler.removeCallbacks(r);
+    }
+
+    private void fireQuickTapControl(final ControlItem item) {
+        dispatchSimpleControlAction(item, true);
+        mainHandler.postDelayed(() -> dispatchSimpleControlAction(item, false), 38);
+    }
+
+    private void dispatchSimpleControlAction(ControlItem item, boolean down) {
+        if (VirtualButtonConfig.TYPE_SCREEN_TAP.equals(item.type)) {
+            if (functionListener != null) {
+                boolean isRight = "MOUSE_R".equalsIgnoreCase(item.action);
+                functionListener.onScreenTap(item.xPct, item.yPct, isRight, down);
+            }
+            return;
+        }
+        if (VirtualButtonConfig.TYPE_COMBO.equals(item.type)) {
+            if (item.action == null || item.action.trim().isEmpty()) return;
+            String[] toks = item.action.split("[,+]+");
+            if (down) {
+                for (String raw : toks) dispatchSingleToken(raw.trim().toUpperCase(Locale.US), true);
+            } else {
+                for (int i = toks.length - 1; i >= 0; i--) dispatchSingleToken(toks[i].trim().toUpperCase(Locale.US), false);
+            }
             return;
         }
         if (VirtualButtonConfig.TYPE_KEY.equals(item.type)) {
             short vk = VirtualButtonConfig.resolveVk(item.action);
             if (vk == 0) return;
-            if (item.toggleMode) {
-                boolean nowOn = !Boolean.TRUE.equals(toggledItems.get(item.id));
-                toggledItems.put(item.id, nowOn);
-                if (nowOn) {
-                    heldKeys.add(vk);
-                    sendKeyWithActiveModifiers(vk, true);
-                } else {
-                    heldKeys.remove(vk);
-                    sendKeyRaw(vk, false, (byte) 0);
-                }
-                applyButtonVisual(tv, item, nowOn, false);
-            } else {
+            if (down) {
                 heldKeys.add(vk);
                 sendKeyWithActiveModifiers(vk, true);
-                applyButtonVisual(tv, item, true, false);
-            }
-            return;
-        }
-        if (VirtualButtonConfig.TYPE_MOUSE.equals(item.type)) {
-            String a = item.action != null ? item.action.toUpperCase(Locale.US) : "MOUSE_L";
-            applyButtonVisual(tv, item, true, false);
-            if ("WHEEL_UP".equals(a)) {
-                if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
-            } else if ("WHEEL_DOWN".equals(a)) {
-                if (streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
             } else {
-                byte mb = VirtualButtonConfig.resolveMouseButton(a);
-                if (mb == 0) mb = 0x01;
-                if (item.toggleMode) {
-                    boolean nowOn = !Boolean.TRUE.equals(toggledItems.get(item.id));
-                    toggledItems.put(item.id, nowOn);
-                    if (streamActive) {
-                        if (nowOn) { heldMouseButtons.add(mb); StreamInputRouter.sendMouseButton((byte) 0x07, mb); }
-                        else { heldMouseButtons.remove(mb); StreamInputRouter.sendMouseButton((byte) 0x08, mb); }
-                    }
-                    applyButtonVisual(tv, item, nowOn, false);
-                } else if (streamActive) {
-                    heldMouseButtons.add(mb);
-                    StreamInputRouter.sendMouseButton((byte) 0x07, mb);
-                }
-            }
-            return;
-        }
-        if (VirtualButtonConfig.TYPE_GP_BTN.equals(item.type)) {
-            applyButtonVisual(tv, item, true, false);
-            setGamepadAction(item.action, true);
-        }
-    }
-
-    private void onControlUp(TextView tv, ControlItem item) {
-        if (VirtualButtonConfig.TYPE_COMBO.equals(item.type)) {
-            applyButtonVisual(tv, item, false, false);
-            if (item.action != null && !item.action.trim().isEmpty()) {
-                String[] toks = item.action.split("[,+]+");
-                for (int i = toks.length - 1; i >= 0; i--) {
-                    String t = toks[i].trim().toUpperCase(Locale.US);
-                    if (t.isEmpty()) continue;
-                    byte mb = VirtualButtonConfig.resolveMouseButton(t);
-                    if (mb != 0) {
-                        if (streamActive) {
-                            heldMouseButtons.remove(mb);
-                            StreamInputRouter.sendMouseButton((byte) 0x08, mb);
-                        }
-                    } else if (!"WHEEL_UP".equals(t) && !"WHEEL_DOWN".equals(t)) {
-                        short vk = VirtualButtonConfig.resolveVk(t);
-                        if (vk != 0) {
-                            heldKeys.remove(vk);
-                            sendKeyRaw(vk, false, collectActiveModifierMask());
-                        }
-                    }
-                }
-            }
-            return;
-        }
-        if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
-            return;
-        }
-        if (VirtualButtonConfig.TYPE_KEY.equals(item.type)) {
-            if (item.toggleMode) return;
-            short vk = VirtualButtonConfig.resolveVk(item.action);
-            if (vk != 0) {
                 heldKeys.remove(vk);
                 sendKeyRaw(vk, false, collectActiveModifierMask());
             }
-            applyButtonVisual(tv, item, false, false);
             return;
         }
         if (VirtualButtonConfig.TYPE_MOUSE.equals(item.type)) {
-            applyButtonVisual(tv, item, false, false);
-            if (item.toggleMode) return;
             String a = item.action != null ? item.action.toUpperCase(Locale.US) : "MOUSE_L";
-            if ("WHEEL_UP".equals(a) || "WHEEL_DOWN".equals(a)) return;
+            if ("MOUSE_L_DBL".equals(a)) {
+                if (down && streamActive) {
+                    macroExec.execute(() -> {
+                        try {
+                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
+                            Thread.sleep(36);
+                            StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
+                            Thread.sleep(52);
+                            StreamInputRouter.sendMouseButton((byte) 0x07, (byte) 0x01);
+                            Thread.sleep(36);
+                            StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x01);
+                        } catch (InterruptedException ignored) {}
+                    });
+                }
+                return;
+            }
+            if ("WHEEL_UP".equals(a)) {
+                if (down && streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
+                return;
+            }
+            if ("WHEEL_DOWN".equals(a)) {
+                if (down && streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
+                return;
+            }
             byte mb = VirtualButtonConfig.resolveMouseButton(a);
             if (mb == 0) mb = 0x01;
             if (streamActive) {
-                heldMouseButtons.remove(mb);
-                StreamInputRouter.sendMouseButton((byte) 0x08, mb);
+                if (down) {
+                    heldMouseButtons.add(mb);
+                    StreamInputRouter.sendMouseButton((byte) 0x07, mb);
+                } else {
+                    heldMouseButtons.remove(mb);
+                    StreamInputRouter.sendMouseButton((byte) 0x08, mb);
+                }
             }
             return;
         }
         if (VirtualButtonConfig.TYPE_GP_BTN.equals(item.type)) {
-            applyButtonVisual(tv, item, false, false);
-            setGamepadAction(item.action, false);
+            setGamepadAction(item.action, down);
+        }
+    }
+
+    private void dispatchSingleToken(String t, boolean down) {
+        if (t == null || t.isEmpty()) return;
+        byte mb = VirtualButtonConfig.resolveMouseButton(t);
+        if (mb != 0) {
+            if (streamActive) {
+                if (down) { heldMouseButtons.add(mb); StreamInputRouter.sendMouseButton((byte) 0x07, mb); }
+                else { heldMouseButtons.remove(mb); StreamInputRouter.sendMouseButton((byte) 0x08, mb); }
+            }
+        } else if ("WHEEL_UP".equals(t)) {
+            if (down && streamActive) StreamInputRouter.sendMouseHighResScroll((short) 120);
+        } else if ("WHEEL_DOWN".equals(t)) {
+            if (down && streamActive) StreamInputRouter.sendMouseHighResScroll((short) -120);
+        } else {
+            short vk = VirtualButtonConfig.resolveVk(t);
+            if (vk != 0) {
+                if (down) { heldKeys.add(vk); sendKeyWithActiveModifiers(vk, true); }
+                else { heldKeys.remove(vk); sendKeyRaw(vk, false, collectActiveModifierMask()); }
+            }
+        }
+    }
+
+    private void dispatchFolderSubItem(FolderSubItem sub, boolean down) {
+        if (sub == null) return;
+        if (VirtualButtonConfig.TYPE_COMBO.equals(sub.type)) {
+            String[] toks = sub.action.split("[,+]+");
+            if (down) {
+                for (String raw : toks) dispatchSingleToken(raw.trim().toUpperCase(Locale.US), true);
+            } else {
+                for (int i = toks.length - 1; i >= 0; i--) dispatchSingleToken(toks[i].trim().toUpperCase(Locale.US), false);
+            }
+        } else if (VirtualButtonConfig.TYPE_MACRO.equals(sub.type)) {
+            if (down) {
+                ControlItem tmp = new ControlItem(VirtualButtonConfig.TYPE_MACRO, sub.label, sub.action, 0.5f, 0.5f, 40, 40, 0, false, false, 1f);
+                if (sub.macroSteps != null) tmp.macroSteps.addAll(sub.macroSteps);
+                executeMacroControlAsync(tmp, new AtomicBoolean(true), false, null);
+            }
+        } else {
+            dispatchSingleToken(sub.action != null ? sub.action.trim().toUpperCase(Locale.US) : "", down);
         }
     }
 
     private byte collectActiveModifierMask() {
         byte mask = 0;
-        if (heldKeys.contains((short) 0x10)) mask |= 0x01; // Shift
-        if (heldKeys.contains((short) 0x11)) mask |= 0x02; // Ctrl
-        if (heldKeys.contains((short) 0x12)) mask |= 0x04; // Alt
-        if (heldKeys.contains((short) 0x5B)) mask |= 0x08; // Win
+        if (heldKeys.contains((short) 0x10)) mask |= 0x01;
+        if (heldKeys.contains((short) 0x11)) mask |= 0x02;
+        if (heldKeys.contains((short) 0x12)) mask |= 0x04;
+        if (heldKeys.contains((short) 0x5B)) mask |= 0x08;
         return mask;
     }
 
@@ -787,70 +1168,118 @@ public class VirtualControlsOverlay extends FrameLayout {
         StreamInputRouter.sendKeyboardInput(keyMap, down ? (byte) 0x03 : (byte) 0x04, modifier, (byte) 0);
     }
 
-    private void executeMacroAsync(String expr, Runnable onDone) {
+    private void executeMacroControlAsync(final ControlItem item, final AtomicBoolean runFlag, final boolean loop, final Runnable onDone) {
+        final List<MacroStep> stepsSnapshot = new ArrayList<>();
+        if (item.macroSteps != null) {
+            for (MacroStep s : item.macroSteps) stepsSnapshot.add(s.copy());
+        }
+        final String legacyExpr = item.action;
+
         macroExec.execute(() -> {
+            Set<Short> localHeldVks = new HashSet<>();
+            Set<Byte> localHeldMbs = new HashSet<>();
             try {
-                if (streamActive && expr != null && !expr.trim().isEmpty()) {
-                    String[] steps = expr.split("[,;>]+");
-                    for (String rawStep : steps) {
-                        if (!streamActive) break;
-                        String step = rawStep.trim().toUpperCase(Locale.US);
-                        if (step.isEmpty()) continue;
+                do {
+                    if (!streamActive || !runFlag.get()) break;
+                    if (!stepsSnapshot.isEmpty()) {
+                        for (MacroStep st : stepsSnapshot) {
+                            if (!streamActive || !runFlag.get()) break;
+                            if (VirtualButtonConfig.STEP_WAIT.equals(st.kind)) {
+                                sleepInterruptible(st.durationMs, runFlag);
+                                continue;
+                            }
+                            String tok = st.token != null ? st.token.trim().toUpperCase(Locale.US) : "";
+                            if (tok.isEmpty()) continue;
+                            byte mb = VirtualButtonConfig.resolveMouseButton(tok);
+                            short vk = mb == 0 ? VirtualButtonConfig.resolveVk(tok) : 0;
 
-                        if (step.startsWith("WAIT:")) {
-                            int ms = 80;
-                            try { ms = Integer.parseInt(step.substring(5).trim()); } catch (Exception ignored) {}
-                            Thread.sleep(Math.max(15, Math.min(3000, ms)));
-                            continue;
+                            if (VirtualButtonConfig.STEP_DOWN.equals(st.kind)) {
+                                if (mb != 0) { localHeldMbs.add(mb); StreamInputRouter.sendMouseButton((byte) 0x07, mb); }
+                                else if (vk != 0) { localHeldVks.add(vk); sendKeyRaw(vk, true, (byte) 0); }
+                            } else if (VirtualButtonConfig.STEP_UP.equals(st.kind)) {
+                                if (mb != 0) { localHeldMbs.remove(mb); StreamInputRouter.sendMouseButton((byte) 0x08, mb); }
+                                else if (vk != 0) { localHeldVks.remove(vk); sendKeyRaw(vk, false, (byte) 0); }
+                            } else { // STEP_CLICK
+                                if ("WHEEL_UP".equals(tok)) {
+                                    StreamInputRouter.sendMouseHighResScroll((short) 120);
+                                } else if ("WHEEL_DOWN".equals(tok)) {
+                                    StreamInputRouter.sendMouseHighResScroll((short) -120);
+                                } else if (mb != 0) {
+                                    localHeldMbs.add(mb);
+                                    StreamInputRouter.sendMouseButton((byte) 0x07, mb);
+                                    sleepInterruptible(st.durationMs, runFlag);
+                                    localHeldMbs.remove(mb);
+                                    StreamInputRouter.sendMouseButton((byte) 0x08, mb);
+                                } else if (vk != 0) {
+                                    localHeldVks.add(vk);
+                                    sendKeyRaw(vk, true, (byte) 0);
+                                    sleepInterruptible(st.durationMs, runFlag);
+                                    localHeldVks.remove(vk);
+                                    sendKeyRaw(vk, false, (byte) 0);
+                                }
+                            }
+                            sleepInterruptible(16, runFlag);
                         }
-                        if ("MOUSE_L".equals(step) || "MOUSE_R".equals(step) || "MOUSE_M".equals(step)) {
-                            byte mb = "MOUSE_R".equals(step) ? (byte) 0x03 : ("MOUSE_M".equals(step) ? (byte) 0x02 : (byte) 0x01);
-                            StreamInputRouter.sendMouseButton((byte) 0x07, mb);
-                            Thread.sleep(60);
-                            StreamInputRouter.sendMouseButton((byte) 0x08, mb);
-                            Thread.sleep(20);
-                            continue;
-                        }
-                        if ("WHEEL_UP".equals(step)) {
-                            StreamInputRouter.sendMouseHighResScroll((short) 120);
-                            Thread.sleep(20);
-                            continue;
-                        }
-                        if ("WHEEL_DOWN".equals(step)) {
-                            StreamInputRouter.sendMouseHighResScroll((short) -120);
-                            Thread.sleep(20);
-                            continue;
-                        }
-
-                        // Simultaneous chord (e.g. CTRL+SHIFT+ESC or SHIFT+SPACE)
-                        String[] tokens = step.split("\\+");
-                        List<Short> chordVks = new ArrayList<>();
-                        byte chordMods = 0;
-                        for (String tok : tokens) {
-                            String t = tok.trim();
-                            chordMods |= VirtualButtonConfig.resolveModifierMask(t);
-                            short vk = VirtualButtonConfig.resolveVk(t);
-                            if (vk != 0) chordVks.add(vk);
-                        }
-                        if (chordVks.isEmpty()) continue;
-
-                        for (short vk : chordVks) {
-                            sendKeyRaw(vk, true, chordMods);
-                            Thread.sleep(10);
-                        }
-                        Thread.sleep(48);
-                        for (int i = chordVks.size() - 1; i >= 0; i--) {
-                            sendKeyRaw(chordVks.get(i), false, (byte) 0);
-                            Thread.sleep(10);
-                        }
-                        Thread.sleep(25);
+                    } else if (legacyExpr != null && !legacyExpr.trim().isEmpty()) {
+                        runLegacyMacroString(legacyExpr, runFlag);
                     }
-                }
-            } catch (InterruptedException ignored) {
+                    if (loop && runFlag.get()) {
+                        sleepInterruptible(50, runFlag);
+                    }
+                } while (loop && streamActive && runFlag.get());
             } finally {
+                // Cleanly release any keys left held if cancelled mid-macro!
+                for (Short vk : localHeldVks) sendKeyRaw(vk, false, (byte) 0);
+                for (Byte mb : localHeldMbs) if (streamActive) StreamInputRouter.sendMouseButton((byte) 0x08, mb);
                 if (onDone != null) onDone.run();
             }
         });
+    }
+
+    private void runLegacyMacroString(String expr, AtomicBoolean runFlag) {
+        String[] steps = expr.split("[,;>]+");
+        for (String rawStep : steps) {
+            if (!streamActive || !runFlag.get()) break;
+            String step = rawStep.trim().toUpperCase(Locale.US);
+            if (step.isEmpty()) continue;
+            if (step.startsWith("WAIT:")) {
+                int ms = 80;
+                try { ms = Integer.parseInt(step.substring(5).trim()); } catch (Exception ignored) {}
+                sleepInterruptible(Math.max(15, Math.min(3000, ms)), runFlag);
+                continue;
+            }
+            byte mb = VirtualButtonConfig.resolveMouseButton(step);
+            if (mb != 0) {
+                StreamInputRouter.sendMouseButton((byte) 0x07, mb);
+                sleepInterruptible(55, runFlag);
+                StreamInputRouter.sendMouseButton((byte) 0x08, mb);
+                sleepInterruptible(20, runFlag);
+                continue;
+            }
+            String[] tokens = step.split("\\+");
+            List<Short> chordVks = new ArrayList<>();
+            byte chordMods = 0;
+            for (String tok : tokens) {
+                String t = tok.trim();
+                chordMods |= VirtualButtonConfig.resolveModifierMask(t);
+                short vk = VirtualButtonConfig.resolveVk(t);
+                if (vk != 0) chordVks.add(vk);
+            }
+            if (chordVks.isEmpty()) continue;
+            for (short vk : chordVks) { sendKeyRaw(vk, true, chordMods); sleepInterruptible(10, runFlag); }
+            sleepInterruptible(48, runFlag);
+            for (int i = chordVks.size() - 1; i >= 0; i--) { sendKeyRaw(chordVks.get(i), false, (byte) 0); sleepInterruptible(10, runFlag); }
+            sleepInterruptible(25, runFlag);
+        }
+    }
+
+    private static void sleepInterruptible(int ms, AtomicBoolean runFlag) {
+        int remaining = Math.max(0, ms);
+        while (remaining > 0 && runFlag.get()) {
+            int chunk = Math.min(25, remaining);
+            try { Thread.sleep(chunk); } catch (InterruptedException e) { break; }
+            remaining -= chunk;
+        }
     }
 
     private void setGamepadAction(String action, boolean down) {
@@ -934,7 +1363,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                 }
                 return true;
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+                persistCurrentLayout();
                 rebuildViews();
                 return true;
             }
@@ -1008,21 +1437,36 @@ public class VirtualControlsOverlay extends FrameLayout {
                 int rawTop = Math.max(0, Math.min(ch - lp.height, startMargins[1] + Math.round(ev.getRawY() - startRaw[1])));
                 float cxPct = (rawLeft + lp.width * 0.5f) / cw;
                 float cyPct = (rawTop + lp.height * 0.5f) / ch;
-                if (snapToGrid) {
-                    cxPct = Math.round(cxPct * 40f) / 40f; // 2.5% crisp magnetic grid
-                    cyPct = Math.round(cyPct * 40f) / 40f;
-                    rawLeft = Math.max(0, Math.min(cw - lp.width, Math.round(cxPct * cw - lp.width * 0.5f)));
-                    rawTop = Math.max(0, Math.min(ch - lp.height, Math.round(cyPct * ch - lp.height * 0.5f)));
+
+                // Smart magnetic alignment to sibling centers or screen center (50%)
+                guideAlignX = -1f;
+                guideAlignY = -1f;
+                if (Math.abs(cxPct - 0.5f) < 0.012f) { cxPct = 0.5f; guideAlignX = 0.5f; }
+                if (Math.abs(cyPct - 0.5f) < 0.015f) { cyPct = 0.5f; guideAlignY = 0.5f; }
+                for (ControlItem other : items) {
+                    if (other == item) continue;
+                    if (guideAlignX < 0 && Math.abs(cxPct - other.xPct) < 0.010f) { cxPct = other.xPct; guideAlignX = other.xPct; }
+                    if (guideAlignY < 0 && Math.abs(cyPct - other.yPct) < 0.012f) { cyPct = other.yPct; guideAlignY = other.yPct; }
                 }
+                if (snapToGrid && guideAlignX < 0) cxPct = Math.round(cxPct * 40f) / 40f;
+                if (snapToGrid && guideAlignY < 0) cyPct = Math.round(cyPct * 40f) / 40f;
+
+                rawLeft = Math.max(0, Math.min(cw - lp.width, Math.round(cxPct * cw - lp.width * 0.5f)));
+                rawTop = Math.max(0, Math.min(ch - lp.height, Math.round(cyPct * ch - lp.height * 0.5f)));
+
                 lp.leftMargin = rawLeft;
                 lp.topMargin = rawTop;
                 view.setLayoutParams(lp);
                 item.xPct = cxPct;
                 item.yPct = cyPct;
+                controlsCanvas.invalidate();
                 positionResizeHandle();
                 return true;
-            } else if (act == MotionEvent.ACTION_UP) {
-                VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                guideAlignX = -1f;
+                guideAlignY = -1f;
+                controlsCanvas.invalidate();
+                persistCurrentLayout();
                 return true;
             }
             return true;
@@ -1042,9 +1486,8 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     /**
-     * Exact Screenshot 5 Collapsible Top Pro Editor Bar:
-     * [方案名 ✎]  |  [+ 单个按键] [+ 组合键] [◎ 3D视角控制] | [清空] [取消]  [保存]
-     * with centered bottom collapse tongue (^ / v).
+     * UU-Remote Pro Top Editor Bar:
+     * [方案名 ▾] | [+ 单个按键] [+ 组合键] [+ 功能夹] [◎ 3D视角控制] | [清空] [取消] [保存]
      */
     private LinearLayout buildProTopEditorBar(Context ctx) {
         LinearLayout wrap = new LinearLayout(ctx);
@@ -1057,11 +1500,9 @@ public class VirtualControlsOverlay extends FrameLayout {
         editorTopBarRow.setBackgroundColor(0xDD1A1D26);
         editorTopBarRow.setPadding(dp(12), dp(7), dp(12), dp(7));
 
-        // Left: Scheme name pill [方案名 ✎]
-        btnSchemeNamePill = makeTopBarPill(ctx, VirtualButtonConfig.loadProfileCustomName(ctx, currentProfile) + "  ✎", 0xFF2B303D, Color.WHITE, v -> showSchemeNameOrSwitchDialog());
+        btnSchemeNamePill = makeTopBarPill(ctx, getActiveSchemeName() + " ▾", 0xFF2B303D, Color.WHITE, v -> openSchemeManager());
         editorTopBarRow.addView(btnSchemeNamePill);
 
-        // Center scrollable action pills
         HorizontalScrollView centerScroll = new HorizontalScrollView(ctx);
         centerScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout centerRow = new LinearLayout(ctx);
@@ -1069,7 +1510,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         centerRow.setGravity(Gravity.CENTER_VERTICAL);
 
         centerRow.addView(makeTopBarPill(ctx, "+ 单个按键", 0xFF2B303D, Color.WHITE, v ->
-                showStudioModal(VirtualKeyStudioModal.buildSingleKeyPicker(ctx, this::addPickedControlItem, this::dismissStudioModal))));
+                showStudioModal(VirtualKeyStudioModal.buildSingleKeyPicker(ctx, 0, this::addPickedControlItem, this::dismissStudioModal))));
 
         centerRow.addView(makeTopBarPill(ctx, "+ 组合键", 0xFF2B303D, Color.WHITE, v ->
                 showStudioModal(VirtualKeyStudioModal.buildComboKeyBuilder(ctx, (lbl, act) -> {
@@ -1077,6 +1518,9 @@ public class VirtualControlsOverlay extends FrameLayout {
                             0.5f, 0.5f, Math.max(58, Math.min(96, lbl.length() * 9 + 18)), 42, 0xCC2563EB, false, false, 1f);
                     addPickedControlItem(ci);
                 }, this::dismissStudioModal))));
+
+        centerRow.addView(makeTopBarPill(ctx, "+ 功能夹/宏", 0xFF2B303D, 0xFF93C5FD, v ->
+                showStudioModal(VirtualKeyStudioModal.buildSingleKeyPicker(ctx, 2, this::addPickedControlItem, this::dismissStudioModal))));
 
         centerRow.addView(makeTopBarPill(ctx, "◎ 3D视角控制", 0xFF2B303D, Color.WHITE, v -> openCam3dSettings()));
 
@@ -1114,7 +1558,6 @@ public class VirtualControlsOverlay extends FrameLayout {
         csLp.rightMargin = dp(6);
         editorTopBarRow.addView(centerScroll, csLp);
 
-        // Right: Cobalt Blue primary "保存"
         TextView btnSave = makeTopBarPill(ctx, "保存", 0xFF3B82F6, Color.WHITE, v -> {
             setEditMode(false);
             Toast.makeText(ctx, "已保存虚拟按键布局", Toast.LENGTH_SHORT).show();
@@ -1124,7 +1567,6 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         wrap.addView(editorTopBarRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Centered bottom collapse tongue (^ / v)
         btnCollapseTopBar = new TextView(ctx);
         btnCollapseTopBar.setText("⌃");
         btnCollapseTopBar.setTextColor(Color.WHITE);
@@ -1166,7 +1608,6 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void addPickedControlItem(ControlItem item) {
-        // Stagger position gently so multiple added keys don't stack on top of each other
         float offsetX = ((addStaggerCounter % 5) - 2) * 0.045f;
         float offsetY = ((addStaggerCounter / 5) % 3 - 1) * 0.06f;
         addStaggerCounter++;
@@ -1182,56 +1623,6 @@ public class VirtualControlsOverlay extends FrameLayout {
         Toast.makeText(getContext(), "已添加「" + item.label + "」，拖动调整位置", Toast.LENGTH_SHORT).show();
     }
 
-    private void showSchemeNameOrSwitchDialog() {
-        Context ctx = getContext();
-        String[] opts = {
-                "✎ 重命名当前方案",
-                "🔫 切换：FPS 射击",
-                "⚔ 切换：动作 RPG",
-                "⌨ 切换：桌面办公",
-                "🎮 切换：Xbox 手柄",
-                "⭐ 切换：自定义方案",
-                "↺ 恢复当前方案默认布局"
-        };
-        new AlertDialog.Builder(ctx)
-                .setTitle("按键方案管理")
-                .setItems(opts, (d, which) -> {
-                    if (which == 0) {
-                        EditText et = new EditText(ctx);
-                        et.setText(VirtualButtonConfig.loadProfileCustomName(ctx, currentProfile));
-                        et.setSelection(et.getText().length());
-                        new AlertDialog.Builder(ctx)
-                                .setTitle("方案名称")
-                                .setView(et)
-                                .setPositiveButton("确定", (d2, w2) -> {
-                                    VirtualButtonConfig.saveProfileCustomName(ctx, currentProfile, et.getText().toString());
-                                    updateEditorLabels();
-                                })
-                                .setNegativeButton("取消", null)
-                                .show();
-                    } else if (which == 6) {
-                        items = VirtualButtonConfig.resetProfile(ctx, currentProfile);
-                        selectedItem = items.isEmpty() ? null : items.get(0);
-                        rebuildViews();
-                        updateEditorLabels();
-                    } else {
-                        int[] profs = { VirtualButtonConfig.PROFILE_FPS, VirtualButtonConfig.PROFILE_RPG,
-                                VirtualButtonConfig.PROFILE_DESKTOP, VirtualButtonConfig.PROFILE_GAMEPAD, VirtualButtonConfig.PROFILE_CUSTOM };
-                        currentProfile = profs[which - 1];
-                        items = VirtualButtonConfig.loadProfile(ctx, currentProfile);
-                        editSnapshot = VirtualButtonConfig.deepCopyList(items);
-                        selectedItem = items.isEmpty() ? null : items.get(0);
-                        rebuildViews();
-                        updateEditorLabels();
-                    }
-                })
-                .show();
-    }
-
-    /**
-     * Compact Floating Bottom Quick Dock for the currently selected key in Edit Mode
-     * (preserves 1-tap 0% complete transparency + scale + attribute editor + duplicate + delete).
-     */
     private LinearLayout buildEditorDock(Context ctx) {
         LinearLayout dock = new LinearLayout(ctx);
         dock.setOrientation(LinearLayout.VERTICAL);
@@ -1256,7 +1647,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         btnItemInvisible = makeEditorBtn(ctx, "👻 隐形:关", 0xFF282D38, v -> toggleSelectedInvisible());
         row1.addView(btnItemInvisible);
         row1.addView(makeEditorBtn(ctx, "⚙ 属性", 0xFF2563EB, v -> {
-            if (selectedItem != null) showEditControlDialog(selectedItem, false);
+            if (selectedItem != null) openPropertyInspector(selectedItem);
         }));
         row1.addView(makeEditorBtn(ctx, "⧉ 复制", 0xFF0F766E, v -> duplicateSelected()));
         row1.addView(makeEditorBtn(ctx, "🗑 删除", 0xFF991B1B, v -> deleteSelected()));
@@ -1277,6 +1668,67 @@ public class VirtualControlsOverlay extends FrameLayout {
         lp.rightMargin = dp(10);
         dock.setLayoutParams(lp);
         return dock;
+    }
+
+    private void openPropertyInspector(final ControlItem item) {
+        showStudioModal(VirtualKeyStudioModal.buildPropertyInspector(
+                getContext(),
+                item,
+                () -> {
+                    rebuildViews();
+                    updateEditorLabels();
+                },
+                () -> showStudioModal(VirtualKeyStudioModal.buildMacroBuilder(
+                        getContext(), item.label, item.macroSteps, item.macroLoopMode,
+                        (newLbl, newSteps, newLoop) -> {
+                            item.label = newLbl;
+                            item.macroSteps = newSteps;
+                            item.macroLoopMode = newLoop;
+                            persistCurrentLayout();
+                            dismissStudioModal();
+                            rebuildViews();
+                            updateEditorLabels();
+                        },
+                        () -> openPropertyInspector(item))),
+                () -> showStudioModal(VirtualKeyStudioModal.buildFolderEditor(
+                        getContext(), VirtualButtonConfig.TYPE_WHEEL_FOLDER.equals(item.type),
+                        item.label, item.subItems,
+                        (newLbl, newSubs) -> {
+                            item.label = newLbl;
+                            item.subItems = newSubs;
+                            persistCurrentLayout();
+                            dismissStudioModal();
+                            rebuildViews();
+                            updateEditorLabels();
+                        },
+                        () -> openPropertyInspector(item))),
+                () -> showStudioModal(VirtualKeyStudioModal.buildTokenPicker(
+                        getContext(), "重新绑定按键",
+                        (newType, newLbl, newTok) -> {
+                            item.type = newType;
+                            item.label = newLbl;
+                            item.action = newTok;
+                            persistCurrentLayout();
+                            openPropertyInspector(item);
+                            rebuildViews();
+                            updateEditorLabels();
+                        },
+                        () -> openPropertyInspector(item))),
+                () -> {
+                    dismissStudioModal();
+                    duplicateSelected();
+                },
+                () -> {
+                    dismissStudioModal();
+                    deleteSelected();
+                },
+                () -> {
+                    persistCurrentLayout();
+                    dismissStudioModal();
+                    rebuildViews();
+                    updateEditorLabels();
+                }
+        ));
     }
 
     private Button makeEditorBtn(Context ctx, String text, int bg, View.OnClickListener l) {
@@ -1300,23 +1752,20 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void toggleSelectedInvisible() {
-        if (selectedItem == null) {
-            Toast.makeText(getContext(), "请先点击选中一个虚拟按键", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (selectedItem == null) return;
         boolean makeInvisible = !isFullyInvisible(selectedItem);
         selectedItem.opacity = makeInvisible ? 0.0f : 1.0f;
-        VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        persistCurrentLayout();
         rebuildViews();
         updateEditorLabels();
         Toast.makeText(getContext(),
-                "已将「" + selectedItem.label + "」设为" + (makeInvisible ? "完全透明（游玩时隐形但仍可正常触发）" : "可见 (100%)"),
+                "已将「" + selectedItem.label + "」设为" + (makeInvisible ? "完全透明（游玩时隐形仍可触控）" : "可见 (100%)"),
                 Toast.LENGTH_SHORT).show();
     }
 
     private void updateEditorLabels() {
         if (btnSchemeNamePill != null) {
-            btnSchemeNamePill.setText(VirtualButtonConfig.loadProfileCustomName(getContext(), currentProfile) + "  ✎");
+            btnSchemeNamePill.setText(getActiveSchemeName() + " ▾");
         }
         if (editorDock != null) {
             editorDock.setVisibility((editMode && selectedItem != null) ? VISIBLE : GONE);
@@ -1335,37 +1784,24 @@ public class VirtualControlsOverlay extends FrameLayout {
             }
         } else {
             lblSelectedInfo.setText("拖动调整位置 · 点击选中按键");
-            if (btnItemInvisible != null) {
-                btnItemInvisible.setText("👻 隐形:关");
-                btnItemInvisible.setBackground(roundedBg(0xFF1E293B, 8, 0xFF475569));
-            }
         }
         if (btnGridSnap != null) btnGridSnap.setText(snapToGrid ? "⊞ 吸附:开" : "⊞ 吸附:关");
-        if (btnGlobalScale != null) btnGlobalScale.setText(String.format(Locale.US, "全局:%d%%", Math.round(globalScale * 100)));
-        if (btnGlobalAlpha != null) btnGlobalAlpha.setText(String.format(Locale.US, "透明:%d%%", Math.round(globalAlpha * 100)));
-        if (btnCamSens != null) btnCamSens.setText(String.format(Locale.US, "视角:%.1fx", cameraSensitivity));
     }
 
     private void resizeSelected(float delta) {
-        if (selectedItem == null) {
-            Toast.makeText(getContext(), "请先点击选中一个虚拟按键", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (selectedItem == null) return;
         selectedItem.scale = Math.max(0.50f, Math.min(2.20f, selectedItem.scale + delta));
-        VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        persistCurrentLayout();
         rebuildViews();
         updateEditorLabels();
     }
 
     private void duplicateSelected() {
-        if (selectedItem == null) {
-            Toast.makeText(getContext(), "请先点击选中要复制的按键", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (selectedItem == null) return;
         ControlItem clone = selectedItem.duplicate();
         items.add(clone);
         selectedItem = clone;
-        VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        persistCurrentLayout();
         rebuildViews();
         updateEditorLabels();
         Toast.makeText(getContext(), "已复制按键 [" + clone.label + "]", Toast.LENGTH_SHORT).show();
@@ -1375,310 +1811,9 @@ public class VirtualControlsOverlay extends FrameLayout {
         if (selectedItem == null) return;
         items.remove(selectedItem);
         selectedItem = items.isEmpty() ? null : items.get(0);
-        VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
+        persistCurrentLayout();
         rebuildViews();
         updateEditorLabels();
-    }
-
-    private void showQuickAddDialog() {
-        String[] choices = {
-                "⌨ 键盘单键（支持长按 / 切换锁定 / 边按边瞄）",
-                "⚡ 宏按键 / 组合键（支持连招延时 & 预设模板）",
-                "🖱 鼠标按键（开火左键 / 开镜右键 / 滚轮 / 边按边瞄）",
-                "🎥 独立视角滑动区（3D / FPS 丝滑滑屏转向）",
-                "🕹 WASD 方向滑盘（支持上推自动疾跑 Shift）",
-                "🎮 Xbox 手柄按键 / 模拟摇杆"
-        };
-        new AlertDialog.Builder(getContext())
-                .setTitle("新增自定义虚拟控件")
-                .setItems(choices, (d, which) -> {
-                    ControlItem item;
-                    switch (which) {
-                        case 1:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_MACRO, "⚡新宏键", "CTRL+SHIFT+ESC",
-                                    0.5f, 0.5f, 76, 40, 0xCC6D28D9, false, false, 1f);
-                            break;
-                        case 2:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_MOUSE, "开火", "MOUSE_L",
-                                    0.5f, 0.5f, 62, 62, 0xCC0D9488, true, false, true, false, 1.0f);
-                            break;
-                        case 3:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_LOOK_PAD, "视角滑动区", "CAMERA_MOUSE",
-                                    0.65f, 0.50f, 220, 150, 0x1814B8A6, false, false, 1.0f);
-                            break;
-                        case 4:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_WASD, "WASD", "WASD",
-                                    0.20f, 0.65f, 144, 144, 0x990D1824, true, false, false, true, 1f);
-                            break;
-                        case 5:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_GP_BTN, "A", "A",
-                                    0.5f, 0.5f, 50, 50, 0xCC16A34A, true, false, 1f);
-                            break;
-                        default:
-                            item = new ControlItem(VirtualButtonConfig.TYPE_KEY, "Space", "SPACE",
-                                    0.5f, 0.5f, 64, 44, 0xCC111C28, false, false, 1f);
-                            break;
-                    }
-                    showEditControlDialog(item, true);
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private void showEditControlDialog(ControlItem item, boolean isNew) {
-        Context ctx = getContext();
-        ScrollView sv = new ScrollView(ctx);
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(10), dp(16), dp(10));
-
-        box.addView(makeDialogLabel(ctx, "按钮显示名称："));
-        EditText etLabel = new EditText(ctx);
-        etLabel.setText(item.label);
-        box.addView(etLabel);
-
-        box.addView(makeDialogLabel(ctx, "控件类型："));
-        final String[] types = {
-                VirtualButtonConfig.TYPE_KEY,
-                VirtualButtonConfig.TYPE_MACRO,
-                VirtualButtonConfig.TYPE_MOUSE,
-                VirtualButtonConfig.TYPE_LOOK_PAD,
-                VirtualButtonConfig.TYPE_WASD,
-                VirtualButtonConfig.TYPE_GP_BTN,
-                VirtualButtonConfig.TYPE_JOYSTICK_L,
-                VirtualButtonConfig.TYPE_JOYSTICK_R
-        };
-        String[] typeNames = {
-                "键盘单键 (KEY)",
-                "宏按键 / 组合键 (MACRO)",
-                "鼠标按键 (MOUSE)",
-                "独立视角滑动区 (LOOK_PAD)",
-                "WASD 顺滑方向盘 (WASD)",
-                "Xbox 手柄按键 (GP_BTN)",
-                "Xbox 左摇杆 (JOYSTICK_L)",
-                "Xbox 右摇杆 (JOYSTICK_R)"
-        };
-        Spinner spType = new Spinner(ctx);
-        spType.setAdapter(new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_dropdown_item, typeNames));
-        for (int i = 0; i < types.length; i++) {
-            if (types[i].equals(item.type)) { spType.setSelection(i); break; }
-        }
-        box.addView(spType);
-
-        // Built-in Macro Quick Templates
-        box.addView(makeDialogLabel(ctx, "快捷宏模板（点击一键填入）："));
-        HorizontalScrollView tplScroll = new HorizontalScrollView(ctx);
-        LinearLayout tplRow = new LinearLayout(ctx);
-        tplRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] templates = {
-                {"任务管理", "CTRL+SHIFT+ESC"},
-                {"切窗 Alt+Tab", "ALT+TAB"},
-                {"回桌面 Win+D", "WIN+D"},
-                {"疾跑跳", "SHIFT+SPACE"},
-                {"瞬镜开火", "MOUSE_R,WAIT:60,MOUSE_L"},
-                {"技能连招", "E,WAIT:90,MOUSE_L,WAIT:110,MOUSE_L"},
-                {"复制", "CTRL+C"},
-                {"粘贴", "CTRL+V"}
-        };
-        EditText etAction = new EditText(ctx);
-        etAction.setText(item.action);
-        etAction.setInputType(InputType.TYPE_CLASS_TEXT);
-
-        for (String[] t : templates) {
-            Button tb = new Button(ctx);
-            tb.setText(t[0]);
-            tb.setAllCaps(false);
-            tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            tb.setMinWidth(0); tb.setMinimumWidth(0);
-            tb.setPadding(dp(8), dp(4), dp(8), dp(4));
-            tb.setOnClickListener(v -> {
-                etLabel.setText(t[0]);
-                etAction.setText(t[1]);
-                spType.setSelection(1); // MACRO
-            });
-            tplRow.addView(tb);
-        }
-        tplScroll.addView(tplRow);
-        box.addView(tplScroll);
-
-        box.addView(makeDialogLabel(ctx, "按键值 / 宏序列（组合用 +，顺序用逗号，延时 WAIT:毫秒）："));
-        box.addView(etAction);
-
-        HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
-        LinearLayout chipRow = new LinearLayout(ctx);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] helpers = {
-                {"Ctrl+", "CTRL+"}, {"Alt+", "ALT+"}, {"Shift+", "SHIFT+"}, {"Win+", "WIN+"},
-                {"Esc", "ESC"}, {"Tab", "TAB"}, {"Space", "SPACE"}, {"Enter", "ENTER"},
-                {"E", "E"}, {"F", "F"}, {"Q", "Q"}, {"R", "R"}, {"C", "C"},
-                {"左键", "MOUSE_L"}, {"右键", "MOUSE_R"}, {"延时80ms", ",WAIT:80,"}, {"清空", "__CLEAR__"}
-        };
-        for (String[] h : helpers) {
-            Button cb = new Button(ctx);
-            cb.setText(h[0]);
-            cb.setAllCaps(false);
-            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            cb.setMinWidth(0); cb.setMinimumWidth(0);
-            cb.setPadding(dp(8), dp(4), dp(8), dp(4));
-            cb.setOnClickListener(v -> {
-                if ("__CLEAR__".equals(h[1])) {
-                    etAction.setText("");
-                } else {
-                    String cur = etAction.getText().toString();
-                    String tok = h[1];
-                    if (tok.startsWith(",")) etAction.setText(cur + tok);
-                    else if (cur.isEmpty() || cur.endsWith("+") || cur.endsWith(",")) etAction.setText(cur + tok);
-                    else etAction.setText(cur + "," + tok);
-                    etAction.setSelection(etAction.getText().length());
-                }
-            });
-            chipRow.addView(cb);
-        }
-        chipScroll.addView(chipRow);
-        box.addView(chipScroll);
-
-        // Size scale slider (50% - 220%)
-        TextView lblScale = makeDialogLabel(ctx, "按钮缩放：" + Math.round(item.scale * 100) + "%");
-        box.addView(lblScale);
-        SeekBar sbScale = new SeekBar(ctx);
-        sbScale.setMax(170);
-        sbScale.setProgress(Math.max(0, Math.min(170, Math.round((item.scale - 0.5f) * 100))));
-        sbScale.setOnSeekBarChangeListener(new SimpleSeekListener(p -> lblScale.setText("按钮缩放：" + (50 + p) + "%")));
-        box.addView(sbScale);
-
-        // Independent per-button opacity slider (0% - 100%, supports complete invisibility)
-        int initOpPct = Math.max(0, Math.min(100, Math.round(item.opacity * 100)));
-        TextView lblOp = makeDialogLabel(ctx, initOpPct == 0
-                ? "单独不透明度：0%（完全透明 · 游玩时隐形仍可触控）"
-                : ("单独不透明度：" + initOpPct + "%"));
-        box.addView(lblOp);
-        SeekBar sbOp = new SeekBar(ctx);
-        sbOp.setMax(100);
-        sbOp.setProgress(initOpPct);
-        sbOp.setOnSeekBarChangeListener(new SimpleSeekListener(p -> lblOp.setText(p == 0
-                ? "单独不透明度：0%（完全透明 · 游玩时隐形仍可触控）"
-                : ("单独不透明度：" + p + "%"))));
-        box.addView(sbOp);
-
-        LinearLayout opPresetRow = new LinearLayout(ctx);
-        opPresetRow.setOrientation(LinearLayout.HORIZONTAL);
-        int[] opVals = { 0, 25, 50, 100 };
-        String[] opLabels = { "完全透明 0%", "极淡 25%", "半透 50%", "清晰 100%" };
-        for (int i = 0; i < opVals.length; i++) {
-            final int val = opVals[i];
-            Button pb = new Button(ctx);
-            pb.setText(opLabels[i]);
-            pb.setAllCaps(false);
-            pb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            pb.setTextColor(val == 0 ? 0xFF0284C7 : 0xFF1E293B);
-            pb.setMinWidth(0); pb.setMinimumWidth(0);
-            pb.setMinHeight(0); pb.setMinimumHeight(0);
-            pb.setPadding(dp(8), dp(5), dp(8), dp(5));
-            pb.setOnClickListener(v -> sbOp.setProgress(val));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            plp.rightMargin = dp(5);
-            opPresetRow.addView(pb, plp);
-        }
-        box.addView(opPresetRow);
-
-        // Sensitivity slider (for LOOK_PAD & aimOnDrag)
-        TextView lblSens = makeDialogLabel(ctx, String.format(Locale.US, "滑动视角倍率（视角区 / 边按边瞄生效）：%.1fx", item.sensitivity));
-        box.addView(lblSens);
-        SeekBar sbSens = new SeekBar(ctx);
-        sbSens.setMax(26);
-        sbSens.setProgress(Math.max(0, Math.min(26, Math.round((item.sensitivity - 0.4f) * 10))));
-        sbSens.setOnSeekBarChangeListener(new SimpleSeekListener(p ->
-                lblSens.setText(String.format(Locale.US, "滑动视角倍率（视角区 / 边按边瞄生效）：%.1fx", (4 + p) / 10f))));
-        box.addView(sbSens);
-
-        CheckBox chkAimDrag = new CheckBox(ctx);
-        chkAimDrag.setText("⌖ 边按边滑瞄准（按住开火/技能键时拖动拇指同步转视角）");
-        chkAimDrag.setChecked(item.aimOnDrag);
-        box.addView(chkAimDrag);
-
-        CheckBox chkSprintLock = new CheckBox(ctx);
-        chkSprintLock.setText("⚡ WASD 上推自动疾跑（滑盘推到顶部自动按住 Shift）");
-        chkSprintLock.setChecked(item.sprintLock);
-        box.addView(chkSprintLock);
-
-        CheckBox chkToggle = new CheckBox(ctx);
-        chkToggle.setText("🔒 点击切换锁定长按（例如一键自动疾跑 / 锁定修饰键）");
-        chkToggle.setChecked(item.toggleMode);
-        box.addView(chkToggle);
-
-        CheckBox chkRound = new CheckBox(ctx);
-        chkRound.setText("⭕ 使用圆形按钮外观");
-        chkRound.setChecked(item.round);
-        box.addView(chkRound);
-
-        box.addView(makeDialogLabel(ctx, "按钮主题色："));
-        final int[] chosenColor = { item.color };
-        int[] palette = { 0xCC111C28, 0xCC0D9488, 0xCC0284C7, 0xCC6D28D9, 0xCCD97706, 0xCCDC2626, 0x1814B8A6 };
-        String[] palNames = { "深墨", "青绿", "天蓝", "紫罗兰", "琥珀", "赤红", "隐透" };
-        HorizontalScrollView colScroll = new HorizontalScrollView(ctx);
-        LinearLayout colRow = new LinearLayout(ctx);
-        colRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < palette.length; i++) {
-            final int col = palette[i];
-            Button cb = new Button(ctx);
-            cb.setText(palNames[i]);
-            cb.setTextColor(Color.WHITE);
-            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            cb.setBackground(roundedBg(col, 8, 0xFFFFFFFF));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-            clp.rightMargin = dp(6);
-            cb.setLayoutParams(clp);
-            cb.setOnClickListener(v -> {
-                chosenColor[0] = col;
-                Toast.makeText(ctx, "已选择颜色", Toast.LENGTH_SHORT).show();
-            });
-            colRow.addView(cb);
-        }
-        colScroll.addView(colRow);
-        box.addView(colScroll);
-
-        sv.addView(box);
-        new AlertDialog.Builder(ctx)
-                .setTitle(isNew ? "配置新增虚拟控件" : "自定义按键 / 宏属性")
-                .setView(sv)
-                .setPositiveButton("确定", (d, w) -> {
-                    item.label = etLabel.getText().toString().trim();
-                    if (item.label.isEmpty()) item.label = "Key";
-                    item.type = types[spType.getSelectedItemPosition()];
-                    item.action = etAction.getText().toString().trim();
-                    item.scale = (50 + sbScale.getProgress()) / 100f;
-                    item.opacity = sbOp.getProgress() / 100f;
-                    item.sensitivity = (4 + sbSens.getProgress()) / 10f;
-                    item.aimOnDrag = chkAimDrag.isChecked();
-                    item.sprintLock = chkSprintLock.isChecked();
-                    item.toggleMode = chkToggle.isChecked();
-                    item.round = chkRound.isChecked();
-                    item.color = chosenColor[0];
-                    if (isNew) items.add(item);
-                    selectedItem = item;
-                    VirtualButtonConfig.saveProfile(ctx, currentProfile, items);
-                    rebuildViews();
-                    updateEditorLabels();
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
-        interface OnChange { void onChange(int p); }
-        private final OnChange cb;
-        SimpleSeekListener(OnChange cb) { this.cb = cb; }
-        @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) { cb.onChange(p); }
-        @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-        @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-    }
-
-    private TextView makeDialogLabel(Context ctx, String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setPadding(0, dp(8), 0, dp(2));
-        return tv;
     }
 
     private GradientDrawable roundedBg(int color, int radiusDp, int strokeColor) {
@@ -1697,34 +1832,46 @@ public class VirtualControlsOverlay extends FrameLayout {
         return DisplayScaleHelper.dpf(getContext(), v);
     }
 
-    // ==================== Edit Grid Background ====================
+    // ==================== Edit Grid & Smart Alignment Guides ====================
 
     private class EditGridCanvas extends FrameLayout {
         private final Paint gridPaint = new Paint();
+        private final Paint guidePaint = new Paint();
 
         EditGridCanvas(Context ctx) {
             super(ctx);
             setWillNotDraw(false);
             gridPaint.setColor(0x282DD4BF);
             gridPaint.setStrokeWidth(1.5f);
+            guidePaint.setColor(0xDD38BDF8);
+            guidePaint.setStrokeWidth(2.4f);
+            guidePaint.setPathEffect(new DashPathEffect(new float[]{10f, 6f}, 0f));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (!editMode || !snapToGrid) return;
+            if (!editMode) return;
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
-            int cols = 10;
-            int rows = 8;
-            for (int i = 1; i < cols; i++) {
-                float x = (w * i) / (float) cols;
-                canvas.drawLine(x, 0, x, h, gridPaint);
+            if (snapToGrid) {
+                for (int i = 1; i < 10; i++) {
+                    float x = (w * i) / 10f;
+                    canvas.drawLine(x, 0, x, h, gridPaint);
+                }
+                for (int j = 1; j < 8; j++) {
+                    float y = (h * j) / 8f;
+                    canvas.drawLine(0, y, w, y, gridPaint);
+                }
             }
-            for (int j = 1; j < rows; j++) {
-                float y = (h * j) / (float) rows;
-                canvas.drawLine(0, y, w, y, gridPaint);
+            if (guideAlignX >= 0f) {
+                float gx = guideAlignX * w;
+                canvas.drawLine(gx, 0, gx, h, guidePaint);
+            }
+            if (guideAlignY >= 0f) {
+                float gy = guideAlignY * h;
+                canvas.drawLine(0, gy, w, gy, guidePaint);
             }
         }
     }
@@ -1736,8 +1883,471 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     /**
-     * Smooth 8-direction WASD slide wheel with true multi-touch activePointerId tracking
-     * + optional Push-Top Sprint Lock (auto-holds Shift when dragged to top rim!).
+     * UU-Style Wheel Folder Hub (<=6 radial sectors):
+     * - Hold & drag outward to highlight a sector, release to fire (drag back to center to cancel)
+     * - Quick tap (<180ms) keeps radial menu open for direct tapping!
+     */
+    private class WheelFolderView extends View implements SelectableControlView {
+        private final ControlItem item;
+        private boolean selected;
+        private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private int activePid = MotionEvent.INVALID_POINTER_ID;
+        private long downMs = 0L;
+        private RadialWheelOverlayView activeWheel = null;
+
+        WheelFolderView(Context ctx, ControlItem item, boolean selected) {
+            super(ctx);
+            this.item = item;
+            this.selected = selected;
+            txtP.setTextAlign(Paint.Align.CENTER);
+            txtP.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+
+        @Override
+        public void setSelectedHighlight(boolean sel) {
+            this.selected = sel;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float r = Math.min(cx, cy) - 4f;
+
+            fillP.setStyle(Paint.Style.FILL);
+            fillP.setColor(activeWheel != null ? 0xEE14B8A6 : item.color);
+            canvas.drawCircle(cx, cy, r, fillP);
+
+            strokeP.setStyle(Paint.Style.STROKE);
+            strokeP.setStrokeWidth(selected ? 5.5f : 2.5f);
+            strokeP.setColor(selected ? 0xFF38BDF8 : 0xCC93C5FD);
+            canvas.drawCircle(cx, cy, r, strokeP);
+
+            txtP.setColor(Color.WHITE);
+            txtP.setTextSize(r * 0.42f);
+            canvas.drawText("☸", cx, cy - r * 0.05f, txtP);
+            txtP.setTextSize(r * 0.30f);
+            canvas.drawText(item.label, cx, cy + r * 0.46f, txtP);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (editMode) return false;
+            int act = ev.getActionMasked();
+            switch (act) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
+                    if (activePid == MotionEvent.INVALID_POINTER_ID) {
+                        int idx = ev.getActionIndex();
+                        activePid = ev.getPointerId(idx);
+                        downMs = System.currentTimeMillis();
+                        DisplayScaleHelper.vibrateTick(this, getContext(), false);
+                        openRadialWheel();
+                        invalidate();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if (activePid != MotionEvent.INVALID_POINTER_ID && activeWheel != null) {
+                        int idx = ev.findPointerIndex(activePid);
+                        if (idx >= 0) {
+                            float overlayX = getLeft() + ev.getX(idx);
+                            float overlayY = getTop() + ev.getY(idx);
+                            activeWheel.updatePointer(overlayX, overlayY);
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_POINTER_UP:
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (act == MotionEvent.ACTION_POINTER_UP && ev.getPointerId(ev.getActionIndex()) != activePid) {
+                        return true;
+                    }
+                    activePid = MotionEvent.INVALID_POINTER_ID;
+                    if (activeWheel != null) {
+                        int selIdx = activeWheel.getHighlightedIndex();
+                        long dt = System.currentTimeMillis() - downMs;
+                        if (selIdx >= 0 && selIdx < item.subItems.size()) {
+                            FolderSubItem picked = item.subItems.get(selIdx);
+                            fireFolderSubTap(picked);
+                            dismissFolderPopup();
+                            activeWheel = null;
+                        } else if (dt < 200 && act != MotionEvent.ACTION_CANCEL) {
+                            // Keep radial menu open for direct tap selection!
+                            activeWheel.enableTapSelectionMode();
+                            activeWheel = null;
+                        } else {
+                            dismissFolderPopup();
+                            activeWheel = null;
+                        }
+                    }
+                    invalidate();
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        private void openRadialWheel() {
+            dismissFolderPopup();
+            float hubCx = getLeft() + getWidth() * 0.5f;
+            float hubCy = getTop() + getHeight() * 0.5f;
+            int radius = dp(105);
+            // Keep wheel cleanly inside overlay bounds
+            float clampedCx = Math.max(radius + dp(12), Math.min(getRootWidth() - radius - dp(12), hubCx));
+            float clampedCy = Math.max(radius + dp(12), Math.min(getRootHeight() - radius - dp(12), hubCy));
+            activeWheel = new RadialWheelOverlayView(getContext(), item, clampedCx, clampedCy, radius);
+            activeFolderPopup = activeWheel;
+            folderPopupLayer.addView(activeWheel, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        private int getRootWidth() { return Math.max(1, VirtualControlsOverlay.this.getWidth()); }
+        private int getRootHeight() { return Math.max(1, VirtualControlsOverlay.this.getHeight()); }
+    }
+
+    private void fireFolderSubTap(final FolderSubItem sub) {
+        if (sub == null) return;
+        dispatchFolderSubItem(sub, true);
+        if (!VirtualButtonConfig.TYPE_MACRO.equals(sub.type)) {
+            mainHandler.postDelayed(() -> dispatchFolderSubItem(sub, false), 55);
+        }
+    }
+
+    /** Full-overlay 6-sector radial wheel popup for WheelFolderView */
+    private class RadialWheelOverlayView extends View {
+        private final ControlItem item;
+        private final float cx, cy, outerR, innerR;
+        private int highlighted = -1;
+        private boolean tapMode = false;
+        private final Paint sectorP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF oval;
+
+        RadialWheelOverlayView(Context ctx, ControlItem item, float cx, float cy, float outerR) {
+            super(ctx);
+            this.item = item;
+            this.cx = cx;
+            this.cy = cy;
+            this.outerR = outerR;
+            this.innerR = outerR * 0.34f;
+            this.oval = new RectF(cx - outerR, cy - outerR, cx + outerR, cy + outerR);
+            textP.setTextAlign(Paint.Align.CENTER);
+            textP.setTypeface(Typeface.DEFAULT_BOLD);
+            textP.setTextSize(dpf(12.5f));
+        }
+
+        void enableTapSelectionMode() {
+            this.tapMode = true;
+            setClickable(true);
+            invalidate();
+        }
+
+        int getHighlightedIndex() { return highlighted; }
+
+        void updatePointer(float x, float y) {
+            int count = item.subItems != null ? item.subItems.size() : 0;
+            if (count <= 0) { highlighted = -1; return; }
+            float dx = x - cx;
+            float dy = y - cy;
+            float dist = (float) Math.hypot(dx, dy);
+            int next;
+            if (dist < innerR) {
+                next = -1;
+            } else {
+                double deg = Math.toDegrees(Math.atan2(dy, dx)); // -180..180
+                deg = (deg + 90.0 + 360.0) % 360.0; // 0 = top
+                float sweep = 360f / count;
+                deg = (deg + sweep * 0.5f) % 360.0;
+                next = Math.min(count - 1, (int) (deg / sweep));
+            }
+            if (next != highlighted) {
+                highlighted = next;
+                if (next >= 0) DisplayScaleHelper.vibrateTick(this, getContext(), false);
+                invalidate();
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (!tapMode) return false;
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                updatePointer(ev.getX(), ev.getY());
+                return true;
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                updatePointer(ev.getX(), ev.getY());
+                return true;
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (highlighted >= 0 && highlighted < item.subItems.size()) {
+                    fireFolderSubTap(item.subItems.get(highlighted));
+                }
+                dismissFolderPopup();
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int count = item.subItems != null ? item.subItems.size() : 0;
+            if (count <= 0) return;
+            float sweep = 360f / count;
+            for (int i = 0; i < count; i++) {
+                float startAngle = -90f + i * sweep - sweep * 0.5f;
+                boolean hi = i == highlighted;
+                sectorP.setStyle(Paint.Style.FILL);
+                sectorP.setColor(hi ? 0xEE3B82F6 : 0xDD1A202E);
+                canvas.drawArc(oval, startAngle, sweep, true, sectorP);
+
+                strokeP.setStyle(Paint.Style.STROKE);
+                strokeP.setStrokeWidth(2.5f);
+                strokeP.setColor(hi ? Color.WHITE : 0x99475569);
+                canvas.drawArc(oval, startAngle, sweep, true, strokeP);
+
+                double midRad = Math.toRadians(startAngle + sweep * 0.5f);
+                float labelR = (innerR + outerR) * 0.52f;
+                float lx = cx + (float) Math.cos(midRad) * labelR;
+                float ly = cy + (float) Math.sin(midRad) * labelR + dpf(4.5f);
+                textP.setColor(Color.WHITE);
+                canvas.drawText(item.subItems.get(i).label, lx, ly, textP);
+            }
+
+            // Center cancel circle
+            sectorP.setColor(highlighted == -1 ? 0xEE0F172A : 0xDD1E293B);
+            canvas.drawCircle(cx, cy, innerR, sectorP);
+            strokeP.setColor(0xCC94A3B8);
+            canvas.drawCircle(cx, cy, innerR, strokeP);
+            textP.setColor(0xFF94A3B8);
+            textP.setTextSize(dpf(11f));
+            canvas.drawText(highlighted == -1 ? "取消" : item.subItems.get(highlighted).label, cx, cy + dpf(4f), textP);
+            textP.setTextSize(dpf(12.5f));
+        }
+    }
+
+    /**
+     * UU-Style List Folder Hub (<=10 items in edge-safe 2-column floating panel).
+     */
+    private class ListFolderView extends TextView implements SelectableControlView {
+        private final ControlItem item;
+        private boolean selected;
+
+        ListFolderView(Context ctx, ControlItem item, boolean selected) {
+            super(ctx);
+            this.item = item;
+            this.selected = selected;
+            setText("☰ " + item.label);
+            setTextColor(Color.WHITE);
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            setTypeface(null, Typeface.BOLD);
+            setGravity(Gravity.CENTER);
+            setPadding(dp(4), dp(2), dp(4), dp(2));
+            refreshBg();
+            if (!editMode) {
+                setOnClickListener(v -> {
+                    DisplayScaleHelper.vibrateTick(v, ctx, false);
+                    toggleListPanel();
+                });
+            }
+        }
+
+        private void refreshBg() {
+            boolean open = item.id.equals(activeListFolderId);
+            setBackground(roundedBg(open ? 0xEE3B82F6 : item.color, 10, selected ? 0xFF38BDF8 : 0xAA93C5FD));
+        }
+
+        @Override
+        public void setSelectedHighlight(boolean sel) {
+            this.selected = sel;
+            refreshBg();
+        }
+
+        private void toggleListPanel() {
+            if (item.id.equals(activeListFolderId)) {
+                dismissFolderPopup();
+                refreshBg();
+                return;
+            }
+            dismissFolderPopup();
+            activeListFolderId = item.id;
+            refreshBg();
+
+            Context ctx = getContext();
+            LinearLayout panel = new LinearLayout(ctx);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setBackground(roundedBg(0xEB151A25, 12, 0xFF3B82F6));
+            panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+            int count = item.subItems != null ? item.subItems.size() : 0;
+            LinearLayout row = null;
+            for (int i = 0; i < count; i++) {
+                if (i % 2 == 0) {
+                    row = new LinearLayout(ctx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    panel.addView(row);
+                }
+                final FolderSubItem sub = item.subItems.get(i);
+                final TextView btn = new TextView(ctx);
+                btn.setText(sub.label);
+                btn.setTextColor(Color.WHITE);
+                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                btn.setTypeface(null, Typeface.BOLD);
+                btn.setGravity(Gravity.CENTER);
+                btn.setBackground(roundedBg(0xFF283042, 8, 0xFF475569));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(74), dp(36));
+                blp.setMargins(dp(3), dp(3), dp(3), dp(3));
+
+                btn.setOnTouchListener((v, ev) -> {
+                    int act = ev.getActionMasked();
+                    if (act == MotionEvent.ACTION_DOWN) {
+                        DisplayScaleHelper.vibrateTick(v, ctx, false);
+                        if (sub.triggerMode == VirtualButtonConfig.TRIGGER_TOGGLE) {
+                            String tid = item.id + "_" + sub.id;
+                            boolean on = !Boolean.TRUE.equals(toggledItems.get(tid));
+                            toggledItems.put(tid, on);
+                            btn.setBackground(roundedBg(on ? 0xEE14B8A6 : 0xFF283042, 8, on ? Color.WHITE : 0xFF475569));
+                            dispatchFolderSubItem(sub, on);
+                        } else {
+                            btn.setBackground(roundedBg(0xEE14B8A6, 8, Color.WHITE));
+                            dispatchFolderSubItem(sub, true);
+                        }
+                        return true;
+                    } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                        if (sub.triggerMode != VirtualButtonConfig.TRIGGER_TOGGLE) {
+                            btn.setBackground(roundedBg(0xFF283042, 8, 0xFF475569));
+                            if (!VirtualButtonConfig.TYPE_MACRO.equals(sub.type)) {
+                                dispatchFolderSubItem(sub, false);
+                            }
+                        }
+                        return true;
+                    }
+                    return true;
+                });
+                row.addView(btn, blp);
+            }
+
+            // Smart edge-safe positioning beside the hub
+            int panelW = dp(176);
+            int rows = Math.max(1, (count + 1) / 2);
+            int panelH = rows * dp(42) + dp(18);
+            int rootW = Math.max(1, VirtualControlsOverlay.this.getWidth());
+            int rootH = Math.max(1, VirtualControlsOverlay.this.getHeight());
+            int px = getLeft() + getWidth() + dp(8);
+            if (px + panelW > rootW - dp(8)) px = Math.max(dp(8), getLeft() - panelW - dp(8));
+            int py = Math.max(dp(8), Math.min(rootH - panelH - dp(8), getTop()));
+
+            FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+            plp.leftMargin = px;
+            plp.topMargin = py;
+            activeFolderPopup = panel;
+            folderPopupLayer.addView(panel, plp);
+        }
+    }
+
+    /**
+     * UU-Style Continuous Vertical Scroll Bar Strip (smooth mouse wheel slider).
+     */
+    private class ScrollBarView extends View implements SelectableControlView {
+        private final ControlItem item;
+        private boolean selected;
+        private final Paint bgP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int activePid = MotionEvent.INVALID_POINTER_ID;
+        private float lastY = 0f, accum = 0f;
+
+        ScrollBarView(Context ctx, ControlItem item, boolean selected) {
+            super(ctx);
+            this.item = item;
+            this.selected = selected;
+            txtP.setTextAlign(Paint.Align.CENTER);
+            txtP.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+
+        @Override
+        public void setSelectedHighlight(boolean sel) {
+            this.selected = sel;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float rad = getWidth() * 0.45f;
+            bgP.setColor(activePid != MotionEvent.INVALID_POINTER_ID ? 0xDD14B8A6 : item.color);
+            canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, bgP);
+
+            strokeP.setStyle(Paint.Style.STROKE);
+            strokeP.setStrokeWidth(selected ? 5f : 2f);
+            strokeP.setColor(selected ? 0xFF38BDF8 : 0x9994A3B8);
+            canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, strokeP);
+
+            txtP.setColor(0xEEFFFFFF);
+            txtP.setTextSize(dpf(11f));
+            float cx = getWidth() * 0.5f;
+            canvas.drawText("▲", cx, dp(16), txtP);
+            canvas.drawText("≡", cx, getHeight() * 0.5f + dp(4), txtP);
+            canvas.drawText("▼", cx, getHeight() - dp(8), txtP);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (editMode) return false;
+            int act = ev.getActionMasked();
+            switch (act) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    ViewParent vp = getParent();
+                    if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
+                    if (activePid == MotionEvent.INVALID_POINTER_ID) {
+                        int idx = ev.getActionIndex();
+                        activePid = ev.getPointerId(idx);
+                        lastY = ev.getY(idx);
+                        accum = 0f;
+                        invalidate();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if (activePid != MotionEvent.INVALID_POINTER_ID && streamActive) {
+                        int idx = ev.findPointerIndex(activePid);
+                        if (idx >= 0) {
+                            float y = ev.getY(idx);
+                            float dy = lastY - y; // slide up = scroll up (+), slide down = scroll down (-)
+                            lastY = y;
+                            accum += dy * Math.max(0.5f, item.sensitivity) * 3.8f;
+                            int send = Math.round(accum);
+                            if (Math.abs(send) >= 16) {
+                                accum -= send;
+                                StreamInputRouter.sendMouseHighResScroll((short) Math.max(-480, Math.min(480, send)));
+                            }
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (ev.getPointerId(ev.getActionIndex()) != activePid) return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    activePid = MotionEvent.INVALID_POINTER_ID;
+                    invalidate();
+                    return true;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Smooth 8-direction WASD / Arrows slide wheel with:
+     * - True multi-touch activePointerId tracking
+     * - Optional Push-Top Sprint Lock (Shift)
+     * - Optional Dynamic Stick Origin (follows touch-down point!)
      */
     private class WasdWheelView extends View implements SelectableControlView {
         private final ControlItem item;
@@ -1748,6 +2358,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         private final Paint txtPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private int activePointerId = MotionEvent.INVALID_POINTER_ID;
+        private float originX = -1f, originY = -1f;
         private float normX = 0f, normY = 0f;
         private boolean wDown, aDown, sDown, dDown, sprintAutoDown;
 
@@ -1765,6 +2376,10 @@ public class VirtualControlsOverlay extends FrameLayout {
             invalidate();
         }
 
+        private boolean isArrowsMode() {
+            return "ARROWS".equalsIgnoreCase(item.action);
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             float cx = getWidth() * 0.5f;
@@ -1772,6 +2387,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             float r = Math.min(cx, cy) - 5f;
             float knobR = r * 0.34f;
             float travel = r - knobR;
+            float drawCx = (item.dynamicStick && originX >= 0) ? originX : cx;
+            float drawCy = (item.dynamicStick && originY >= 0) ? originY : cy;
 
             bgPaint.setStyle(Paint.Style.FILL);
             bgPaint.setColor(item.color);
@@ -1788,19 +2405,20 @@ public class VirtualControlsOverlay extends FrameLayout {
                 canvas.drawText("隐形", cx, cy + r * 0.08f, txtPaint);
             }
 
+            boolean arrows = isArrowsMode();
             txtPaint.setTextSize(r * 0.22f);
             txtPaint.setColor(sprintAutoDown ? 0xFFFACC15 : (wDown ? 0xFF2DD4BF : 0xCCFFFFFF));
-            canvas.drawText(sprintAutoDown ? "⚡W" : "W", cx, cy - r * 0.58f, txtPaint);
+            canvas.drawText(sprintAutoDown ? (arrows ? "⚡↑" : "⚡W") : (arrows ? "↑" : "W"), cx, cy - r * 0.58f, txtPaint);
             txtPaint.setColor(sDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText("S", cx, cy + r * 0.76f, txtPaint);
+            canvas.drawText(arrows ? "↓" : "S", cx, cy + r * 0.76f, txtPaint);
             txtPaint.setColor(aDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText("A", cx - r * 0.66f, cy + r * 0.08f, txtPaint);
+            canvas.drawText(arrows ? "←" : "A", cx - r * 0.66f, cy + r * 0.08f, txtPaint);
             txtPaint.setColor(dDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText("D", cx + r * 0.66f, cy + r * 0.08f, txtPaint);
+            canvas.drawText(arrows ? "→" : "D", cx + r * 0.66f, cy + r * 0.08f, txtPaint);
 
             knobPaint.setStyle(Paint.Style.FILL);
             knobPaint.setColor(sprintAutoDown ? 0xEEFACC15 : ((wDown || aDown || sDown || dDown) ? 0xEE14B8A6 : 0xAA64748B));
-            canvas.drawCircle(cx + normX * travel, cy + normY * travel, knobR, knobPaint);
+            canvas.drawCircle(drawCx + normX * travel, drawCy + normY * travel, knobR, knobPaint);
         }
 
         @Override
@@ -1815,6 +2433,13 @@ public class VirtualControlsOverlay extends FrameLayout {
                     if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
                         int idx = ev.getActionIndex();
                         activePointerId = ev.getPointerId(idx);
+                        if (item.dynamicStick) {
+                            originX = ev.getX(idx);
+                            originY = ev.getY(idx);
+                        } else {
+                            originX = -1f;
+                            originY = -1f;
+                        }
                         DisplayScaleHelper.vibrateTick(this, getContext(), false);
                         updateFromPointer(ev.getX(idx), ev.getY(idx));
                     }
@@ -1845,9 +2470,9 @@ public class VirtualControlsOverlay extends FrameLayout {
         }
 
         private void updateFromPointer(float px, float py) {
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float maxR = Math.max(1f, Math.min(cx, cy) * 0.66f);
+            float cx = (item.dynamicStick && originX >= 0) ? originX : getWidth() * 0.5f;
+            float cy = (item.dynamicStick && originY >= 0) ? originY : getHeight() * 0.5f;
+            float maxR = Math.max(1f, Math.min(getWidth(), getHeight()) * 0.33f);
             float dx = px - cx;
             float dy = py - cy;
             float dist = (float) Math.hypot(dx, dy);
@@ -1867,21 +2492,27 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         private void resetWheel() {
             activePointerId = MotionEvent.INVALID_POINTER_ID;
+            originX = -1f; originY = -1f;
             normX = 0f; normY = 0f;
             updateDirKeys(false, false, false, false, false);
             invalidate();
         }
 
         private void updateDirKeys(boolean w, boolean a, boolean s, boolean d, boolean sprint) {
+            boolean arrows = isArrowsMode();
+            short vkUp = arrows ? (short) 0x26 : (short) 0x57;
+            short vkLeft = arrows ? (short) 0x25 : (short) 0x41;
+            short vkDown = arrows ? (short) 0x28 : (short) 0x53;
+            short vkRight = arrows ? (short) 0x27 : (short) 0x44;
             if (sprint != sprintAutoDown) {
                 sprintAutoDown = sprint;
                 if (sprint) DisplayScaleHelper.vibrateTick(this, getContext(), false);
                 syncKey((short) 0x10, sprint);
             }
-            if (w != wDown) { wDown = w; syncKey((short) 0x57, w); }
-            if (a != aDown) { aDown = a; syncKey((short) 0x41, a); }
-            if (s != sDown) { sDown = s; syncKey((short) 0x53, s); }
-            if (d != dDown) { dDown = d; syncKey((short) 0x44, d); }
+            if (w != wDown) { wDown = w; syncKey(vkUp, w); }
+            if (a != aDown) { aDown = a; syncKey(vkLeft, a); }
+            if (s != sDown) { sDown = s; syncKey(vkDown, s); }
+            if (d != dDown) { dDown = d; syncKey(vkRight, d); }
         }
 
         private void syncKey(short vk, boolean down) {
@@ -1891,7 +2522,7 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     /**
-     * Dedicated ultra-clean Camera Look-Slide Pad (invisible clutter-free in play mode, clear dashed guide in edit mode).
+     * Dedicated ultra-clean Camera Look-Slide Pad.
      */
     private class CameraLookPadView extends View implements SelectableControlView {
         private final ControlItem item;
@@ -1926,7 +2557,6 @@ public class VirtualControlsOverlay extends FrameLayout {
         protected void onDraw(Canvas canvas) {
             float rad = dp(14);
             if (!editMode) {
-                // Ultra-clean faint corner hint in gameplay so crosshair & game visuals stay crystal clear
                 fillPaint.setStyle(Paint.Style.FILL);
                 fillPaint.setColor(item.color);
                 canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, fillPaint);
@@ -1949,7 +2579,6 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            // Pass through cleanly to bgTouchReceiver when 3D Camera Control is enabled so both never conflict!
             if (editMode || (cam3dConfig != null && cam3dConfig.enabled)) return false;
             int act = ev.getActionMasked();
             switch (act) {
