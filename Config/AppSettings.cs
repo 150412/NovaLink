@@ -51,7 +51,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "2.1.08d";
+    public const string AppVersionString = "2.1.7891c";
     public const string DefaultSignalingBrokers = "broker.emqx.io:1883,test.mosquitto.org:1883";
     public int ConfigSchemaVersion { get; set; } = 0;
 

@@ -35,6 +35,7 @@ public final class MqttSignalingClient {
         final int port;
         final String clientId;
         final MessageCallback cb;
+        final Runnable onConnected;
         final Set<String> subs = Collections.synchronizedSet(new HashSet<>());
         final Object writeLock = new Object();
         final AtomicBoolean closed = new AtomicBoolean(false);
@@ -45,11 +46,12 @@ public final class MqttSignalingClient {
         volatile OutputStream out;
         Thread worker;
 
-        SingleBroker(String host, int port, String clientId, MessageCallback cb) {
+        SingleBroker(String host, int port, String clientId, MessageCallback cb, Runnable onConnected) {
             this.host = host;
             this.port = port;
             this.clientId = clientId;
             this.cb = cb;
+            this.onConnected = onConnected;
         }
 
         void addSubscription(String topic) {
@@ -114,6 +116,12 @@ public final class MqttSignalingClient {
             List<String> copy;
             synchronized (subs) { copy = new ArrayList<>(subs); }
             for (String t : copy) sendSubscribe(t);
+
+            if (onConnected != null) {
+                new Thread(() -> {
+                    try { onConnected.run(); } catch (Throwable ignored) {}
+                }, "MS7-OnConn").start();
+            }
         }
 
         void sendSubscribe(String topic) {
@@ -218,6 +226,10 @@ public final class MqttSignalingClient {
     private final MessageCallback callback;
 
     public MqttSignalingClient(String clientIdPrefix, MessageCallback callback) {
+        this(clientIdPrefix, callback, null);
+    }
+
+    public MqttSignalingClient(String clientIdPrefix, MessageCallback callback, Runnable onConnected) {
         this.callback = callback;
         Random rnd = new Random();
         int idx = 0;
@@ -225,7 +237,7 @@ public final class MqttSignalingClient {
             int c = raw.lastIndexOf(':');
             String h = c > 0 ? raw.substring(0, c) : raw;
             int p = c > 0 ? Integer.parseInt(raw.substring(c + 1)) : 1883;
-            brokers.add(new SingleBroker(h, p, clientIdPrefix + "-" + (idx++) + "-" + (1000 + rnd.nextInt(8999)), this::handleDedup));
+            brokers.add(new SingleBroker(h, p, clientIdPrefix + "-" + (idx++) + "-" + (1000 + rnd.nextInt(8999)), this::handleDedup, onConnected));
         }
     }
 

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32;
 using MoonShineLink.Config;
 
 namespace MoonShineLink.Services;
@@ -177,11 +178,12 @@ public sealed class WanDirectEngine : IDisposable
         _settings = settings;
         _log = log;
         _listenUdpPort = overrideUdpPort ?? UltraLinkProtocol.DefaultUdpPort;
+        try { SystemEvents.PowerModeChanged += OnPowerModeChanged; } catch { }
     }
 
     public void StartHost()
     {
-        StopHost();
+        StopHost(publishOffline: false);
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
 
@@ -214,9 +216,22 @@ public sealed class WanDirectEngine : IDisposable
         StateChanged?.Invoke();
     }
 
-    public void StopHost()
+    public void StopHost(bool publishOffline = true)
     {
         IsHostRunning = false;
+        if (publishOffline && _signaling != null && _signaling.IsAnyConnected)
+        {
+            try
+            {
+                Task.Run(async () =>
+                {
+                    using var offCts = new CancellationTokenSource(450);
+                    await PublishPresenceOfflineAsync(offCts.Token).ConfigureAwait(false);
+                    await _signaling.DisconnectAllGracefulAsync(220).ConfigureAwait(false);
+                }).Wait(700);
+            }
+            catch { }
+        }
         try { _cts?.Cancel(); } catch { }
         try { _signaling?.Dispose(); } catch { }
         _signaling = null;
@@ -303,17 +318,128 @@ public sealed class WanDirectEngine : IDisposable
         try { _signaling?.Dispose(); } catch { }
         var brokers = _settings.Current.GetSignalingBrokerList();
         string cid = $"ms7h-{_settings.Current.DeviceId}";
-        _signaling = new MultiBrokerSignaling(brokers, cid, HandleSignalingMessage, _log);
+        _signaling = new MultiBrokerSignaling(
+            brokers,
+            cid,
+            HandleSignalingMessage,
+            _log,
+            onConnected: broker => _ = Task.Run(() => PublishPresenceOnlineAsync(broker)));
 
-        string devTopic = SignalingCrypto.DeriveDeviceTopic(_settings.Current.DeviceId);
+        string devId = _settings.Current.DeviceId;
+        string devTopic = SignalingCrypto.DeriveDeviceTopic(devId);
+        byte[] devKey = SignalingCrypto.DeriveDeviceKey(devId);
+
+        // Register MQTT Last Will & Testament (LWT) so unexpected power-off / crash / sleep marks PC offline automatically
+        string lwtEnc = SignalingCrypto.EncryptBase64(devKey, BuildOfflinePresenceJson(devId));
+        _signaling.SetLastWill($"{devTopic}/presence", lwtEnc, retain: true);
+
         _signaling.AddSubscription($"{devTopic}/req");
+        _signaling.AddSubscription($"{devTopic}/ping");
         _signaling.Start();
+    }
+
+    private string BuildOnlinePresenceJson(long echoPingTs = 0)
+    {
+        bool locked = false;
+        try { locked = DesktopSwitcher.IsInputDesktopSecure(); } catch { }
+        return JsonSerializer.Serialize(new
+        {
+            st = "online",
+            deviceId = _settings.Current.DeviceId,
+            hostName = _settings.Current.EffectiveDeviceName,
+            @locked = locked,
+            lanIp = _boundPhysV4,
+            ipv6 = _boundPhysV6,
+            udpPort = _listenUdpPort,
+            nat = DetectedNatType,
+            ver = AppSettings.AppVersionString,
+            pingTs = echoPingTs,
+            ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        });
+    }
+
+    private static string BuildOfflinePresenceJson(string deviceId)
+    {
+        return JsonSerializer.Serialize(new
+        {
+            st = "offline",
+            deviceId,
+            ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        });
+    }
+
+    private async Task PublishPresenceOnlineAsync(MqttSignalingClient? singleBroker = null, CancellationToken ct = default)
+    {
+        if (_disposed || !IsHostRunning || !_settings.Current.EnableWanDirect) return;
+        var sig = _signaling;
+        if (sig == null) return;
+        try
+        {
+            string devId = _settings.Current.DeviceId;
+            if (string.IsNullOrWhiteSpace(devId)) return;
+            string devTopic = SignalingCrypto.DeriveDeviceTopic(devId);
+            byte[] devKey = SignalingCrypto.DeriveDeviceKey(devId);
+            string enc = SignalingCrypto.EncryptBase64(devKey, BuildOnlinePresenceJson());
+            if (singleBroker != null)
+            {
+                await singleBroker.PublishAsync($"{devTopic}/presence", enc, retain: true, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await sig.PublishAsync($"{devTopic}/presence", enc, retain: true, ct).ConfigureAwait(false);
+            }
+        }
+        catch { }
+    }
+
+    private async Task PublishPresenceOfflineAsync(CancellationToken ct = default)
+    {
+        var sig = _signaling;
+        if (sig == null) return;
+        try
+        {
+            string devId = _settings.Current.DeviceId;
+            if (string.IsNullOrWhiteSpace(devId)) return;
+            string devTopic = SignalingCrypto.DeriveDeviceTopic(devId);
+            byte[] devKey = SignalingCrypto.DeriveDeviceKey(devId);
+            string enc = SignalingCrypto.EncryptBase64(devKey, BuildOfflinePresenceJson(devId));
+            await sig.PublishAsync($"{devTopic}/presence", enc, retain: true, ct).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (_disposed || !IsHostRunning || !_settings.Current.EnableWanDirect) return;
+        if (e.Mode == PowerModes.Suspend)
+        {
+            // Mark PC offline immediately before Windows suspends the NIC
+            try
+            {
+                using var cts = new CancellationTokenSource(350);
+                PublishPresenceOfflineAsync(cts.Token).GetAwaiter().GetResult();
+            }
+            catch { }
+        }
+        else if (e.Mode == PowerModes.Resume)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(2500).ConfigureAwait(false);
+                    if (!_disposed && IsHostRunning) await PublishPresenceOnlineAsync().ConfigureAwait(false);
+                }
+                catch { }
+            });
+        }
     }
 
     private async Task MaintenanceLoopAsync(CancellationToken ct)
     {
-        // Immediate STUN probe on startup
+        // Immediate STUN probe on startup + publish fresh retained online presence
         await ProbeHostStunAsync(ct).ConfigureAwait(false);
+        await PublishPresenceOnlineAsync(null, ct).ConfigureAwait(false);
         StateChanged?.Invoke();
 
         while (!ct.IsCancellationRequested)
@@ -335,8 +461,9 @@ public sealed class WanDirectEngine : IDisposable
                     return;
                 }
 
-                // Keep NAT pinhole warm via STUN
+                // Keep NAT pinhole warm via STUN & refresh retained WAN online presence (timestamp + lock state)
                 await ProbeHostStunAsync(ct).ConfigureAwait(false);
+                await PublishPresenceOnlineAsync(null, ct).ConfigureAwait(false);
                 StateChanged?.Invoke();
             }
             catch (OperationCanceledException) { break; }
@@ -425,15 +552,40 @@ public sealed class WanDirectEngine : IDisposable
     {
         if (string.IsNullOrWhiteSpace(payload)) return;
 
-        // Incoming P2P hole-punching request on Device topic
-        string devTopic = SignalingCrypto.DeriveDeviceTopic(_settings.Current.DeviceId);
+        string devId = _settings.Current.DeviceId;
+        string devTopic = SignalingCrypto.DeriveDeviceTopic(devId);
         if (string.Equals(topic, $"{devTopic}/req", StringComparison.Ordinal))
         {
-            byte[] devKey = SignalingCrypto.DeriveDeviceKey(_settings.Current.DeviceId);
+            byte[] devKey = SignalingCrypto.DeriveDeviceKey(devId);
             string? plain = SignalingCrypto.DecryptBase64(devKey, payload);
             if (string.IsNullOrWhiteSpace(plain)) return;
             _ = Task.Run(() => HandlePunchRequestAsync(devTopic, devKey, plain));
         }
+        else if (string.Equals(topic, $"{devTopic}/ping", StringComparison.Ordinal))
+        {
+            // Ultra-lightweight WAN presence probe (zero capture / zero encoder wakeup!)
+            byte[] devKey = SignalingCrypto.DeriveDeviceKey(devId);
+            string? plain = SignalingCrypto.DecryptBase64(devKey, payload);
+            if (string.IsNullOrWhiteSpace(plain)) return;
+            _ = Task.Run(() => HandlePresencePingAsync(devTopic, devKey, plain));
+        }
+    }
+
+    private async Task HandlePresencePingAsync(string devTopic, byte[] devKey, string pingJson)
+    {
+        try
+        {
+            if (_disposed || !IsHostRunning || _signaling == null) return;
+            using var doc = JsonDocument.Parse(pingJson);
+            var r = doc.RootElement;
+            string clientId = r.TryGetProperty("clientId", out var cEl) ? (cEl.GetString() ?? "") : "";
+            long pingTs = r.TryGetProperty("ts", out var tEl) ? tEl.GetInt64() : 0;
+            if (string.IsNullOrWhiteSpace(clientId) || clientId.Length > 48) return;
+
+            string encPong = SignalingCrypto.EncryptBase64(devKey, BuildOnlinePresenceJson(echoPingTs: pingTs));
+            await _signaling.PublishAsync($"{devTopic}/pong/{clientId}", encPong, retain: false).ConfigureAwait(false);
+        }
+        catch { }
     }
 
     private async Task HandlePunchRequestAsync(string devTopic, byte[] devKey, string reqJson)
@@ -1198,6 +1350,7 @@ public sealed class WanDirectEngine : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        StopHost();
+        try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+        StopHost(publishOffline: true);
     }
 }

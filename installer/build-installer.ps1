@@ -3,7 +3,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path $root 'publish-installer'
 $issFile = Join-Path $PSScriptRoot 'NovaLinkSetup.iss'
 $distDir = Join-Path $root 'dist'
-$setupExe = Join-Path $distDir '星驰远控-2.1.08d-Setup.exe'
+$setupExe = Join-Path $distDir '星驰远控-2.1.7891c-Setup.exe'
 
 Write-Host '[1/3] Publishing self-contained win-x64 app (uncompressed for optimal LZMA2 setup & fast launch)...'
 if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
@@ -33,7 +33,7 @@ Write-Host '[3/3] Compiling Windows Setup EXE with Inno Setup 6...'
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
 if (-not (Test-Path $setupExe)) { throw "Expected output installer not found: $setupExe" }
-$desktopPath = Join-Path ([Environment]::GetFolderPath('Desktop')) '星驰远控-2.1.08d-Setup.exe'
+$desktopPath = Join-Path ([Environment]::GetFolderPath('Desktop')) '星驰远控-2.1.7891c-Setup.exe'
 Copy-Item -Path $setupExe -Destination $desktopPath -Force
 
 $item = Get-Item $setupExe

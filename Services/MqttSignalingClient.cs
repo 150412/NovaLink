@@ -17,6 +17,7 @@ public sealed class MqttSignalingClient : IDisposable
     private readonly int _brokerPort;
     private readonly string _clientId;
     private readonly Action<string, string> _onMessage;
+    private readonly Action<MqttSignalingClient>? _onConnected;
     private readonly Action<string>? _log;
 
     private readonly object _stateLock = new();
@@ -44,13 +45,15 @@ public sealed class MqttSignalingClient : IDisposable
         int brokerPort,
         string clientId,
         Action<string, string> onMessage,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Action<MqttSignalingClient>? onConnected = null)
     {
         _brokerHost = brokerHost.Trim();
         _brokerPort = brokerPort > 0 ? brokerPort : 1883;
         _clientId = clientId;
         _onMessage = onMessage;
         _log = log;
+        _onConnected = onConnected;
     }
 
     public void SetLastWill(string topic, string payload, bool retain)
@@ -187,7 +190,7 @@ public sealed class MqttSignalingClient : IDisposable
             if (wr) flags |= 0x20; // Will Retain
         }
         body.Add(flags);
-        body.Add(0); body.Add(45); // KeepAlive = 45s
+        body.Add(0); body.Add(30); // KeepAlive = 30s (faster LWT offline detection on unexpected power-off/sleep)
         WriteMqttString(body, _clientId);
         if (!string.IsNullOrWhiteSpace(wt))
         {
@@ -223,6 +226,13 @@ public sealed class MqttSignalingClient : IDisposable
         {
             await SendSubscribeAsync(t, ct).ConfigureAwait(false);
         }
+
+        // Notify listener so retained online presence is published immediately on connect/reconnect
+        var onConn = _onConnected;
+        if (onConn != null)
+        {
+            _ = Task.Run(() => { try { onConn(this); } catch { } });
+        }
     }
 
     private async Task SendSubscribeAsync(string topic, CancellationToken ct)
@@ -253,7 +263,7 @@ public sealed class MqttSignalingClient : IDisposable
             {
                 try
                 {
-                    await Task.Delay(25000, pingCts.Token).ConfigureAwait(false);
+                    await Task.Delay(18000, pingCts.Token).ConfigureAwait(false);
                     await WriteRawAsync(pingReq, pingCts.Token).ConfigureAwait(false);
                 }
                 catch { break; }
@@ -362,6 +372,17 @@ public sealed class MqttSignalingClient : IDisposable
         return pkt.ToArray();
     }
 
+    public async Task DisconnectGracefulAsync(CancellationToken ct = default)
+    {
+        if (!_connected || _stream == null) return;
+        try
+        {
+            byte[] disc = { 0xE0, 0x00 }; // MQTT DISCONNECT
+            await WriteRawAsync(disc, ct).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
     private void CloseSocketQuiet()
     {
         try { _stream?.Dispose(); } catch { }
@@ -400,7 +421,12 @@ public sealed class MultiBrokerSignaling : IDisposable
             ? string.Join(", ", _clients.Where(c => c.IsConnected).Select(c => $"{c.BrokerDisplay} ({c.LastConnectLatencyMs}ms)"))
             : "正在连接信令节点...";
 
-    public MultiBrokerSignaling(IEnumerable<string> brokers, string clientIdPrefix, Action<string, string> onMessage, Action<string>? log = null)
+    public MultiBrokerSignaling(
+        IEnumerable<string> brokers,
+        string clientIdPrefix,
+        Action<string, string> onMessage,
+        Action<string>? log = null,
+        Action<MqttSignalingClient>? onConnected = null)
     {
         _onMessage = onMessage;
         int idx = 0;
@@ -417,7 +443,7 @@ public sealed class MultiBrokerSignaling : IDisposable
                 port = p;
             }
             string cid = $"{clientIdPrefix}-{idx++}-{Random.Shared.Next(1000, 9999)}";
-            _clients.Add(new MqttSignalingClient(host, port, cid, HandleBrokerMessage, log));
+            _clients.Add(new MqttSignalingClient(host, port, cid, HandleBrokerMessage, log, onConnected));
         }
     }
 
@@ -456,6 +482,17 @@ public sealed class MultiBrokerSignaling : IDisposable
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);
         foreach (bool ok in results) if (ok) anyOk = true;
         return anyOk;
+    }
+
+    public async Task DisconnectAllGracefulAsync(int timeoutMs = 300)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            var tasks = _clients.Select(c => c.DisconnectGracefulAsync(cts.Token)).ToArray();
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch { }
     }
 
     public void Dispose()

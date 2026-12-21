@@ -62,6 +62,7 @@ import com.moonshinelink.app.net.LanScanner;
 import com.moonshinelink.app.net.SavedHostsStore;
 import com.moonshinelink.app.net.UltraLinkProtocol;
 import com.moonshinelink.app.net.WanDirectClient;
+import com.moonshinelink.app.net.WanPresenceMonitor;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.StreamIcons;
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
     private float builtWithDensity = 0f;
 
     private final List<HostEndpoint> discoveredHosts = new ArrayList<>();
+    private final WanPresenceMonitor wanPresenceMonitor = new WanPresenceMonitor(() -> runOnUiThread(this::onWanPresenceUpdated));
     private final Map<String, ImageView> deviceThumbViews = new HashMap<>();
     private final Map<String, Bitmap> customCoverCache = new HashMap<>();
     private String pendingCoverKey = null;
@@ -212,6 +214,7 @@ public class MainActivity extends Activity {
         }
         renderControllableDevices();
         refreshVpnCardUi();
+        wanPresenceMonitor.start(SavedHostsStore.loadAll(this));
         new Thread(() -> {
             cachedLocalIpv6 = WanDirectClient.detectLocalGlobalIpv6();
             runOnUiThread(this::refreshVpnCardUi);
@@ -223,12 +226,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        wanPresenceMonitor.stop();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        wanPresenceMonitor.stop();
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
             backInvokedCallback = null;
@@ -825,7 +830,7 @@ public class MainActivity extends Activity {
                 ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                 : "直连就绪";
         String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
-        liveTxt.setText("在线 · " + route + lat);
+        liveTxt.setText((route.contains("在线") ? route : ("在线 · " + route)) + lat);
         liveTxt.setTextColor(Color.WHITE);
         liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         liveTxt.setTypeface(null, Typeface.BOLD);
@@ -1220,17 +1225,7 @@ public class MainActivity extends Activity {
         activeTransferHost = ep;
 
         lblDetailTitle.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
-        if (isOnline) {
-            detailStatusPill.setBackground(roundedBg(0xFF1A1F29, 14));
-            detailStatusDot.setBackground(roundedBg(0xFF00D65B, 4));
-            lblDetailStatusText.setText("在线");
-            lblDetailStatusText.setTextColor(Color.WHITE);
-        } else {
-            detailStatusPill.setBackground(roundedBg(cPillBg, 14));
-            detailStatusDot.setBackground(roundedBg(0xFF94A3B8, 4));
-            lblDetailStatusText.setText("离线");
-            lblDetailStatusText.setTextColor(cSubText);
-        }
+        applyDetailStatusBadge(ep, isOnline);
 
         Bitmap bmp = loadCustomCover(ep);
         detailHeroImage.setImageBitmap(bmp);
@@ -1244,6 +1239,50 @@ public class MainActivity extends Activity {
                 .setDuration(230).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
         renderDetailQuickLaunchApps(null);
         fetchPcQuickLaunchAppsAsync(ep);
+    }
+
+    private void applyDetailStatusBadge(HostEndpoint ep, boolean isOnline) {
+        if (detailStatusPill == null || detailStatusDot == null || lblDetailStatusText == null) return;
+        if (isOnline) {
+            detailStatusPill.setBackground(roundedBg(0xFF141A29, 14));
+            detailStatusDot.setBackground(roundedBg(0xFF10B981, 4));
+            String rt = (ep != null && ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
+                    ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
+                    : "在线";
+            lblDetailStatusText.setText(rt.contains("在线") ? rt : ("在线 · " + rt));
+            lblDetailStatusText.setTextColor(Color.WHITE);
+        } else {
+            detailStatusPill.setBackground(roundedBg(cPillBg, 14));
+            detailStatusDot.setBackground(roundedBg(0xFF94A3B8, 4));
+            lblDetailStatusText.setText("离线");
+            lblDetailStatusText.setTextColor(cSubText);
+        }
+    }
+
+    private void onWanPresenceUpdated() {
+        renderControllableDevices();
+        if (detailOverlay != null && detailOverlay.getVisibility() == View.VISIBLE && detailDevice != null) {
+            String key = detailDevice.stableKey();
+            HostEndpoint matchedOnline = null;
+            for (HostEndpoint ep : collectOnlineEndpoints()) {
+                if (key.equals(ep.stableKey())) {
+                    matchedOnline = ep;
+                    break;
+                }
+            }
+            if (matchedOnline != null) {
+                detailDevice = matchedOnline;
+                detailDeviceOnline = true;
+                if (lblDetailTitle != null) {
+                    lblDetailTitle.setText(matchedOnline.hostName != null && !matchedOnline.hostName.isEmpty()
+                            ? matchedOnline.hostName : ("电脑 " + matchedOnline.displayCode()));
+                }
+                applyDetailStatusBadge(matchedOnline, true);
+            } else {
+                detailDeviceOnline = false;
+                applyDetailStatusBadge(detailDevice, false);
+            }
+        }
     }
 
     private void closeDeviceDetail() {
@@ -1724,7 +1763,7 @@ public class MainActivity extends Activity {
         nameRow.addView(brandName);
 
         TextView proBadge = new TextView(this);
-        proBadge.setText("v2.1.08d");
+        proBadge.setText("v2.1.7891c");
         proBadge.setTextColor(0xFF0A0F1A);
         proBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         proBadge.setTypeface(null, Typeface.BOLD);
@@ -1835,7 +1874,7 @@ public class MainActivity extends Activity {
         refreshSettingsWidgets();
 
         TextView verTv = new TextView(this);
-        verTv.setText("星驰远控 NovaLink v2.1.08d · UltraLink v7 Engine");
+        verTv.setText("星驰远控 NovaLink v2.1.7891c · UltraLink v7 Engine");
         verTv.setTextColor(cSubText);
         verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         verTv.setGravity(Gravity.CENTER);
@@ -1876,6 +1915,8 @@ public class MainActivity extends Activity {
     }
 
     private void scanLanHosts(final Runnable onDone) {
+        // Simultaneously trigger zero-connect WAN MQTT presence ping for all saved PCs!
+        wanPresenceMonitor.refreshNow(SavedHostsStore.loadAll(this));
         new Thread(() -> {
             List<HostEndpoint> hosts = new ArrayList<>();
             try {
@@ -1900,6 +1941,7 @@ public class MainActivity extends Activity {
 
     private List<HostEndpoint> collectOnlineEndpoints() {
         List<HostEndpoint> all = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
         for (HostEndpoint lan : discoveredHosts) {
             HostEndpoint copy = new HostEndpoint();
             copy.hostName = lan.hostName;
@@ -1911,8 +1953,47 @@ public class MainActivity extends Activity {
             copy.nativePort = lan.nativePort;
             copy.auth = lan.auth;
             copy.sunshineReady = lan.sunshineReady;
-            copy.liveRouteTag = "局域网";
+            WanPresenceMonitor.PresenceState wanSt = wanPresenceMonitor.getOnlineState(lan.deviceId);
+            copy.liveRouteTag = (wanSt != null && wanSt.locked) ? "局域网 · 锁屏中" : "局域网";
             all.add(copy);
+            seenKeys.add(copy.stableKey());
+        }
+        // Merge saved PCs confirmed online over WAN via MQTT Retained + Ping/Pong (zero remote connect needed!)
+        for (HostEndpoint saved : SavedHostsStore.loadAll(this)) {
+            if (saved == null || seenKeys.contains(saved.stableKey())) continue;
+            WanPresenceMonitor.PresenceState st = wanPresenceMonitor.getOnlineState(saved.deviceId);
+            if (st == null || !st.online) continue;
+
+            HostEndpoint copy = new HostEndpoint();
+            copy.hostName = !st.hostName.isEmpty() ? st.hostName : saved.hostName;
+            copy.deviceId = saved.deviceId;
+            copy.lanIp = !st.lanIp.isEmpty() ? st.lanIp : saved.lanIp;
+            copy.tunnelHost = saved.tunnelHost;
+            copy.publicIpv6 = !st.publicIpv6.isEmpty() ? st.publicIpv6 : saved.publicIpv6;
+            copy.stunIpv4 = saved.stunIpv4;
+            copy.macAddress = saved.macAddress;
+            copy.httpPort = saved.httpPort;
+            copy.httpsPort = saved.httpsPort;
+            copy.coordPort = saved.coordPort;
+            copy.rtspPort = saved.rtspPort;
+            copy.nativePort = saved.nativePort;
+            copy.udpPort = st.udpPort > 0 ? st.udpPort : (saved.udpPort > 0 ? saved.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT);
+            copy.auth = saved.auth;
+            copy.customRelays = saved.customRelays;
+            copy.p2pEnabled = true;
+            copy.isP2p = true;
+            copy.pinned = saved.pinned;
+            copy.lastConnectedMs = saved.lastConnectedMs;
+            copy.liveLatencyMs = st.rttMs;
+            if (st.locked) {
+                copy.liveRouteTag = "异地在线 · 锁屏中";
+            } else if (!copy.publicIpv6.isEmpty()) {
+                copy.liveRouteTag = "异地在线 · IPv6";
+            } else {
+                copy.liveRouteTag = "异地在线";
+            }
+            all.add(copy);
+            seenKeys.add(copy.stableKey());
         }
         return all;
     }
