@@ -37,8 +37,8 @@ public class TogglePillView extends View {
             if (isAttachedToWindow() && getWidth() > 0) {
                 if (animator != null) animator.cancel();
                 animator = ValueAnimator.ofFloat(thumbProgress, target);
-                animator.setDuration(200);
-                animator.setInterpolator(new DecelerateInterpolator(1.6f));
+                animator.setDuration(220);
+                animator.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f));
                 animator.addUpdateListener(a -> {
                     thumbProgress = (Float) a.getAnimatedValue();
                     invalidate();
@@ -83,13 +83,13 @@ public class TogglePillView extends View {
         float r = h * 0.5f;
         trackRect.set(0, 0, w, h);
 
-        int offColor = darkMode ? 0xFF334155 : 0xFFCBD5E1;
+        int offColor = darkMode ? 0xFF263248 : 0xFFD0D9E8;
         if (thumbProgress <= 0.01f) {
             trackPaint.setShader(null);
             trackPaint.setColor(offColor);
         } else {
-            int startCol = blendColor(offColor, 0xFF2563EB, thumbProgress);
-            int endCol = blendColor(offColor, 0xFF0EA5E9, thumbProgress);
+            int startCol = blendColor(offColor, 0xFF3B82F6, thumbProgress);
+            int endCol = blendColor(offColor, 0xFF06B6D4, thumbProgress);
             trackPaint.setShader(new LinearGradient(0, 0, w, h, startCol, endCol, Shader.TileMode.CLAMP));
         }
         canvas.drawRoundRect(trackRect, r, r, trackPaint);

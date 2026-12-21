@@ -117,11 +117,16 @@ public final class UltraLinkProtocol {
     }
 
     public static byte[] buildKeepalivePacket(boolean isAck, int connId, long timestampMs, int measuredRttMs) {
-        byte[] pkt = new byte[20];
+        return buildKeepalivePacket(isAck, connId, timestampMs, measuredRttMs, false);
+    }
+
+    public static byte[] buildKeepalivePacket(boolean isAck, int connId, long timestampMs, int measuredRttMs, boolean need3dCursorProbe) {
+        byte[] pkt = new byte[21];
         writeInt32(pkt, 0, isAck ? MAGIC_KA_ACK : MAGIC_KEEPALIVE);
         writeInt32(pkt, 4, connId);
         writeInt64(pkt, 8, timestampMs);
         writeInt32(pkt, 16, Math.max(1, Math.min(4999, measuredRttMs)));
+        pkt[20] = (byte) (need3dCursorProbe ? 1 : 0);
         return pkt;
     }
 

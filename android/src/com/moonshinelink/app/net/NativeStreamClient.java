@@ -132,6 +132,7 @@ public final class NativeStreamClient {
     private volatile UltraLinkProtocol.ReliableUdpChannel relChannel;
     private volatile String authToken = "";
     private volatile boolean audioEnabled = true;
+    private volatile boolean need3dCursorProbe = false;
     private volatile boolean gotFirstKeyFrame = false;
     private volatile long lastFedFrameId = -1L;
     private volatile long lastIdrRequestMs = 0L;
@@ -170,6 +171,19 @@ public final class NativeStreamClient {
 
     public void setAudioEnabled(boolean enabled) {
         this.audioEnabled = enabled;
+    }
+
+    public void setNeed3dCursorProbe(final boolean need) {
+        if (this.need3dCursorProbe == need) return;
+        this.need3dCursorProbe = need;
+        final WanDirectClient.UltraLinkSession s = this.session;
+        if (s != null && !closed.get()) {
+            inputExec.execute(() -> {
+                try {
+                    s.send(UltraLinkProtocol.buildKeepalivePacket(false, connId, System.currentTimeMillis(), (int) lastRttMs, need));
+                } catch (Throwable ignored) {}
+            });
+        }
     }
 
     /**
@@ -862,7 +876,7 @@ public final class NativeStreamClient {
                 long now = System.currentTimeMillis();
                 if (now - lastKa >= 250 && session != null) {
                     lastKa = now;
-                    session.send(UltraLinkProtocol.buildKeepalivePacket(false, connId, now, (int) lastRttMs));
+                    session.send(UltraLinkProtocol.buildKeepalivePacket(false, connId, now, (int) lastRttMs, need3dCursorProbe));
                 }
                 if (now - lastBw >= 1000) {
                     long dt = Math.max(1L, now - lastBw);

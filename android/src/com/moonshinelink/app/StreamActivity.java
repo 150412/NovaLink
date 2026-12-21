@@ -145,17 +145,17 @@ public class StreamActivity extends Activity {
     private static final int HIDE_FADE_3S = 1;    // 悬浮开关（3秒淡出，默认）
     private static final int HIDE_COLLAPSE = 2;   // 极简边缘小条
 
-    // Signature NovaLink Cosmic-Obsidian Glass & Sapphire Accent Palette
-    private static final int COL_PANEL_BG       = 0xEC0B1324;
-    private static final int COL_RAIL_BG        = 0xE2080E1C;
-    private static final int COL_CARD_BG        = 0xCC162238;
-    private static final int COL_CARD_SUB       = 0xFF111B2E;
-    private static final int COL_CARD_STROKE    = 0x2638BDF8;
-    private static final int COL_ACCENT_BLUE    = 0xFF38BDF8;
-    private static final int COL_ACCENT_TEAL    = 0xFF10B981;
+    // Signature NovaLink Obsidian Titanium & Liquid Glass Palette (matches MainActivity v2.1.08d)
+    private static final int COL_PANEL_BG       = 0xF2080C16;
+    private static final int COL_RAIL_BG        = 0xEE060912;
+    private static final int COL_CARD_BG        = 0xDC111829;
+    private static final int COL_CARD_SUB       = 0xFF0D1424;
+    private static final int COL_CARD_STROKE    = 0x26FFFFFF;
+    private static final int COL_ACCENT_BLUE    = 0xFF3B82F6;
+    private static final int COL_ACCENT_TEAL    = 0xFF06B6D4;
     private static final int COL_TEXT_PRIMARY   = 0xFFF8FAFC;
     private static final int COL_TEXT_SECONDARY = 0xFF94A3B8;
-    private static final int COL_DIVIDER        = 0x18FFFFFF;
+    private static final int COL_DIVIDER        = 0x16FFFFFF;
 
     private HostEndpoint endpoint;
     private String activeResolvedHost = "";
@@ -926,7 +926,23 @@ public class StreamActivity extends Activity {
             public void onProfileChanged(int profile, boolean prefersCameraSlide) {
                 if (profile > VirtualButtonConfig.PROFILE_OFF) {
                     lastNonOffProfile = profile;
+                } else {
+                    if (pendingAutoHideRunnable != null) {
+                        mainHandler.removeCallbacks(pendingAutoHideRunnable);
+                        pendingAutoHideRunnable = null;
+                    }
+                    if (cam3dDragActive) {
+                        if (cam3dHeldMouseBtn != 0 && streamStarted.get()) {
+                            StreamInputRouter.sendMouseButton((byte) 0x08, cam3dHeldMouseBtn);
+                        }
+                        cam3dHeldMouseBtn = 0;
+                        cam3dDragActive = false;
+                        bgPointerId = MotionEvent.INVALID_POINTER_ID;
+                    }
+                    rightClickModeOverride = false;
+                    if (virtualControls != null) virtualControls.setAutoHiddenByCursor(false);
                 }
+                sync3dCursorProbeState();
                 if (!restoringProfile) {
                     persistStreamPreferences();
                 }
@@ -947,6 +963,7 @@ public class StreamActivity extends Activity {
                 if (cfg != null && (!cfg.enabled || !cfg.autoHideKeys) && virtualControls != null) {
                     virtualControls.setAutoHiddenByCursor(false);
                 }
+                sync3dCursorProbeState();
             }
         });
         virtualControls.setOnFunctionActionListener(new VirtualControlsOverlay.OnFunctionActionListener() {
@@ -996,6 +1013,7 @@ public class StreamActivity extends Activity {
                 if (scheme != null && scheme.cam3d != null) {
                     cam3dConfig = scheme.cam3d.copy();
                 }
+                sync3dCursorProbeState();
                 refreshAllPanelWidgets();
             }
         });
@@ -1294,17 +1312,18 @@ public class StreamActivity extends Activity {
         rightDockRail.setVisibility(View.GONE);
         rootLayout.addView(rightDockRail, railLp);
 
-        // Compact Draggable Mini Floating Switch (tap to open Control Panel + Quick Dock; drag anywhere & snap to edge!)
+        // Compact Draggable Liquid-Glass Floating Orb (tap to open Control Panel + Quick Dock; drag & snap to edge)
         miniFloatToggle = new FrameLayout(this);
-        GradientDrawable ftBg = new GradientDrawable();
+        GradientDrawable ftBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xEA162340, 0xEA0B1222});
         ftBg.setShape(GradientDrawable.OVAL);
-        ftBg.setColor(0xD8141923);
-        ftBg.setStroke(dp(1.2f), 0x8838BDF8);
+        ftBg.setStroke(dp(1.25f), 0x8838BDF8);
         miniFloatToggle.setBackground(ftBg);
-        miniFloatToggle.setElevation(dp(6));
+        miniFloatToggle.setElevation(dp(8));
 
         ImageView ftIv = new ImageView(this);
-        ftIv.setImageDrawable(StreamIcons.create(StreamIcons.SLIDERS, Color.WHITE, dp(19)));
+        ftIv.setImageDrawable(StreamIcons.create(StreamIcons.SLIDERS, 0xFFF8FAFC, dp(19)));
         miniFloatToggle.addView(ftIv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
 
         miniFloatToggle.setOnTouchListener(new View.OnTouchListener() {
@@ -1358,8 +1377,9 @@ public class StreamActivity extends Activity {
 
         // Ultra-slim edge capsule tab when user explicitly chooses "边缘小条" mode
         dockHandleTab = new View(this);
-        GradientDrawable tabBg = new GradientDrawable();
-        tabBg.setColor(0xAA0EA5E9);
+        GradientDrawable tabBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xCC3B82F6, 0xCC06B6D4});
         tabBg.setCornerRadii(new float[]{dp(6), dp(6), 0, 0, 0, 0, dp(6), dp(6)});
         dockHandleTab.setBackground(tabBg);
         dockHandleTab.setVisibility(View.GONE);
@@ -1434,10 +1454,13 @@ public class StreamActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         panelContainer = new FrameLayout(this);
-        GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(COL_PANEL_BG);
-        panelBg.setStroke(dp(1), 0x3338BDF8);
+        GradientDrawable panelBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xF40B101D, COL_PANEL_BG});
+        panelBg.setCornerRadii(new float[]{dp(22), dp(22), 0, 0, 0, 0, dp(22), dp(22)});
+        panelBg.setStroke(dp(1), 0x26FFFFFF);
         panelContainer.setBackground(panelBg);
+        panelContainer.setClipToOutline(true);
         panelContainer.setClickable(true);
         panelContainer.setVisibility(View.GONE);
 
@@ -3628,6 +3651,15 @@ public class StreamActivity extends Activity {
         return gd;
     }
 
+    private void sync3dCursorProbeState() {
+        NativeStreamClient nc = nativeClient;
+        if (nc == null) return;
+        boolean wantProbe = cam3dConfig != null && cam3dConfig.enabled
+                && virtualControls != null
+                && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+        nc.setNeed3dCursorProbe(wantProbe);
+    }
+
     private void showUuModeHud(String text) {
         if (uuModeHudPill != null) uuModeHudPill.setVisibility(View.GONE);
     }
@@ -4130,6 +4162,7 @@ public class StreamActivity extends Activity {
                                     applyTrueFullscreen();
                                     updateSurfaceLayout();
                                     if (virtualControls != null) virtualControls.setStreamActive(true);
+                                    sync3dCursorProbeState();
                                     scheduleDockAutoHide();
                                 });
                             }

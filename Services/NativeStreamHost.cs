@@ -555,6 +555,10 @@ public sealed class NativeStreamHost : IDisposable
                     int clientRtt = BinaryPrimitives.ReadInt32BigEndian(buf.AsSpan(16, 4));
                     if (clientRtt is > 0 and < 5000) active.ReportClientRtt(clientRtt);
                 }
+                if (buf.Length >= 21)
+                {
+                    active.ClientWants3dCursorProbe = buf[20] != 0;
+                }
             }
             string kaKey = $"{peer.RemoteEndPoint}|{connId}";
             if (_udpPeers.TryGetValue(kaKey, out var st)) st.LastActivityMs = now;
@@ -978,6 +982,7 @@ public sealed class NativeStreamHost : IDisposable
         private long _abrLastTickMs;
         private long _abrSessionStartMs;
         public volatile bool LastHostCursorVisible = true;
+        public volatile bool ClientWants3dCursorProbe = false;
         private long _abrLastCutMs;
         private int _abrCleanSeconds;
         private int _latestRttMs;
@@ -2301,7 +2306,13 @@ public sealed class NativeStreamHost : IDisposable
                         long sinceTouchMs = tickNow - _host._input.LastTouchInjectTickMs;
 
                         bool effectiveCurVis = curState.Visible;
-                        if (effectiveCurVis)
+                        if (!ClientWants3dCursorProbe)
+                        {
+                            // Keymap or 3D Camera Control is OFF -> NEVER wake up mouse cursor after Native Multi-Touch!
+                            touchSuppressedHold = false;
+                            touchWakeSentTickMs = 0;
+                        }
+                        else if (effectiveCurVis)
                         {
                             touchSuppressedHold = false;
                             touchWakeSentTickMs = 0;

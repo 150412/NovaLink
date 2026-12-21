@@ -9,15 +9,15 @@
         <item name="android:taskCloseExitAnimation">@anim/app_close_exit</item>
     </style>
 
-    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#ECF9F6</item>
-        <item name="android:colorBackground">#ECF9F6</item>
-        <item name="android:colorPrimary">#0D9488</item>
-        <item name="android:colorPrimaryDark">#0F766E</item>
-        <item name="android:colorAccent">#0D9488</item>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#06080E</item>
+        <item name="android:colorBackground">#06080E</item>
+        <item name="android:colorPrimary">#3B82F6</item>
+        <item name="android:colorPrimaryDark">#06080E</item>
+        <item name="android:colorAccent">#06B6D4</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowAnimationStyle">@style/NovaWindowAnimations</item>
     </style>
