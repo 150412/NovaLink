@@ -964,10 +964,8 @@ public class StreamActivity extends Activity {
                     surfaceView.setPivotX(px);
                     surfaceView.setPivotY(py);
                     surfaceView.animate().scaleX(2.0f).scaleY(2.0f).setDuration(90).start();
-                    showUuModeHud("🔍 界面放大 2.0x · 滑动平移");
                 } else {
                     surfaceView.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start();
-                    showUuModeHud(rightClickModeOverride ? "🖱 右键模式已开启" : null);
                 }
             }
 
@@ -978,7 +976,6 @@ public class StreamActivity extends Activity {
                     rightClickPointerHeld = false;
                     StreamInputRouter.sendMouseButton((byte) 0x08, (byte) 0x03);
                 }
-                showUuModeHud(active ? "🖱 右键模式已开启 · 点击屏幕触发右键" : null);
             }
 
             @Override
@@ -3632,14 +3629,7 @@ public class StreamActivity extends Activity {
     }
 
     private void showUuModeHud(String text) {
-        if (uuModeHudPill == null) return;
-        if (text == null || text.isEmpty()) {
-            uuModeHudPill.setVisibility(View.GONE);
-        } else {
-            uuModeHudPill.setText(text);
-            uuModeHudPill.setVisibility(View.VISIBLE);
-            uuModeHudPill.bringToFront();
-        }
+        if (uuModeHudPill != null) uuModeHudPill.setVisibility(View.GONE);
     }
 
     private boolean handleRootTouch(MotionEvent event) {
@@ -4173,13 +4163,9 @@ public class StreamActivity extends Activity {
                                             cam3dDragActive = false;
                                             bgPointerId = MotionEvent.INVALID_POINTER_ID;
                                         }
-                                        if (autoSwitchMode && prevState == 0) {
-                                            showTrackpadGesturePill("👆 已唤出鼠标 · 自动切换多点触控");
-                                        }
                                     } else {
                                         if (autoSwitchMode && prevState == 1) {
                                             StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
-                                            showTrackpadGesturePill("◎ 已锁定视角 · 恢复 3D 视角控制");
                                         }
                                     }
 
@@ -4189,11 +4175,6 @@ public class StreamActivity extends Activity {
                                             pendingAutoHideRunnable = null;
                                             if (virtualControls != null && cam3dConfig != null && cam3dConfig.enabled && cam3dConfig.autoHideKeys) {
                                                 virtualControls.setAutoHiddenByCursor(targetHide);
-                                                if (targetHide) {
-                                                    showUuModeHud("👆 多点触控中 · 点此恢复虚拟键");
-                                                } else {
-                                                    showUuModeHud(rightClickModeOverride ? "🖱 右键模式已开启" : null);
-                                                }
                                             }
                                         };
                                         mainHandler.postDelayed(pendingAutoHideRunnable, visible ? 100 : 40);
