@@ -391,10 +391,16 @@ public static class SystemIntegrationService
         return RunHiddenCommand("schtasks.exe", $"/Query /TN \"{AutoStartTaskName}\"", 2500);
     }
 
+    private static bool HasPreLoginWindowsService()
+    {
+        return RunHiddenCommand("sc.exe", $"query \"{PreLoginWindowsService.ServiceName}\"", 2500);
+    }
+
     public static bool IsLaunchOnStartupEnabled()
     {
         try
         {
+            if (HasPreLoginWindowsService()) return true;
             if (HasAutoStartScheduledTask()) return true;
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
             if (key == null) return false;
@@ -412,7 +418,7 @@ public static class SystemIntegrationService
     {
         try
         {
-            // Always clean up old/duplicate entries first so Windows never double-launches on boot
+            // Clean up old/duplicate entries first so Windows never double-launches
             RunHiddenCommand("schtasks.exe", $"/Delete /TN \"{AutoStartTaskName}\" /F", 3000);
             using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true))
             {
@@ -420,14 +426,25 @@ public static class SystemIntegrationService
                 key?.DeleteValue(LegacyRunValueName, throwOnMissingValue: false);
             }
 
-            if (!enable) return true;
+            if (!enable)
+            {
+                if (IsRunningAsAdministrator())
+                {
+                    RunHiddenCommand("sc.exe", $"stop \"{PreLoginWindowsService.ServiceName}\"", 4000);
+                    RunHiddenCommand("sc.exe", $"delete \"{PreLoginWindowsService.ServiceName}\"", 4000);
+                }
+                return true;
+            }
 
             string? exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe)) return false;
 
-            // When running as Administrator, create a silent elevated logon Scheduled Task (zero window + zero UAC popup!)
+            // Maximum-Priority Pre-Login Auto-Start:
+            // 1) LocalSystem Windows Service (starts BEFORE Windows login so phone can remotely unlock the PC!)
+            // 2) Elevated silent logon Scheduled Task (--tray) so tray UI starts cleanly after login with zero window/UAC popup!
             if (IsRunningAsAdministrator())
             {
+                InstallOrStartPreLoginService(exe);
                 string tr = $"\\\"{exe}\\\" --tray";
                 if (RunHiddenCommand("schtasks.exe", $"/Create /TN \"{AutoStartTaskName}\" /SC ONLOGON /RL HIGHEST /TR \"{tr}\" /F", 4000))
                 {
@@ -447,9 +464,36 @@ public static class SystemIntegrationService
         }
     }
 
+    public static void InstallOrStartPreLoginService(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath) || !IsRunningAsAdministrator()) return;
+        try
+        {
+            // Enable Windows SoftwareSASGeneration policy so SendSAS (Ctrl+Alt+Del unlock) works on Win10/11 Lock Screen!
+            using (var pol = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", writable: true))
+            {
+                pol?.SetValue("SoftwareSASGeneration", 3, RegistryValueKind.DWord);
+            }
+        }
+        catch { }
+
+        string binPath = $"\\\"{exePath}\\\" --service";
+        if (HasPreLoginWindowsService())
+        {
+            RunHiddenCommand("sc.exe", $"config \"{PreLoginWindowsService.ServiceName}\" binPath= \"{binPath}\" start= auto obj= LocalSystem", 4000);
+        }
+        else
+        {
+            RunHiddenCommand("sc.exe", $"create \"{PreLoginWindowsService.ServiceName}\" binPath= \"{binPath}\" start= auto obj= LocalSystem DisplayName= \"星驰远控 NovaLink 锁屏前后台守护服务\"", 4000);
+        }
+        RunHiddenCommand("sc.exe", $"description \"{PreLoginWindowsService.ServiceName}\" \"星驰远控最高优先级守护服务：电脑开机未登入系统前后台自启，支持手机远程解锁锁屏。\"", 3000);
+        RunHiddenCommand("sc.exe", $"failure \"{PreLoginWindowsService.ServiceName}\" reset= 0 actions= restart/3000/restart/5000/restart/10000", 3000);
+        RunHiddenCommand("sc.exe", $"start \"{PreLoginWindowsService.ServiceName}\"", 4000);
+    }
+
     /// <summary>
-    /// Automatically upgrades any legacy non-silent startup registry entry (missing --tray)
-    /// to silent tray auto-start (or elevated silent Scheduled Task when running as Admin).
+    /// Automatically upgrades any legacy non-silent startup entry (or existing admin autostart missing NovaLinkService)
+    /// to maximum-priority pre-login silent service + tray autostart.
     /// </summary>
     public static void MigrateLegacyStartupToSilent()
     {
@@ -460,7 +504,8 @@ public static class SystemIntegrationService
             string? vOld = key?.GetValue(LegacyRunValueName) as string;
             bool hasLegacy = !string.IsNullOrWhiteSpace(vOld);
             bool hasNonSilent = !string.IsNullOrWhiteSpace(vNew) && !vNew.Contains("--tray", StringComparison.OrdinalIgnoreCase);
-            bool canUpgradeToAdminTask = IsRunningAsAdministrator() && (!string.IsNullOrWhiteSpace(vNew) || hasLegacy);
+            bool hasTaskWithoutService = IsRunningAsAdministrator() && HasAutoStartScheduledTask() && !HasPreLoginWindowsService();
+            bool canUpgradeToAdminTask = IsRunningAsAdministrator() && (!string.IsNullOrWhiteSpace(vNew) || hasLegacy || hasTaskWithoutService);
             if (hasLegacy || hasNonSilent || canUpgradeToAdminTask)
             {
                 SetLaunchOnStartup(true);
@@ -487,6 +532,23 @@ public static class SystemIntegrationService
     {
         try { LockWorkStation(); } catch { }
     }
+
+    public static void SuspendLocalWorkstation()
+    {
+        try { SetSuspendState(false, false, false); } catch { }
+    }
+
+    public static void RebootOrShutdown(bool reboot)
+    {
+        try
+        {
+            RunHiddenCommand("shutdown.exe", reboot ? "/r /t 3 /f" : "/s /t 3 /f", 3000);
+        }
+        catch { }
+    }
+
+    [DllImport("powrprof.dll", SetLastError = true)]
+    private static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
 
     public static bool SetHostSpeakerMute(bool mute)
     {

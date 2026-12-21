@@ -80,6 +80,35 @@ public sealed class NativeInputInjector
     private readonly object _touchLock = new();
     private bool _touchInitialized;
     private readonly Dictionary<int, TouchContact> _activeTouches = new();
+    private long _lastTouchInjectTickMs;
+
+    public long LastTouchInjectTickMs => Volatile.Read(ref _lastTouchInjectTickMs);
+    public bool HasActiveTouchContacts
+    {
+        get { lock (_touchLock) return _activeTouches.Count > 0; }
+    }
+
+    /// <summary>
+    /// Injects a zero-net-displacement relative mouse move (+1 then -1) to clear Windows'
+    /// touch-cursor-suppression flag after multi-touch ends, revealing whether a 3D game
+    /// genuinely locked/hid the cursor or is still in unlocked UI/menu mode.
+    /// </summary>
+    public void SendCursorWakeProbe()
+    {
+        DesktopSwitcher.SyncThreadToInputDesktop(out _);
+        var inputs = new INPUT[2];
+        inputs[0] = new INPUT
+        {
+            type = INPUT_MOUSE,
+            U = new InputUnion { mi = new MOUSEINPUT { dx = 1, dy = 0, dwFlags = MOUSEEVENTF_MOVE } }
+        };
+        inputs[1] = new INPUT
+        {
+            type = INPUT_MOUSE,
+            U = new InputUnion { mi = new MOUSEINPUT { dx = -1, dy = 0, dwFlags = MOUSEEVENTF_MOVE } }
+        };
+        SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
 
     private readonly object _gestureLock = new();
     private readonly object _tpCursorLock = new();
@@ -111,6 +140,7 @@ public sealed class NativeInputInjector
     public void SendAbsoluteMouse(int x, int y, int refW, int refH, int monLeft, int monTop, int monWidth, int monHeight)
     {
         if (refW <= 0 || refH <= 0 || monWidth <= 0 || monHeight <= 0) return;
+        DesktopSwitcher.SyncThreadToInputDesktop(out _);
         lock (_tpCursorLock) { _tpTracking = false; }
 
         int vLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -389,6 +419,8 @@ public sealed class NativeInputInjector
         if (monWidth <= 0 || monHeight <= 0) return;
         lock (_touchLock)
         {
+            DesktopSwitcher.SyncThreadToInputDesktop(out _);
+            Volatile.Write(ref _lastTouchInjectTickMs, Environment.TickCount64);
             if (!_touchInitialized)
             {
                 _touchInitialized = InitializeTouchInjection(MAX_TOUCH_CONTACTS, TOUCH_FEEDBACK_DEFAULT);

@@ -94,7 +94,8 @@ public partial class MainWindow : Window
         _exitAction = exitAction;
 
         InitializeComponent();
-        Loaded += (_, _) => PlayWindowOpenAnimation();
+        SourceInitialized += (_, _) => ApplyNativeDwmRoundedCorners();
+        Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
         StateChanged += MainWindow_StateChanged;
 
         _tray = new TrayIconManager(
@@ -155,15 +156,188 @@ public partial class MainWindow : Window
         return g;
     }
 
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWCP_ROUND = 2;
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_LAYERED = 0x00080000;
+    private const uint LWA_ALPHA = 0x00000002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out WIN32_RECT lpRect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct WIN32_RECT { public int Left, Top, Right, Bottom; }
+
     private bool _closingAnimated;
+    private EventHandler? _activeDwmRenderHandler;
+    private int _dwmAnimGen;
+    private bool _hasSavedRestRect;
+    private int _savedRestX, _savedRestY;
+
+    private void ApplyNativeDwmRoundedCorners()
+    {
+        try
+        {
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            int pref = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+        }
+        catch { }
+    }
+
+    private void CancelDwmWindowTransition(bool restoreRestPos)
+    {
+        _dwmAnimGen++;
+        if (_activeDwmRenderHandler != null)
+        {
+            CompositionTarget.Rendering -= _activeDwmRenderHandler;
+            _activeDwmRenderHandler = null;
+        }
+        try
+        {
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                if (restoreRestPos && _hasSavedRestRect)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, _savedRestX, _savedRestY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if ((ex & WS_EX_LAYERED) != 0)
+                {
+                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                    SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+                }
+            }
+        }
+        catch { }
+        _hasSavedRestRect = false;
+    }
+
+    /// <summary>
+    /// VSync-locked 120Hz/144Hz GPU-composited DWM window transition using temporary WS_EX_LAYERED (LWA_ALPHA)
+    /// + SetWindowPos glide + GPU BitmapCache on RootBorder — ZERO CPU UpdateLayeredWindow stutter!
+    /// </summary>
+    private void RunDwmWindowTransition(
+        double fromAlpha, double toAlpha,
+        int startOffsetX, int startOffsetY,
+        int endOffsetX, int endOffsetY,
+        double fromScale, double toScale,
+        int durationMs, bool easeOut,
+        bool restoreRestPosAtEnd,
+        Action? onCompleted)
+    {
+        CancelDwmWindowTransition(restoreRestPos: true);
+        IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || RootBorder == null || WindowState == WindowState.Maximized)
+        {
+            onCompleted?.Invoke();
+            return;
+        }
+
+        if (!GetWindowRect(hwnd, out var rect))
+        {
+            onCompleted?.Invoke();
+            return;
+        }
+        _savedRestX = rect.Left;
+        _savedRestY = rect.Top;
+        _hasSavedRestRect = true;
+
+        int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+        if ((ex & WS_EX_LAYERED) == 0)
+        {
+            SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        }
+        SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Clamp((int)Math.Round(fromAlpha * 255.0), 0, 255), LWA_ALPHA);
+        if (startOffsetX != 0 || startOffsetY != 0)
+        {
+            SetWindowPos(hwnd, IntPtr.Zero, _savedRestX + startOffsetX, _savedRestY + startOffsetY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        var sc = new ScaleTransform(fromScale, fromScale);
+        RootBorder.CacheMode = new BitmapCache { EnableClearType = true, SnapsToDevicePixels = false };
+        RootBorder.RenderTransformOrigin = new System.Windows.Point(endOffsetX > 0 ? 0.92 : 0.5, endOffsetY > 0 ? 0.95 : 0.5);
+        RootBorder.RenderTransform = sc;
+
+        int myGen = ++_dwmAnimGen;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        EventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            if (myGen != _dwmAnimGen) return;
+            double rawT = Math.Clamp(sw.Elapsed.TotalMilliseconds / Math.Max(1, durationMs), 0.0, 1.0);
+            double eased = easeOut
+                ? 1.0 - Math.Pow(1.0 - rawT, 4.0)   // Quartic EaseOut (silky deceleration)
+                : Math.Pow(rawT, 2.6);              // Crisp Power EaseIn
+
+            double a = fromAlpha + (toAlpha - fromAlpha) * eased;
+            int curX = _savedRestX + (int)Math.Round(startOffsetX + (endOffsetX - startOffsetX) * eased);
+            int curY = _savedRestY + (int)Math.Round(startOffsetY + (endOffsetY - startOffsetY) * eased);
+            double curS = fromScale + (toScale - fromScale) * eased;
+
+            SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Clamp((int)Math.Round(a * 255.0), 0, 255), LWA_ALPHA);
+            SetWindowPos(hwnd, IntPtr.Zero, curX, curY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            sc.ScaleX = curS;
+            sc.ScaleY = curS;
+
+            if (rawT >= 1.0)
+            {
+                if (handler != null) CompositionTarget.Rendering -= handler;
+                _activeDwmRenderHandler = null;
+                RootBorder.CacheMode = null;
+                RootBorder.RenderTransform = Transform.Identity;
+                if (restoreRestPosAtEnd && _hasSavedRestRect)
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, _savedRestX, _savedRestY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                _hasSavedRestRect = false;
+                if (toAlpha >= 0.99)
+                {
+                    int curEx = GetWindowLong(hwnd, GWL_EXSTYLE);
+                    if ((curEx & WS_EX_LAYERED) != 0)
+                    {
+                        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                        SetWindowLong(hwnd, GWL_EXSTYLE, curEx & ~WS_EX_LAYERED);
+                    }
+                }
+                onCompleted?.Invoke();
+            }
+        };
+
+        _activeDwmRenderHandler = handler;
+        CompositionTarget.Rendering += handler;
+    }
 
     public void ShowWithAnimation()
     {
+        CancelDwmWindowTransition(restoreRestPos: true);
+        _closingAnimated = false;
         ShowInTaskbar = true;
         Show();
         WindowState = WindowState.Normal;
         Activate();
-        PlayWindowOpenAnimation();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
     }
 
     private WindowState _prevWindowState = WindowState.Normal;
@@ -172,37 +346,30 @@ public partial class MainWindow : Window
     {
         if (_prevWindowState == WindowState.Minimized && WindowState != WindowState.Minimized)
         {
-            PlayWindowOpenAnimation();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
         }
         _prevWindowState = WindowState;
     }
 
     public void PlayWindowOpenAnimation()
     {
-        if (RootBorder == null) return;
+        if (RootBorder == null || !IsVisible) return;
         _closingAnimated = false;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = TimeSpan.FromMilliseconds(240);
-
-        var sc = new ScaleTransform(0.92, 0.92);
-        var tt = new TranslateTransform(0, 22);
-        var grp = new TransformGroup();
-        grp.Children.Add(sc);
-        grp.Children.Add(tt);
-        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        RootBorder.RenderTransform = grp;
-        RootBorder.BeginAnimation(OpacityProperty, null);
-        RootBorder.Opacity = 0;
-
-        RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1.0, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1.0, dur) { EasingFunction = ease });
-        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(22, 0, dur) { EasingFunction = ease });
+        RunDwmWindowTransition(
+            fromAlpha: 0.0, toAlpha: 1.0,
+            startOffsetX: 0, startOffsetY: 16,
+            endOffsetX: 0, endOffsetY: 0,
+            fromScale: 0.965, toScale: 1.0,
+            durationMs: 210, easeOut: true,
+            restoreRestPosAtEnd: true,
+            onCompleted: null);
     }
 
     private void ResetRootTransform()
     {
+        CancelDwmWindowTransition(restoreRestPos: true);
         if (RootBorder == null) return;
+        RootBorder.CacheMode = null;
         RootBorder.BeginAnimation(OpacityProperty, null);
         RootBorder.Opacity = 1;
         RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
@@ -219,22 +386,14 @@ public partial class MainWindow : Window
         if (_closingAnimated) return;
         _closingAnimated = true;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var dur = TimeSpan.FromMilliseconds(260);
-
-        var sc = new ScaleTransform(1.0, 1.0);
-        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.95, 1.0);
-        RootBorder.RenderTransform = sc;
-
-        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
-        int fired = 0;
-        fadeOut.Completed += (_, _) =>
-        {
-            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
-        };
-        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
-        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.18, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.18, dur) { EasingFunction = ease });
+        RunDwmWindowTransition(
+            fromAlpha: 1.0, toAlpha: 0.0,
+            startOffsetX: 0, startOffsetY: 0,
+            endOffsetX: 34, endOffsetY: 42,
+            fromScale: 1.0, toScale: 0.88,
+            durationMs: 185, easeOut: false,
+            restoreRestPosAtEnd: true,
+            onCompleted: onCompleted);
     }
 
     private void PlayMinimizeToTaskbarAnimation(Action onCompleted)
@@ -247,27 +406,14 @@ public partial class MainWindow : Window
         if (_closingAnimated) return;
         _closingAnimated = true;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var dur = TimeSpan.FromMilliseconds(200);
-
-        var sc = new ScaleTransform(1.0, 1.0);
-        var tt = new TranslateTransform(0, 0);
-        var grp = new TransformGroup();
-        grp.Children.Add(sc);
-        grp.Children.Add(tt);
-        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 1.0);
-        RootBorder.RenderTransform = grp;
-
-        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
-        int fired = 0;
-        fadeOut.Completed += (_, _) =>
-        {
-            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
-        };
-        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
-        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.65, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.65, dur) { EasingFunction = ease });
-        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 80, dur) { EasingFunction = ease });
+        RunDwmWindowTransition(
+            fromAlpha: 1.0, toAlpha: 0.0,
+            startOffsetX: 0, startOffsetY: 0,
+            endOffsetX: 0, endOffsetY: 46,
+            fromScale: 1.0, toScale: 0.92,
+            durationMs: 165, easeOut: false,
+            restoreRestPosAtEnd: true,
+            onCompleted: onCompleted);
     }
 
     private void PlayWindowCloseAnimation(Action onCompleted)
@@ -280,41 +426,31 @@ public partial class MainWindow : Window
         if (_closingAnimated) return;
         _closingAnimated = true;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var dur = TimeSpan.FromMilliseconds(165);
-
-        var sc = new ScaleTransform(1.0, 1.0);
-        var tt = new TranslateTransform(0, 0);
-        var grp = new TransformGroup();
-        grp.Children.Add(sc);
-        grp.Children.Add(tt);
-        RootBorder.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        RootBorder.RenderTransform = grp;
-
-        var fadeOut = new DoubleAnimation(RootBorder.Opacity, 0, dur) { EasingFunction = ease };
-        int fired = 0;
-        fadeOut.Completed += (_, _) =>
-        {
-            if (Interlocked.Exchange(ref fired, 1) == 0) onCompleted();
-        };
-        RootBorder.BeginAnimation(OpacityProperty, fadeOut);
-        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.955, dur) { EasingFunction = ease });
-        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.955, dur) { EasingFunction = ease });
-        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, dur) { EasingFunction = ease });
+        RunDwmWindowTransition(
+            fromAlpha: 1.0, toAlpha: 0.0,
+            startOffsetX: 0, startOffsetY: 0,
+            endOffsetX: 0, endOffsetY: 16,
+            fromScale: 1.0, toScale: 0.96,
+            durationMs: 155, easeOut: false,
+            restoreRestPosAtEnd: false,
+            onCompleted: onCompleted);
     }
 
-    private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 220)
+    private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 195)
     {
         if (target == null) return;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var dur = TimeSpan.FromMilliseconds(durationMs);
 
+        target.CacheMode = new BitmapCache { EnableClearType = true, SnapsToDevicePixels = false };
         var tt = new TranslateTransform(offsetX, offsetY);
         target.RenderTransform = tt;
         target.BeginAnimation(OpacityProperty, null);
         target.Opacity = 0;
 
-        target.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+        var fadeIn = new DoubleAnimation(0, 1, dur) { EasingFunction = ease };
+        fadeIn.Completed += (_, _) => { target.CacheMode = null; };
+        target.BeginAnimation(OpacityProperty, fadeIn);
         if (Math.Abs(offsetX) > 0.1)
             tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offsetX, 0, dur) { EasingFunction = ease });
         if (Math.Abs(offsetY) > 0.1)

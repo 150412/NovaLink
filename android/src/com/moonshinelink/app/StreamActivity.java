@@ -5,11 +5,13 @@ import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -18,10 +20,13 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Rational;
@@ -31,6 +36,7 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -39,6 +45,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -1010,6 +1017,17 @@ public class StreamActivity extends Activity {
         hudBg.setStroke(dp(1), 0xFF60A5FA);
         uuModeHudPill.setBackground(hudBg);
         uuModeHudPill.setVisibility(View.GONE);
+        uuModeHudPill.setOnClickListener(v -> {
+            if (lastHostCursorVisState == 1 && cam3dConfig != null && cam3dConfig.enabled
+                    && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF) {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                lastHostCursorVisState = 0;
+                StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
+                virtualControls.setAutoHiddenByCursor(false);
+                showUuModeHud(rightClickModeOverride ? "🖱 右键模式已开启" : null);
+                showTrackpadGesturePill("◎ 已手动恢复 3D 视角与虚拟按键");
+            }
+        });
         FrameLayout.LayoutParams uuHudLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         uuHudLp.topMargin = dp(12);
@@ -1459,30 +1477,31 @@ public class StreamActivity extends Activity {
                 rightDockRail.animate().cancel();
                 rightDockRail.setVisibility(View.VISIBLE);
                 rightDockRail.setAlpha(0f);
-                rightDockRail.animate().alpha(1f).setDuration(180).start();
+                rightDockRail.animate().withLayer().alpha(1f).setDuration(190)
+                        .setInterpolator(new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)).start();
             }
             panelBackdrop.animate().cancel();
             panelBackdrop.setVisibility(View.VISIBLE);
             panelBackdrop.setAlpha(0f);
-            panelBackdrop.animate().alpha(1f).setDuration(180).start();
+            panelBackdrop.animate().withLayer().alpha(1f).setDuration(190).start();
 
             panelContainer.animate().cancel();
             panelContainer.setVisibility(View.VISIBLE);
             panelContainer.setAlpha(0f);
-            panelContainer.setTranslationX(dp(36));
-            panelContainer.animate().alpha(1f).translationX(0f)
-                    .setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+            panelContainer.setTranslationX(dp(34));
+            panelContainer.animate().withLayer().alpha(1f).translationX(0f)
+                    .setDuration(230).setInterpolator(new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)).start();
             refreshAllPanelWidgets();
             fetchPcDisplaysAsync();
         } else {
             panelBackdrop.animate().cancel();
-            panelBackdrop.animate().alpha(0f).setDuration(150).withEndAction(() -> {
+            panelBackdrop.animate().withLayer().alpha(0f).setDuration(155).withEndAction(() -> {
                 if (!panelOpen) panelBackdrop.setVisibility(View.GONE);
             }).start();
 
             panelContainer.animate().cancel();
-            panelContainer.animate().alpha(0f).translationX(dp(30))
-                    .setDuration(160).setInterpolator(new android.view.animation.AccelerateInterpolator())
+            panelContainer.animate().withLayer().alpha(0f).translationX(dp(28))
+                    .setDuration(165).setInterpolator(new PathInterpolator(0.4f, 0.0f, 1.0f, 1.0f))
                     .withEndAction(() -> {
                         if (!panelOpen) {
                             panelContainer.setVisibility(View.GONE);
@@ -1492,7 +1511,7 @@ public class StreamActivity extends Activity {
 
             if (rightDockRail != null) {
                 rightDockRail.animate().cancel();
-                rightDockRail.animate().alpha(0f).setDuration(140).withEndAction(() -> {
+                rightDockRail.animate().withLayer().alpha(0f).setDuration(145).withEndAction(() -> {
                     if (!panelOpen) rightDockRail.setVisibility(View.GONE);
                 }).start();
             }
@@ -1523,8 +1542,8 @@ public class StreamActivity extends Activity {
                 if (changed) {
                     panelPages[i].setTranslationX(goingBack ? -dp(18) : dp(18));
                     panelPages[i].setAlpha(0f);
-                    panelPages[i].animate().translationX(0f).alpha(1f)
-                            .setDuration(190).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+                    panelPages[i].animate().withLayer().translationX(0f).alpha(1f)
+                            .setDuration(200).setInterpolator(new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)).start();
                 } else {
                     panelPages[i].setTranslationX(0f);
                     panelPages[i].setAlpha(1f);
@@ -2179,16 +2198,52 @@ public class StreamActivity extends Activity {
         audioCard.addView(restoreRow);
         root.addView(audioCard, marginTopLp(10));
 
-        // Card 3: 被控端防窥黑屏模式
+        // Card 3: 被控端防窥黑屏模式（UU 硬件隐私屏，本地黑屏、远控画面保持清晰）
         LinearLayout privCard = makeSurfaceCard();
         privCard.setPadding(dp(14), dp(4), dp(14), dp(4));
         lblPrivacyState = new TextView(this);
-        privCard.addView(makeNavRow(StreamIcons.PRIVACY, "被控端防窥黑屏", lblPrivacyState, v -> {
+        privCard.addView(makeNavRow(StreamIcons.PRIVACY, "被控端防窥隐私屏", lblPrivacyState, v -> {
             privacyBlackScreen = !privacyBlackScreen;
             refreshAllPanelWidgets();
             sendHostRemoteAction(privacyBlackScreen ? "privacy_on" : "privacy_off", true);
         }));
         root.addView(privCard, marginTopLp(10));
+
+        // Card 4: UU 锁屏解锁与远程电源控制（Ctrl+Alt+Del / 休眠 / 重启 / 关机）
+        root.addView(makePanelSectionLabel("锁屏解锁与远程电源"));
+        LinearLayout powerCard = makeSurfaceCard();
+        LinearLayout pRow1 = new LinearLayout(this);
+        pRow1.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnCad = makeCompactPillBtn("🔓 发送 Ctrl+Alt+Del", true, v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            sendHostRemoteAction("cad", true);
+            setPanelOpen(false);
+        });
+        Button btnShot = makeCompactPillBtn("📸 远程截屏", false, v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            setPanelOpen(false);
+            mainHandler.postDelayed(this::captureRemoteScreenshot, 220);
+        });
+        LinearLayout.LayoutParams pr1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f);
+        pr1.rightMargin = dp(6);
+        pRow1.addView(btnCad, pr1);
+        pRow1.addView(btnShot, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        powerCard.addView(pRow1);
+
+        LinearLayout pRow2 = new LinearLayout(this);
+        pRow2.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnSleep = makeCompactPillBtn("🌙 休眠", false, v -> confirmPowerAction("休眠", "sleep"));
+        Button btnReboot = makeCompactPillBtn("🔄 重启", false, v -> confirmPowerAction("重启电脑", "reboot"));
+        Button btnShut = makeCompactPillBtn("⏻ 关机", false, v -> confirmPowerAction("关闭电脑", "shutdown"));
+        LinearLayout.LayoutParams p2a = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p2a.rightMargin = dp(6);
+        LinearLayout.LayoutParams p2b = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p2b.rightMargin = dp(6);
+        pRow2.addView(btnSleep, p2a);
+        pRow2.addView(btnReboot, p2b);
+        pRow2.addView(btnShut, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        powerCard.addView(pRow2, marginTopLp(8));
+        root.addView(powerCard, marginTopLp(6));
 
         // Footnote
         TextView note = new TextView(this);
@@ -2697,6 +2752,7 @@ public class StreamActivity extends Activity {
                 { "任务管理器", "Ctrl+Shift+Esc", (Runnable) () -> sendShortcut((short) 0x1B, (byte) 0x03) },
                 { "关闭窗口", "Alt + F4", (Runnable) () -> sendShortcut((short) 0x73, (byte) 0x04) },
                 { "立即锁屏", "锁定电脑", (Runnable) () -> sendHostRemoteAction("lock", true) },
+                { "远程截屏存相册", "保存到手机图片", (Runnable) () -> mainHandler.postDelayed(this::captureRemoteScreenshot, 220) },
                 { "区域截图", "Win+Shift+S", (Runnable) () -> sendShortcut((short) 0x53, (byte) 0x09) },
                 { "发送剪贴板并粘贴", "同步中文+Ctrl+V", (Runnable) this::sendClipboardToPc },
                 { "拉取电脑剪贴板", "同步到手机", (Runnable) () -> pullClipboardFromPc(true) },
@@ -2705,7 +2761,7 @@ public class StreamActivity extends Activity {
                 { "复制", "Ctrl + C", (Runnable) () -> sendShortcut((short) 0x43, (byte) 0x02) },
                 { "粘贴", "Ctrl + V", (Runnable) () -> sendShortcut((short) 0x56, (byte) 0x02) },
                 { "撤销", "Ctrl + Z", (Runnable) () -> sendShortcut((short) 0x5A, (byte) 0x02) },
-                { "安全选项", "Ctrl+Alt+Del", (Runnable) () -> sendShortcut((short) 0x2E, (byte) 0x06) }
+                { "锁屏安全解锁", "Ctrl+Alt+Del", (Runnable) () -> sendHostRemoteAction("cad", true) }
         };
 
         for (int i = 0; i < actions.length; i += 2) {
@@ -3508,6 +3564,65 @@ public class StreamActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private void confirmPowerAction(String label, String actionCode) {
+        new AlertDialog.Builder(this)
+                .setTitle("确认远程" + label + "？")
+                .setMessage("该操作将立即发送到被控电脑执行，请确认已保存重要文件。")
+                .setPositiveButton("确定" + label, (d, w) -> {
+                    sendHostRemoteAction(actionCode, true);
+                    setPanelOpen(false);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void captureRemoteScreenshot() {
+        if (surfaceView == null || surfaceView.getWidth() <= 0 || surfaceView.getHeight() <= 0) {
+            Toast.makeText(this, "当前暂无可截取画面", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            final Bitmap bmp = Bitmap.createBitmap(surfaceView.getWidth(), surfaceView.getHeight(), Bitmap.Config.ARGB_8888);
+            PixelCopy.request(surfaceView, bmp, copyResult -> {
+                if (copyResult != PixelCopy.SUCCESS) {
+                    bmp.recycle();
+                    runOnUiThread(() -> Toast.makeText(this, "截屏失败，请稍后重试", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                new Thread(() -> {
+                    boolean saved = false;
+                    try {
+                        String fileName = "NovaLink_" + System.currentTimeMillis() + ".png";
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+                        values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/NovaLink");
+                        }
+                        Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                        if (uri != null) {
+                            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                                if (os != null) {
+                                    bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                                    saved = true;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        bmp.recycle();
+                    }
+                    final boolean ok = saved;
+                    runOnUiThread(() -> Toast.makeText(this,
+                            ok ? "📸 远程截屏已保存到手机相册 (Pictures/NovaLink)" : "保存截屏失败，请检查相册权限",
+                            Toast.LENGTH_SHORT).show());
+                }, "NovaLink-Shot").start();
+            }, mainHandler);
+        } catch (Throwable t) {
+            Toast.makeText(this, "截屏异常: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private GradientDrawable makeUuPillBg(int fillColor, int radiusDp, int strokeColor) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fillColor);
@@ -4074,6 +4189,11 @@ public class StreamActivity extends Activity {
                                             pendingAutoHideRunnable = null;
                                             if (virtualControls != null && cam3dConfig != null && cam3dConfig.enabled && cam3dConfig.autoHideKeys) {
                                                 virtualControls.setAutoHiddenByCursor(targetHide);
+                                                if (targetHide) {
+                                                    showUuModeHud("👆 多点触控中 · 点此恢复虚拟键");
+                                                } else {
+                                                    showUuModeHud(rightClickModeOverride ? "🖱 右键模式已开启" : null);
+                                                }
                                             }
                                         };
                                         mainHandler.postDelayed(pendingAutoHideRunnable, visible ? 100 : 40);

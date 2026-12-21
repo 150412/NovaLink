@@ -215,6 +215,14 @@ public sealed class NativeStreamHost : IDisposable
         }
     }
 
+    public bool HasActiveSession
+    {
+        get
+        {
+            lock (_sessionLock) return _activeSession != null && !_activeSession.IsClosed;
+        }
+    }
+
     public Task CloseActiveAppAsync(CancellationToken ct = default)
     {
         ActiveSession? sess;
@@ -1188,6 +1196,7 @@ public sealed class NativeStreamHost : IDisposable
         {
             if (IsClosed) return;
             IsClosed = true;
+            try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
             try { _cts.Cancel(); } catch { }
             try { _tcp?.Close(); } catch { }
         }
@@ -2043,6 +2052,10 @@ public sealed class NativeStreamHost : IDisposable
                     bool hadPrevCurBox = false;
                     int prevCurX0 = 0, prevCurY0 = 0, prevCurX1 = 0, prevCurY1 = 0;
                     bool lastCurVis = false;
+                    bool lastReportedCurVis = false;
+                    bool touchSuppressedHold = false;
+                    long touchWakeSentTickMs = 0;
+                    long lastDesktopSyncTickMs = 0;
                     int lastCurX = int.MinValue, lastCurY = int.MinValue;
                     IntPtr lastCurHandle = IntPtr.Zero;
 
@@ -2188,6 +2201,17 @@ public sealed class NativeStreamHost : IDisposable
                             }
                         }
                         if (_rebindDisplay || _reconfigEncoder || ct.IsCancellationRequested) break;
+                        long tickCheck = Environment.TickCount64;
+                        if (tickCheck - lastDesktopSyncTickMs >= 220)
+                        {
+                            lastDesktopSyncTickMs = tickCheck;
+                            if (DesktopSwitcher.SyncThreadToInputDesktop(out bool deskSwitched) && deskSwitched)
+                            {
+                                _host._log("[安全桌面切换] 检测到锁屏/登录桌面切换，无缝重绑采集画面");
+                                _rebindDisplay = true;
+                                break;
+                            }
+                        }
                         double nowMs = sw.Elapsed.TotalMilliseconds;
                         bool gotFresh = gotFreshInWait;
 
@@ -2268,17 +2292,61 @@ public sealed class NativeStreamHost : IDisposable
                             lastGdiRefreshMs = sw.ElapsedMilliseconds;
                         }
 
-                        // Query Windows hardware cursor so Trackpad & desktop mouse are ALWAYS crisp & locked 120Hz!
+                        // Query Windows hardware cursor with touch-suppression protection so Native Multi-Touch
+                        // NEVER falsely triggers 3D cursor-lock and bounces hidden virtual keys back!
                         seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                         var curState = cursorCompositor.QueryState(_monLeft, _monTop, (int)srcW, (int)srcH);
-                        bool cursorVisChanged = curState.Visible != lastCurVis;
-                        LastHostCursorVisible = curState.Visible;
-                        if (cursorVisChanged && _udpPeer != null)
+                        long tickNow = Environment.TickCount64;
+                        bool hasTouch = _host._input.HasActiveTouchContacts;
+                        long sinceTouchMs = tickNow - _host._input.LastTouchInjectTickMs;
+
+                        bool effectiveCurVis = curState.Visible;
+                        if (effectiveCurVis)
                         {
-                            try { _udpPeer.Send(UltraLinkProtocol.BuildKeepalivePacket(isAck: true, ConnId, 0, (byte)(curState.Visible ? 1 : 0))); }
-                            catch { }
+                            touchSuppressedHold = false;
+                            touchWakeSentTickMs = 0;
                         }
-                        bool cursorChanged = cursorVisChanged
+                        else if (lastReportedCurVis && (hasTouch || sinceTouchMs < 240))
+                        {
+                            // Windows clears CURSOR_SHOWING solely because InjectTouchInput is active.
+                            // Hold reported visibility=true so Android stays in Multi-Touch with keys hidden!
+                            effectiveCurVis = true;
+                            touchSuppressedHold = true;
+                            touchWakeSentTickMs = 0;
+                        }
+                        else if (touchSuppressedHold)
+                        {
+                            if (touchWakeSentTickMs == 0)
+                            {
+                                touchWakeSentTickMs = tickNow;
+                                _host._input.SendCursorWakeProbe();
+                                effectiveCurVis = true;
+                            }
+                            else if ((tickNow - touchWakeSentTickMs) < 95)
+                            {
+                                effectiveCurVis = true;
+                            }
+                            else
+                            {
+                                // Still hidden after wake probe -> game genuinely locked cursor back into 3D view!
+                                touchSuppressedHold = false;
+                                touchWakeSentTickMs = 0;
+                                effectiveCurVis = false;
+                            }
+                        }
+
+                        bool reportedVisChanged = effectiveCurVis != lastReportedCurVis;
+                        LastHostCursorVisible = effectiveCurVis;
+                        if (reportedVisChanged)
+                        {
+                            lastReportedCurVis = effectiveCurVis;
+                            if (_udpPeer != null)
+                            {
+                                try { _udpPeer.Send(UltraLinkProtocol.BuildKeepalivePacket(isAck: true, ConnId, 0, (byte)(effectiveCurVis ? 1 : 0))); }
+                                catch { }
+                            }
+                        }
+                        bool cursorChanged = (curState.Visible != lastCurVis)
                             || (curState.Visible && (curState.DrawX != lastCurX || curState.DrawY != lastCurY || curState.Handle != lastCurHandle));
                         if (cursorChanged)
                         {

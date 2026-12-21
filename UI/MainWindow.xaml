@@ -8,14 +8,13 @@
         MinWidth="960" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
+        Background="{DynamicResource BgWindowBrush}"
         FontFamily="Microsoft YaHei UI, Segoe UI">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="48"
                             CornerRadius="12"
-                            GlassFrameThickness="0"
+                            GlassFrameThickness="1"
                             ResizeBorderThickness="6"
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
@@ -477,13 +476,14 @@
                                        VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <Border x:Name="track" Width="42" Height="24" CornerRadius="12" Background="#CBD5E1">
                                 <Border x:Name="thumb" Width="18" Height="18" CornerRadius="9" Background="#FFFFFF"
-                                        HorizontalAlignment="Left" Margin="3,0,0,0">
+                                        BorderBrush="#220F172A" BorderThickness="0.6"
+                                        HorizontalAlignment="Left" Margin="3,0,0,0" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform>
-                                        <TranslateTransform x:Name="thumbSlide" X="0"/>
+                                        <TransformGroup>
+                                            <ScaleTransform x:Name="thumbScale" ScaleX="1" ScaleY="1"/>
+                                            <TranslateTransform x:Name="thumbSlide" X="0"/>
+                                        </TransformGroup>
                                     </Border.RenderTransform>
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.22"/>
-                                    </Border.Effect>
                                 </Border>
                             </Border>
                             <ContentPresenter x:Name="cp" Margin="8,0,0,0" VerticalAlignment="Center"/>
@@ -496,8 +496,8 @@
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="thumbSlide" Storyboard.TargetProperty="X" To="18" Duration="0:0:0.18">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            <DoubleAnimation Storyboard.TargetName="thumbSlide" Storyboard.TargetProperty="X" To="18" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction><QuinticEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
@@ -505,9 +505,25 @@
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="thumbSlide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.18">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            <DoubleAnimation Storyboard.TargetName="thumbSlide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction><QuinticEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                             </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="thumbScale" Storyboard.TargetProperty="ScaleX" To="1.18" Duration="0:0:0.08"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="thumbScale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.14"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -689,13 +705,10 @@
         </Style>
     </Window.Resources>
 
-    <!-- Root Rounded Window Container -->
-    <Border x:Name="RootBorder" Margin="6" CornerRadius="14"
+    <!-- Root Hardware-Accelerated Window Container (Native Win11 DWM Rounded Corners + GPU Shadow!) -->
+    <Border x:Name="RootBorder" Margin="0" CornerRadius="0"
             Background="{DynamicResource BgWindowBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.14" Color="#0F172A"/>
-        </Border.Effect>
 
         <Grid ClipToBounds="True">
             <Grid.RowDefinitions>
@@ -1787,8 +1800,8 @@
                                                       Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round"
                                                       Width="19" Height="19" Stretch="Uniform" Margin="0,0,14,0"/>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="开机自动启动" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="登录 Windows 时自动在后台启动被控与异地 VPN 引擎" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="开机自动启动（最高优先级守护）" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <TextBlock Text="电脑开机未登入系统前即后台静默自启（无弹窗），支持手机远控解锁锁屏" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                             </StackPanel>
                                             <CheckBox x:Name="SwLaunchOnStartup" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right" Click="SwLaunchOnStartup_Click"/>

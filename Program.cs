@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media.Animation;
 using MoonShineLink.Config;
 using MoonShineLink.Services;
 using MoonShineLink.UI;
@@ -71,6 +72,25 @@ public static class Program
             return RunExportQr(args[1]);
         }
 
+        if (args.Any(a => string.Equals(a, "--service", StringComparison.OrdinalIgnoreCase)))
+        {
+            return PreLoginWindowsService.RunAsWindowsService();
+        }
+
+        if (args.Any(a => string.Equals(a, "--service-host", StringComparison.OrdinalIgnoreCase)))
+        {
+            string? customDataDir = null;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--data-dir", StringComparison.OrdinalIgnoreCase))
+                {
+                    customDataDir = args[i + 1];
+                    break;
+                }
+            }
+            return RunServiceHostAsync(customDataDir).GetAwaiter().GetResult();
+        }
+
         if (args.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase)))
         {
             return RunHeadlessAsync().GetAwaiter().GetResult();
@@ -132,6 +152,126 @@ public static class Program
         return 0;
     }
 
+    private static string YieldFlagPath => Path.Combine(ServiceConfigBridge.SharedDir, "service-yield.flag");
+    private static string StreamingLockPath => Path.Combine(ServiceConfigBridge.SharedDir, "service-streaming.lock");
+
+    /// <summary>
+    /// LocalSystem pre-login streaming worker spawned in the active console session by NovaLinkService.
+    /// Captures Winlogon Lock Screen / UAC / Default desktop so the phone can unlock Windows before login!
+    /// Gracefully yields to the interactive user tray app once the user logs in and no remote stream is active.
+    /// </summary>
+    private static async Task<int> RunServiceHostAsync(string? customDataDir)
+    {
+        try { Directory.CreateDirectory(ServiceConfigBridge.SharedDir); } catch { }
+        try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
+
+        using var hostOwnerMutex = new Mutex(true, PreLoginWindowsService.GlobalHostOwnerMutex, out bool ownsHost);
+        if (!ownsHost) return 0;
+
+        string dataDir = !string.IsNullOrWhiteSpace(customDataDir)
+            ? customDataDir
+            : ServiceConfigBridge.LoadSavedUserDataDirectory();
+
+        var settings = new SettingsStore(dataDir);
+        string logPath = Path.Combine(ServiceConfigBridge.SharedDir, "service-host.log");
+        void Log(string msg)
+        {
+            try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss}] [ServiceHost] {msg}\r\n", Encoding.UTF8); }
+            catch { }
+        }
+
+        using var job = new ChildProcessJobObject();
+        var extractor = new EmbeddedRuntimeExtractor(settings, Log);
+        try { extractor.EnsureExtracted(); } catch { }
+
+        using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
+        using var wan = new WanDirectEngine(settings, Log);
+        sunshine.NativeHost.AttachUdpTransport(wan);
+        using var discovery = new LanDiscoveryService(settings, sunshine, Log);
+        var transfers = new FileTransferService(settings, Log);
+        await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log);
+
+        try
+        {
+            await sunshine.StartAsync();
+            wan.StartHost();
+            discovery.Start();
+            await coordinator.StartAsync();
+            Log($"锁屏前后台守护宿主就绪: 设备码={settings.Current.FormattedDeviceId}");
+
+            while (true)
+            {
+                bool active = sunshine.NativeHost.HasActiveSession;
+                try
+                {
+                    if (active)
+                    {
+                        File.WriteAllText(StreamingLockPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+                    }
+                    else if (File.Exists(StreamingLockPath))
+                    {
+                        File.Delete(StreamingLockPath);
+                    }
+                }
+                catch { }
+
+                // Yield smoothly to interactive user UI once no remote stream is active!
+                if (!active && File.Exists(YieldFlagPath))
+                {
+                    Log("检测到用户会话接管请求，正在平滑交接端口给托盘主程序...");
+                    break;
+                }
+                await Task.Delay(150);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"服务宿主异常: {ex.Message}");
+        }
+        finally
+        {
+            try { if (File.Exists(StreamingLockPath)) File.Delete(StreamingLockPath); } catch { }
+            try { hostOwnerMutex.ReleaseMutex(); } catch { }
+        }
+        return 0;
+    }
+
+    private static Mutex? AcquireHostOwnerFromServiceHost(bool startInTray)
+    {
+        try
+        {
+            Directory.CreateDirectory(ServiceConfigBridge.SharedDir);
+            // If user just unlocked Windows remotely via phone, wait quietly while the unlock stream is still active!
+            if (startInTray)
+            {
+                while (File.Exists(StreamingLockPath))
+                {
+                    var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(StreamingLockPath);
+                    if (age.TotalSeconds > 6) break;
+                    Thread.Sleep(500);
+                }
+            }
+
+            // Ask any idle --service-host to yield ports cleanly before we start listeners
+            try { File.WriteAllText(YieldFlagPath, Environment.ProcessId.ToString()); } catch { }
+
+            for (int i = 0; i < 25; i++)
+            {
+                var m = new Mutex(true, PreLoginWindowsService.GlobalHostOwnerMutex, out bool created);
+                if (created)
+                {
+                    try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
+                    return m;
+                }
+                m.Dispose();
+                Thread.Sleep(120);
+            }
+            try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
+        }
+        catch { }
+        return null;
+    }
+
     private static int RunWpfApp(bool noElevate = false, bool startInTray = false)
     {
         var settings = new SettingsStore();
@@ -187,6 +327,7 @@ public static class Program
         }
         using var ownedMutex = mutex;
 
+        using var globalHostOwnerMutex = AcquireHostOwnerFromServiceHost(startInTray);
         CleanupOtherMoonShineInstances();
 
         using var showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
@@ -234,6 +375,13 @@ public static class Program
         var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log);
 
         var cts = new CancellationTokenSource();
+        try
+        {
+            Timeline.DesiredFrameRateProperty.OverrideMetadata(
+                typeof(Timeline),
+                new FrameworkPropertyMetadata { DefaultValue = 120 });
+        }
+        catch { }
         var app = new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
@@ -350,12 +498,20 @@ public static class Program
     private static void CleanupOtherMoonShineInstances()
     {
         int myPid = Environment.ProcessId;
+        int mySession = Process.GetCurrentProcess().SessionId;
         try
         {
             foreach (var proc in Process.GetProcessesByName("MoonShineLink"))
             {
                 if (proc.Id == myPid) continue;
-                try { proc.Kill(entireProcessTree: true); proc.WaitForExit(1500); } catch { }
+                try
+                {
+                    // CRITICAL: Never kill the Session 0 Windows Service supervisor (NovaLinkService)!
+                    if (proc.SessionId == 0 || proc.SessionId != mySession) { proc.Dispose(); continue; }
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(1500);
+                }
+                catch { }
                 proc.Dispose();
             }
             // Terminate any leftover legacy v6 easytier-core / sunshine / frpc processes

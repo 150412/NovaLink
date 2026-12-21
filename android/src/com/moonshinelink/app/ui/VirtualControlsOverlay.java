@@ -485,9 +485,9 @@ public class VirtualControlsOverlay extends FrameLayout {
         addView(modal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         modal.bringToFront();
         modal.setAlpha(0f);
-        modal.setTranslationY(dp(22));
-        modal.animate().alpha(1f).translationY(0f).setDuration(190)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        modal.setTranslationY(dp(20));
+        modal.animate().withLayer().alpha(1f).translationY(0f).setDuration(200)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)).start();
     }
 
     private void dismissStudioModalImmediate() {
@@ -503,8 +503,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             final View closing = activeStudioModal;
             activeStudioModal = null;
             closing.animate().cancel();
-            closing.animate().alpha(0f).translationY(dp(18)).setDuration(140)
-                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+            closing.animate().withLayer().alpha(0f).translationY(dp(16)).setDuration(145)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0.0f, 1.0f, 1.0f))
                     .withEndAction(() -> removeView(closing)).start();
         }
     }

@@ -117,8 +117,14 @@ Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; Icon
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsAdminInstallMode
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "NovaLink"; Flags: deletevalue; Check: IsAdminInstallMode
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "MoonShineLink"; Flags: deletevalue uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"; ValueType: dword; ValueName: "SoftwareSASGeneration"; ValueData: "3"; Tasks: autostart; Check: IsAdminInstallMode
 
 [Run]
+Filename: "sc.exe"; Parameters: "stop NovaLinkService"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "delete NovaLinkService"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "create NovaLinkService binPath= ""\""{app}\{#MyAppExeName}\"" --service"" start= auto obj= LocalSystem DisplayName= ""星驰远控 NovaLink 锁屏前后台守护服务"""; StatusMsg: "正在安装开机最高优先级锁屏守护服务..."; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "failure NovaLinkService reset= 0 actions= restart/3000/restart/5000/restart/10000"; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "start NovaLinkService"; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""NovaLinkAutoStart"" /F"; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "schtasks.exe"; Parameters: "/Create /TN ""NovaLinkAutoStart"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\{#MyAppExeName}\"" --tray"" /F"; StatusMsg: "正在配置开机静默自启任务..."; Flags: runhidden; Tasks: autostart; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-UltraLink-UDP"""; Flags: runhidden; Tasks: firewall; Check: IsAdminInstallMode
@@ -130,6 +136,8 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""NovaLink-Ul
 Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "sc.exe"; Parameters: "stop NovaLinkService"; Flags: runhidden; RunOnceId: "StopNovaLinkSvc"; Check: IsAdminInstallMode
+Filename: "sc.exe"; Parameters: "delete NovaLinkService"; Flags: runhidden; RunOnceId: "DelNovaLinkSvc"; Check: IsAdminInstallMode
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""NovaLinkAutoStart"" /F"; Flags: runhidden; RunOnceId: "DelAutoStartTask"; Check: IsAdminInstallMode
 Filename: "taskkill"; Parameters: "/F /IM MoonShineLink.exe"; Flags: runhidden; RunOnceId: "KillNovaLinkOnUninstall"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""NovaLink-App-Allow"""; Flags: runhidden; RunOnceId: "DelFwApp"; Check: IsAdminInstallMode
@@ -141,7 +149,8 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
-  // Gracefully terminate any running MoonShineLink / NovaLink instance before replacing files
+  // Gracefully stop pre-login service and any running MoonShineLink / NovaLink instance before replacing files
+  Exec('sc.exe', 'stop NovaLinkService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM MoonShineLink.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(300);
   Result := '';

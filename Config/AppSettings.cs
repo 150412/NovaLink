@@ -205,10 +205,17 @@ public sealed class SettingsStore
     public string SettingsFilePath { get; }
     public AppSettings Current { get; private set; }
 
-    public SettingsStore()
+    public SettingsStore(string? customDataDir = null)
     {
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        DataDirectory = Path.Combine(localAppData, "MoonShineLink");
+        if (!string.IsNullOrWhiteSpace(customDataDir))
+        {
+            DataDirectory = customDataDir;
+        }
+        else
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            DataDirectory = Path.Combine(localAppData, "MoonShineLink");
+        }
         RuntimeDirectory = Path.Combine(DataDirectory, "runtime", "v2");
         SunshineConfigDirectory = Path.Combine(DataDirectory, "sunshine-config");
         SettingsFilePath = Path.Combine(DataDirectory, "settings.json");
@@ -219,6 +226,7 @@ public sealed class SettingsStore
 
         Current = LoadOrCreate();
         try { Directory.CreateDirectory(Current.EffectiveReceiveFolder); } catch { }
+        MoonShineLink.Services.ServiceConfigBridge.SaveCurrentUserDataDirectory(DataDirectory);
     }
 
     private AppSettings LoadOrCreate()

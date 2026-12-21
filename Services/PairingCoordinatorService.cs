@@ -187,16 +187,31 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             switch (act)
             {
                 case "lock": SystemIntegrationService.LockLocalWorkstation(); return JsonResp(200, new { ok = true, message = "已锁定被控端屏幕" });
+                case "cad": return JsonResp(200, new { ok = DesktopSwitcher.TrySendCtrlAltDel(), message = "已发送 Ctrl+Alt+Del 安全解锁指令" });
                 case "mute": return JsonResp(200, new { ok = SystemIntegrationService.SetHostSpeakerMute(true), message = "被控端已静音" });
                 case "unmute": return JsonResp(200, new { ok = SystemIntegrationService.SetHostSpeakerMute(false), message = "被控端声音已恢复" });
                 case "privacy_on":
                 case "privacy_off":
                     bool en = act == "privacy_on";
                     _settings.Current.PrivacyBlackScreen = en;
-                    _settings.Current.DisplayMode = en ? "virtual_only" : "virtual_primary";
                     _settings.Save();
-                    _ = Task.Run(() => _sunshine.RestartAsync());
-                    return JsonResp(200, new { ok = true, message = en ? "已切换防窥黑屏模式" : "已恢复物理屏显示" });
+                    bool curtainOk = PrivacyCurtainOverlay.SetEnabled(en);
+                    if (!curtainOk)
+                    {
+                        _settings.Current.DisplayMode = en ? "virtual_only" : "virtual_primary";
+                        _settings.Save();
+                        _ = Task.Run(() => _sunshine.RestartAsync());
+                    }
+                    return JsonResp(200, new { ok = true, message = en ? "已开启 UU 级硬件防窥隐私屏（本地黑屏、远控清晰）" : "已关闭隐私屏，恢复本地显示" });
+                case "sleep":
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.SuspendLocalWorkstation(); });
+                    return JsonResp(200, new { ok = true, message = "被控端即将进入休眠" });
+                case "reboot":
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.RebootOrShutdown(reboot: true); });
+                    return JsonResp(200, new { ok = true, message = "被控端将在 3 秒后重启" });
+                case "shutdown":
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.RebootOrShutdown(reboot: false); });
+                    return JsonResp(200, new { ok = true, message = "被控端将在 3 秒后关机" });
                 default: return JsonResp(400, new { ok = false, error = "不支持的操作" });
             }
         }
@@ -929,6 +944,10 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     _log("[远程安全] 应客户端请求，立即锁定本机 Windows 屏幕");
                     SystemIntegrationService.LockLocalWorkstation();
                     return Results.Json(new { ok = true, message = "已锁定被控端屏幕" });
+                case "cad":
+                    bool cadOk = DesktopSwitcher.TrySendCtrlAltDel();
+                    _log($"[远程安全] 发送 Ctrl+Alt+Del 安全解锁指令: {(cadOk ? "已发送" : "需要后台服务权限")}");
+                    return Results.Json(new { ok = cadOk, message = cadOk ? "已发送 Ctrl+Alt+Del 指令" : "请在电脑端开启开机自启守护服务" });
                 case "mute":
                     bool muted = SystemIntegrationService.SetHostSpeakerMute(true);
                     _log($"[远程安全] 被控端扬声器静音: {(muted ? "已静音" : "尝试失败")}");
@@ -941,11 +960,28 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 case "privacy_off":
                     bool enablePriv = act == "privacy_on";
                     _settings.Current.PrivacyBlackScreen = enablePriv;
-                    _settings.Current.DisplayMode = enablePriv ? "virtual_only" : "virtual_primary";
                     _settings.Save();
-                    _ = Task.Run(() => _sunshine.RestartAsync());
-                    _log($"[远程安全] 隐私防窥模式切换: {(enablePriv ? "开启关闭物理屏" : "恢复物理屏显示")}");
-                    return Results.Json(new { ok = true, message = enablePriv ? "已切换防窥黑屏模式" : "已恢复物理屏显示" });
+                    bool curtainOk = PrivacyCurtainOverlay.SetEnabled(enablePriv);
+                    if (!curtainOk)
+                    {
+                        _settings.Current.DisplayMode = enablePriv ? "virtual_only" : "virtual_primary";
+                        _settings.Save();
+                        _ = Task.Run(() => _sunshine.RestartAsync());
+                    }
+                    _log($"[远程安全] UU 级硬件隐私防窥屏: {(enablePriv ? "已开启" : "已关闭")}");
+                    return Results.Json(new { ok = true, message = enablePriv ? "已开启防窥隐私屏（本地黑屏、远控清晰）" : "已关闭隐私屏，恢复本地显示" });
+                case "sleep":
+                    _log("[远程电源] 应客户端请求，进入休眠状态");
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.SuspendLocalWorkstation(); });
+                    return Results.Json(new { ok = true, message = "被控端即将进入休眠" });
+                case "reboot":
+                    _log("[远程电源] 应客户端请求，3 秒后重启电脑");
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.RebootOrShutdown(reboot: true); });
+                    return Results.Json(new { ok = true, message = "被控端将在 3 秒后重启" });
+                case "shutdown":
+                    _log("[远程电源] 应客户端请求，3 秒后关闭电脑");
+                    _ = Task.Run(async () => { await Task.Delay(350); SystemIntegrationService.RebootOrShutdown(reboot: false); });
+                    return Results.Json(new { ok = true, message = "被控端将在 3 秒后关机" });
                 default:
                     return Results.Json(new { ok = false, error = $"不支持的操作: {act}" }, statusCode: 400);
             }

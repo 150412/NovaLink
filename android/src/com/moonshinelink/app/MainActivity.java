@@ -267,10 +267,10 @@ public class MainActivity extends Activity {
         closingApp = true;
         if (rootStack != null) {
             rootStack.animate().cancel();
-            rootStack.animate()
-                    .scaleX(0.94f).scaleY(0.94f).alpha(0f)
-                    .setDuration(170)
-                    .setInterpolator(new AccelerateInterpolator())
+            rootStack.animate().withLayer()
+                    .scaleX(0.95f).scaleY(0.95f).alpha(0f)
+                    .setDuration(160)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                     .withEndAction(() -> {
                         finish();
                         overridePendingTransition(0, R.anim.app_close_exit);
@@ -297,10 +297,10 @@ public class MainActivity extends Activity {
         buildUi();
         if (rootStack != null) {
             rootStack.setAlpha(0f);
-            rootStack.setScaleX(0.96f);
-            rootStack.setScaleY(0.96f);
-            rootStack.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+            rootStack.setScaleX(0.965f);
+            rootStack.setScaleY(0.965f);
+            rootStack.post(() -> rootStack.animate().withLayer().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start());
         }
         if (Build.VERSION.SDK_INT >= 33) {
             backInvokedCallback = this::handleBackNavigation;
@@ -534,8 +534,8 @@ public class MainActivity extends Activity {
                     float startX = (idx > prevTab) ? dp(24) : -dp(24);
                     pages[i].setTranslationX(startX);
                     pages[i].setAlpha(0f);
-                    pages[i].animate().translationX(0f).alpha(1f)
-                            .setDuration(220).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    pages[i].animate().withLayer().translationX(0f).alpha(1f)
+                            .setDuration(210).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
                 } else {
                     pages[i].setTranslationX(0f);
                     pages[i].setAlpha(1f);
@@ -1105,8 +1105,8 @@ public class MainActivity extends Activity {
         detailOverlay.setScaleX(0.98f);
         detailOverlay.setScaleY(0.98f);
         detailOverlay.setAlpha(0f);
-        detailOverlay.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        detailOverlay.animate().withLayer().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(230).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
         renderDetailQuickLaunchApps(null);
         fetchPcQuickLaunchAppsAsync(ep);
     }
@@ -1114,8 +1114,8 @@ public class MainActivity extends Activity {
     private void closeDeviceDetail() {
         detailDevice = null;
         detailOverlay.animate().cancel();
-        detailOverlay.animate().translationX(dp(32)).alpha(0f)
-                .setDuration(170).setInterpolator(new AccelerateInterpolator())
+        detailOverlay.animate().withLayer().translationX(dp(30)).alpha(0f)
+                .setDuration(165).setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withEndAction(() -> {
                     if (detailDevice == null) {
                         detailOverlay.setVisibility(View.GONE);
@@ -1681,10 +1681,10 @@ public class MainActivity extends Activity {
         buildUi();
         if (rootStack != null) {
             rootStack.setAlpha(0f);
-            rootStack.setScaleX(0.96f);
-            rootStack.setScaleY(0.96f);
-            rootStack.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).start();
+            rootStack.setScaleX(0.965f);
+            rootStack.setScaleY(0.965f);
+            rootStack.post(() -> rootStack.animate().withLayer().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start());
         }
         if (Build.VERSION.SDK_INT >= 33) {
             backInvokedCallback = this::handleBackNavigation;
