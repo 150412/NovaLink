@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         public string DeviceCode { get; set; } = "";
         public string SunshineCertUuid { get; set; } = "";
         public bool IsOnline { get; set; }
+        public bool IsStreamingNow { get; set; }
         public bool IsSelf { get; set; }
         public bool IsPc => OsType.Contains("Win", StringComparison.OrdinalIgnoreCase)
                             || OsType.Contains("PC", StringComparison.OrdinalIgnoreCase)
@@ -118,7 +119,9 @@ public partial class MainWindow : Window
         _coordinator.DevicesUpdated += () => Dispatcher.BeginInvoke(() => _ = RefreshAllDevicesAsync());
         _coordinator.PasscodeAutoRotated += () => Dispatcher.BeginInvoke(RefreshAssistPasscodeDisplay);
         _coordinator.VirtualDisplayStateChanged += () => Dispatcher.BeginInvoke(RefreshDisplayUi);
-        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); });
+        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); if (_currentPage == 1) RenderDevicesAndHomeUi(); });
+        _sunshine.ClientConnected += () => Dispatcher.BeginInvoke(() => { UpdateControlledHeroUi(); RenderDevicesAndHomeUi(); });
+        _sunshine.ClientDisconnected += () => Dispatcher.BeginInvoke(() => { UpdateControlledHeroUi(); RenderDevicesAndHomeUi(); });
         _wan.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
 
         ApplyTheme(string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase));
@@ -830,19 +833,55 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e) => CopyInviteToClipboard();
+    private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e)
+    {
+        var dev = _heroDevice;
+        if (dev != null && !dev.IsSelf)
+        {
+            string val = !string.IsNullOrWhiteSpace(dev.DeviceCode) ? dev.DeviceCode : dev.Address;
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                try { System.Windows.Clipboard.SetText(val); } catch { }
+                AppendLog($"已复制远程电脑标识：{val}");
+            }
+            return;
+        }
+        CopyInviteToClipboard();
+    }
+
+    private void HeroCopyCodeMenu_Click(object sender, RoutedEventArgs e) => HeroCopyCode_Click(sender, null!);
+
+    private async void HeroConnectRemote_Click(object sender, RoutedEventArgs e)
+    {
+        var dev = _heroDevice;
+        if (dev != null && !dev.IsSelf && dev.IsPc)
+        {
+            string savedPwd = "";
+            if (!string.IsNullOrWhiteSpace(dev.DeviceCode) && _settings.Current.RememberedPasswords.TryGetValue(dev.DeviceCode, out var p1)) savedPwd = p1;
+            else if (!string.IsNullOrWhiteSpace(dev.Address) && _settings.Current.RememberedPasswords.TryGetValue(dev.Address, out var p2)) savedPwd = p2;
+            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, savedPwd);
+        }
+        else
+        {
+            SwitchPage(2);
+        }
+    }
+
+    private void QuickGoAssist_Click(object sender, RoutedEventArgs e) => SwitchPage(2);
 
     private async void HeroPreview_Click(object sender, MouseButtonEventArgs e)
     {
         var dev = _heroDevice;
         if (dev != null && !dev.IsSelf && dev.IsPc)
         {
-            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, "");
+            string savedPwd = "";
+            if (!string.IsNullOrWhiteSpace(dev.DeviceCode) && _settings.Current.RememberedPasswords.TryGetValue(dev.DeviceCode, out var p1)) savedPwd = p1;
+            else if (!string.IsNullOrWhiteSpace(dev.Address) && _settings.Current.RememberedPasswords.TryGetValue(dev.Address, out var p2)) savedPwd = p2;
+            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, savedPwd);
         }
         else
         {
             SwitchPage(2);
-            QrAssistCard.Visibility = Visibility.Visible;
         }
     }
 
@@ -1044,17 +1083,38 @@ public partial class MainWindow : Window
 
     private void UpdateHomeP2pSummaryUi()
     {
+        var dev = _heroDevice;
         if (LblHeroQuickCode != null)
         {
-            var dev = _heroDevice;
-            string code = dev != null && !string.IsNullOrEmpty(dev.DeviceCode)
-                ? (dev.DeviceCode.Length == 9 ? $"{dev.DeviceCode[..3]} {dev.DeviceCode[3..6]} {dev.DeviceCode[6..9]}" : dev.DeviceCode)
-                : _settings.Current.FormattedDeviceId;
-            LblHeroQuickCode.Text = $"识别码 {code}";
+            if (dev != null && !dev.IsSelf)
+            {
+                if (!string.IsNullOrWhiteSpace(dev.DeviceCode))
+                {
+                    string c = dev.DeviceCode.Length == 9
+                        ? $"{dev.DeviceCode[..3]} {dev.DeviceCode[3..6]} {dev.DeviceCode[6..9]}"
+                        : dev.DeviceCode;
+                    LblHeroQuickCode.Text = $"{AppI18n.T("识别码")} {c}";
+                }
+                else
+                {
+                    LblHeroQuickCode.Text = string.IsNullOrWhiteSpace(dev.Address) ? "—" : dev.Address;
+                }
+            }
+            else
+            {
+                LblHeroQuickCode.Text = "—";
+            }
         }
         if (LblHeroVpnTag != null)
         {
-            LblHeroVpnTag.Text = $" · {_wan.StatusBadgeText}";
+            if (dev != null && !dev.IsSelf)
+            {
+                LblHeroVpnTag.Text = !string.IsNullOrWhiteSpace(dev.Address) ? $" · {dev.Address}" : "";
+            }
+            else
+            {
+                LblHeroVpnTag.Text = "";
+            }
         }
     }
 
@@ -1146,9 +1206,10 @@ public partial class MainWindow : Window
     private List<DeviceCardModel> BuildUnifiedDeviceList()
     {
         var list = new List<DeviceCardModel>();
+        var localIps = CollectLocalHostAddresses();
         string primaryIp = LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() ?? "127.0.0.1";
 
-        // 1. Self PC
+        // 1. Self PC (shown in All Devices management, strictly excluded from PageHome & Screen Wall)
         list.Add(new DeviceCardModel
         {
             Id = "self",
@@ -1158,53 +1219,94 @@ public partial class MainWindow : Window
             Version = $"v{AppSettings.AppVersionString}",
             Address = primaryIp,
             DeviceCode = _settings.Current.DeviceId,
-            IsOnline = _sunshine.IsReady,
+            IsOnline = _sunshine.IsReady || _sunshine.IsRunning,
             IsSelf = true,
             LastSeenUtc = DateTime.UtcNow
         });
 
-        // 2. Other discovered LAN PCs
-        foreach (var h in _lanHosts.Where(x => !x.IsSelf))
+        // 2. Other discovered LAN PCs (strictly excluding this local PC)
+        foreach (var h in _lanHosts.Where(x => !x.IsSelf && !IsLocalMachineTarget(x.LanIp, x.DeviceId, localIps)))
         {
             if (list.Any(x => !string.IsNullOrEmpty(h.DeviceId) && x.DeviceCode == h.DeviceId)) continue;
             list.Add(new DeviceCardModel
             {
-                Id = "lan_" + h.DeviceId,
-                Name = h.HostName,
+                Id = "lan_" + (string.IsNullOrEmpty(h.DeviceId) ? h.LanIp : h.DeviceId),
+                Name = string.IsNullOrWhiteSpace(h.HostName) ? h.LanIp : h.HostName,
                 OsType = "Windows",
                 Version = "局域网",
                 Address = h.LanIp,
                 DeviceCode = h.DeviceId,
-                IsOnline = h.SunshineReady,
+                IsOnline = true,
                 LastSeenUtc = DateTime.UtcNow
             });
         }
 
-        // 3. Persisted KnownDevices (phones & previously paired clients)
+        // 2b. Manually added other PCs from Screen Wall hosts (excluding local PC)
+        foreach (var sw in _settings.Current.ScreenWallHosts)
+        {
+            if (sw == null || string.IsNullOrWhiteSpace(sw.Host)) continue;
+            if (IsLocalMachineTarget(sw.Host, sw.DeviceId, localIps)) continue;
+            if (list.Any(x => string.Equals(x.Address, sw.Host, StringComparison.OrdinalIgnoreCase)
+                              || (!string.IsNullOrEmpty(sw.DeviceId) && x.DeviceCode == sw.DeviceId))) continue;
+            list.Add(new DeviceCardModel
+            {
+                Id = "wall_" + sw.Host,
+                Name = string.IsNullOrWhiteSpace(sw.Name) ? sw.Host : sw.Name,
+                OsType = "Windows",
+                Version = "已添加",
+                Address = sw.Host,
+                DeviceCode = sw.DeviceId ?? "",
+                IsOnline = false,
+                LastSeenUtc = DateTime.UtcNow.AddMinutes(-10)
+            });
+        }
+
+        // 3. Persisted KnownDevices (paired/connected phones, tablets & previously connected remote PCs)
+        bool activeStreaming = _sunshine.IsClientStreaming;
+        string activeCid = _sunshine.ActiveClientId ?? "";
+        string activeCname = _sunshine.ActiveClientName ?? "";
+
         var usedUuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kd in _settings.Current.KnownDevices)
         {
-            if (list.Any(x => !string.IsNullOrEmpty(kd.DeviceCode) && x.DeviceCode == kd.DeviceCode)) continue;
+            if (kd == null || string.IsNullOrWhiteSpace(kd.Name)) continue;
+            bool kdIsPc = (kd.OsType ?? "").Contains("Win", StringComparison.OrdinalIgnoreCase)
+                          || (kd.OsType ?? "").Contains("PC", StringComparison.OrdinalIgnoreCase)
+                          || (kd.OsType ?? "").Contains("Mac", StringComparison.OrdinalIgnoreCase)
+                          || (kd.OsType ?? "").Contains("Linux", StringComparison.OrdinalIgnoreCase);
+            if (kdIsPc && IsLocalMachineTarget(kd.LastIp, kd.DeviceCode, localIps)) continue;
+            if (!string.IsNullOrEmpty(kd.DeviceCode) && list.Any(x => x.DeviceCode == kd.DeviceCode)) continue;
+            if (kdIsPc && !string.IsNullOrEmpty(kd.LastIp) && list.Any(x => x.IsPc && string.Equals(x.Address, kd.LastIp, StringComparison.OrdinalIgnoreCase))) continue;
             if (!string.IsNullOrEmpty(kd.SunshineCertUuid)) usedUuids.Add(kd.SunshineCertUuid);
+
+            bool streamingMatch = activeStreaming && (
+                (!string.IsNullOrEmpty(activeCid) && string.Equals(kd.Id, activeCid, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(activeCname) && string.Equals(kd.Name, activeCname, StringComparison.OrdinalIgnoreCase)));
+            bool recentlyActive = (DateTime.UtcNow - kd.LastSeenUtc) < TimeSpan.FromMinutes(3);
+
             list.Add(new DeviceCardModel
             {
                 Id = kd.Id,
                 Name = kd.Name,
                 Remark = kd.Remark,
-                OsType = kd.OsType,
-                Version = kd.ClientVersion.StartsWith('v') ? kd.ClientVersion : "v" + kd.ClientVersion,
+                OsType = string.IsNullOrWhiteSpace(kd.OsType) ? "Android" : kd.OsType,
+                Version = string.IsNullOrWhiteSpace(kd.ClientVersion)
+                    ? $"v{AppSettings.AppVersionString}"
+                    : (kd.ClientVersion.StartsWith('v') ? kd.ClientVersion : "v" + kd.ClientVersion),
                 Address = kd.LastIp,
                 DeviceCode = kd.DeviceCode,
                 SunshineCertUuid = kd.SunshineCertUuid,
-                IsOnline = (DateTime.UtcNow - kd.LastSeenUtc) < TimeSpan.FromMinutes(15),
-                LastSeenUtc = kd.LastSeenUtc
+                IsOnline = streamingMatch || recentlyActive,
+                IsStreamingNow = streamingMatch,
+                LastSeenUtc = streamingMatch ? DateTime.UtcNow : kd.LastSeenUtc
             });
         }
 
-        // 4. Any Sunshine paired clients not yet in KnownDevices
+        // 4. Any paired clients not yet in KnownDevices
         foreach (var pc in _pairedClients)
         {
             if (usedUuids.Contains(pc.Uuid)) continue;
+            if (list.Any(x => string.Equals(x.Id, pc.Uuid, StringComparison.OrdinalIgnoreCase))) continue;
             string cleanName = pc.Name.StartsWith("MoonShine-", StringComparison.OrdinalIgnoreCase)
                 ? pc.Name["MoonShine-".Length..]
                 : pc.Name;
@@ -1237,17 +1339,22 @@ public partial class MainWindow : Window
 
         // KPI Updates
         KpiAllDevices.Text = total.ToString();
-        KpiAllDevicesSub.Text = $"{pcs} 台电脑 · {mobiles} 台手机";
+        KpiAllDevicesSub.Text = AppI18n.ActiveLang switch
+        {
+            AppI18n.LangEn => $"{pcs} PCs · {mobiles} Phones",
+            AppI18n.LangZhTw => $"{pcs} 台電腦 · {mobiles} 台手機",
+            AppI18n.LangJa => $"PC {pcs}台 · モバイル {mobiles}台",
+            _ => $"{pcs} 台电脑 · {mobiles} 台手机"
+        };
         KpiOnlineDevices.Text = online.ToString();
         KpiPcDevices.Text = pcs.ToString();
         KpiMobileDevices.Text = mobiles.ToString();
 
-        var pcList = all.Where(d => d.IsPc).ToList();
-        if (_heroDevice == null || !pcList.Any(d => d.Id == _heroDevice.Id))
-        {
-            _heroDevice = pcList.FirstOrDefault();
-        }
-        RenderSidebarMyDevices(pcList);
+        // PageHome & Sidebar「我的设备」ONLY show OTHER PCs (strictly excluding this local PC!)
+        var remotePcList = all.Where(d => d.IsPc && !d.IsSelf).ToList();
+        _heroDevice = (_heroDevice != null ? remotePcList.FirstOrDefault(d => d.Id == _heroDevice.Id) : null)
+                      ?? remotePcList.FirstOrDefault();
+        RenderSidebarMyDevices(remotePcList);
         RenderSelectedDeviceHero();
 
         // Device Management filtered list
@@ -1264,37 +1371,81 @@ public partial class MainWindow : Window
             return true;
         }).ToList();
 
+        // Always refresh _selectedDevice from fresh `all` list so online status & LastSeenUtc never go stale!
+        _selectedDevice = (_selectedDevice != null ? all.FirstOrDefault(d => d.Id == _selectedDevice.Id) : null)
+                          ?? all.FirstOrDefault();
+
         DeviceCardsWrap.Children.Clear();
         foreach (var dev in filtered)
         {
             DeviceCardsWrap.Children.Add(BuildDeviceCardElement(dev, width: 242));
         }
 
-        if (_selectedDevice == null || !all.Any(d => d.Id == _selectedDevice.Id))
-        {
-            _selectedDevice = all.FirstOrDefault();
-        }
         HighlightFilterPills();
         RenderDeviceDetailDrawer();
     }
 
-    private void RenderSidebarMyDevices(List<DeviceCardModel>? pcs = null)
+    private void RenderSidebarMyDevices(List<DeviceCardModel>? remotePcs = null)
     {
         if (SidebarMyDevicesPanel == null) return;
-        pcs ??= BuildUnifiedDeviceList().Where(d => d.IsPc).ToList();
-        if (_heroDevice == null || !pcs.Any(d => d.Id == _heroDevice.Id))
-        {
-            _heroDevice = pcs.FirstOrDefault();
-        }
+        remotePcs ??= BuildUnifiedDeviceList().Where(d => d.IsPc && !d.IsSelf).ToList();
+        _heroDevice = (_heroDevice != null ? remotePcs.FirstOrDefault(d => d.Id == _heroDevice.Id) : null)
+                      ?? remotePcs.FirstOrDefault();
 
         SidebarMyDevicesPanel.Children.Clear();
         var activeBg = (System.Windows.Media.Brush)Resources["SidebarActiveBrush"];
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
         var textPrimary = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+        var textSecondary = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
         var onlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
         var offlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 178, 193));
 
-        foreach (var pc in pcs)
+        // When no other PC is connected/discovered, show a clean "其他电脑" nav item leading to empty PageHome
+        if (remotePcs.Count == 0)
+        {
+            bool isSelected = _currentPage == 0;
+            var wrapper = new Grid { Margin = new Thickness(0, 1.5, 0, 1.5) };
+            if (isSelected)
+            {
+                wrapper.Children.Add(new Border
+                {
+                    Width = 3, Height = 18, CornerRadius = new CornerRadius(1.5), Background = accent,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(-10, 0, 0, 0)
+                });
+            }
+            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new Border
+            {
+                Width = 15, Height = 15, CornerRadius = new CornerRadius(3), Background = offlineIconBrush, Margin = new Thickness(0, 0, 10, 0),
+                Child = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M3,3 L7,3 L7,7 L3,7 Z M9,3 L13,3 L13,7 L9,7 Z M3,9 L7,9 L7,13 L3,13 Z M9,9 L13,9 L13,13 L9,13 Z"),
+                    Fill = System.Windows.Media.Brushes.White, Width = 9, Height = 9, Stretch = Stretch.Uniform,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = AppI18n.T("其他电脑"),
+                FontSize = 13,
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isSelected ? textPrimary : textSecondary,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var btn = new System.Windows.Controls.Button
+            {
+                Style = (Style)FindResource("UuNavBtn"),
+                Background = isSelected ? activeBg : System.Windows.Media.Brushes.Transparent,
+                Content = row
+            };
+            btn.Click += (_, _) => { SwitchPage(0); RenderSelectedDeviceHero(); };
+            wrapper.Children.Add(btn);
+            SidebarMyDevicesPanel.Children.Add(wrapper);
+            return;
+        }
+
+        foreach (var pc in remotePcs)
         {
             bool isSelected = _currentPage == 0 && _heroDevice != null && _heroDevice.Id == pc.Id;
             var wrapper = new Grid { Margin = new Thickness(0, 1.5, 0, 1.5) };
@@ -1314,7 +1465,6 @@ public partial class MainWindow : Window
             }
 
             var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            // Windows 4-pane square icon
             var winBadge = new Border
             {
                 Width = 15,
@@ -1366,26 +1516,38 @@ public partial class MainWindow : Window
     private void RenderSelectedDeviceHero()
     {
         var dev = _heroDevice;
-        if (dev == null || LblHeroDeviceName == null) return;
+        bool hasRemotePc = dev != null && !dev.IsSelf && dev.IsPc;
+        if (HomeEmptyRemoteState != null)
+            HomeEmptyRemoteState.Visibility = hasRemotePc ? Visibility.Collapsed : Visibility.Visible;
+        if (HomeRemoteDevicePanel != null)
+            HomeRemoteDevicePanel.Visibility = hasRemotePc ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasRemotePc || dev == null || LblHeroDeviceName == null) return;
 
         LblHeroDeviceName.Text = dev.Name;
         if (dev.IsOnline)
         {
             BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 255, 234));
-            LblHeroStatus.Text = "在线";
+            LblHeroStatus.Text = AppI18n.T("在线");
             LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
         }
         else
         {
             BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 239, 243));
-            LblHeroStatus.Text = "离线";
+            LblHeroStatus.Text = AppI18n.T("离线");
             LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
         }
 
-        BtnHeroEnterDesktop.Visibility = !dev.IsSelf && dev.IsPc ? Visibility.Visible : Visibility.Collapsed;
-        LblHeroPreviewHint.Text = dev.IsSelf
-            ? AppI18n.T($"NovaLink · {_sunshine.DetectedEncoderSummary} · 点击查看扫码连接")
-            : $"{dev.Address} · {(string.IsNullOrEmpty(dev.Remark) ? "点击封面进入 120Hz 远控" : dev.Remark)}";
+        // Never leak local PC's custom wallpaper onto another PC's card
+        if (HeroPreviewImage != null) HeroPreviewImage.Source = null;
+        if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Visible;
+        if (BtnPickCover != null) BtnPickCover.Visibility = Visibility.Collapsed;
+        if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Collapsed;
+
+        BtnHeroEnterDesktop.Visibility = Visibility.Visible;
+        string addrInfo = !string.IsNullOrWhiteSpace(dev.Address) ? dev.Address : dev.DeviceCode;
+        LblHeroPreviewHint.Text = string.IsNullOrEmpty(dev.Remark)
+            ? $"{addrInfo} · {AppI18n.T("点击封面进入 120Hz 远控")}"
+            : $"{addrInfo} · {dev.Remark}";
         UpdateHomeP2pSummaryUi();
     }
 
@@ -1553,9 +1715,10 @@ public partial class MainWindow : Window
             Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = width - 85
         });
+        string cardStatus = dev.IsStreamingNow ? "● 远控中" : (dev.IsOnline ? "● 在线" : "○ 离线");
         titleCol.Children.Add(new TextBlock
         {
-            Text = $"{(dev.IsOnline ? "● 在线" : "○ 离线")}  ·  {(dev.IsSelf ? "本机" : (dev.IsPc ? "电脑" : "手机"))}",
+            Text = $"{cardStatus}  ·  {(dev.IsSelf ? "本机" : (dev.IsPc ? "电脑" : "手机"))}",
             FontSize = 11.5,
             Foreground = dev.IsOnline
                 ? (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"]
@@ -1607,7 +1770,8 @@ public partial class MainWindow : Window
         if (d == null) return;
         LblDetailIcon.Text = d.IsPc ? "🖥" : "📱";
         LblDetailName.Text = d.Name;
-        LblDetailBadges.Text = $"{(d.IsOnline ? "● 在线" : "○ 离线")}  ·  {(d.IsSelf ? "当前本机" : (d.IsPc ? "电脑端" : "移动端"))}";
+        string detailStatus = d.IsStreamingNow ? "● 远控中" : (d.IsOnline ? "● 在线" : "○ 离线");
+        LblDetailBadges.Text = $"{detailStatus}  ·  {(d.IsSelf ? "当前本机" : (d.IsPc ? "电脑端" : "移动端"))}";
         LblDetailRemarkVal.Text = string.IsNullOrEmpty(d.Remark) ? "未设置" : d.Remark;
         LblDetailOsVal.Text = d.OsType;
         LblDetailVerVal.Text = d.Version;
@@ -1678,6 +1842,11 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(_selectedDevice.SunshineCertUuid))
         {
             await _sunshine.UnpairClientAsync(_selectedDevice.SunshineCertUuid);
+        }
+        if (_selectedDevice.Id.StartsWith("wall_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(_selectedDevice.Address))
+        {
+            _settings.Current.ScreenWallHosts.RemoveAll(x => string.Equals(x.Host, _selectedDevice.Address, StringComparison.OrdinalIgnoreCase));
+            _settings.Save();
         }
         _settings.RemoveKnownDevice(_selectedDevice.Id);
         _selectedDevice = null;
@@ -2236,6 +2405,21 @@ public partial class MainWindow : Window
             AppendLog($"[UltraLink v7] 直连成功 ({transport.RouteTag}, RTT={transport.InitialRttMs}ms)，启动 2K 120Hz 画面...");
 
             string title = !string.IsNullOrEmpty(cleanDevId) ? $"电脑 {cleanDevId}" : targetIp;
+            // Record this remote PC so it shows up cleanly in PageHome (我的设备) and All Devices (excluding local PC)
+            var localIps = CollectLocalHostAddresses();
+            if (!IsLocalMachineTarget(targetIp, cleanDevId, localIps))
+            {
+                _settings.UpsertKnownDevice(new KnownDeviceRecord
+                {
+                    Id = !string.IsNullOrEmpty(cleanDevId) ? $"pc_{cleanDevId}" : $"pc_{targetIp}",
+                    Name = title,
+                    OsType = "Windows",
+                    ClientVersion = AppSettings.AppVersionString,
+                    LastIp = targetIp,
+                    DeviceCode = cleanDevId
+                });
+                RenderDevicesAndHomeUi();
+            }
             var viewer = new RemoteViewerWindow(transport, auth ?? "", "", title, qualIdx)
             {
                 Owner = this

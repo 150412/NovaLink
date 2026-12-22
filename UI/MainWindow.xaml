@@ -1052,45 +1052,67 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Device Header Row: [在线] 云朵啊云朵 ⋮     [识别码 xxx xxx xxx] -->
+                                <!-- Empty State when NO OTHER PC is connected or discovered (never shows local PC!) -->
+                                <Border x:Name="HomeEmptyRemoteState" Style="{StaticResource GtCard}" Padding="36,68" Margin="0,6,0,0" Visibility="Visible">
+                                    <StackPanel HorizontalAlignment="Center" MaxWidth="460">
+                                        <Border Width="64" Height="64" CornerRadius="20" Background="{DynamicResource AccentSoftBrush}"
+                                                HorizontalAlignment="Center" Margin="0,0,0,18">
+                                            <Path Data="M2,3 L22,3 L22,16 L2,16 Z M8,20 L16,20 M12,16 L12,20"
+                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="30" Height="26" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Text="暂无其他电脑" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   HorizontalAlignment="Center"/>
+                                        <TextBlock Text="此处仅展示与控制其他远程电脑（不显示当前本机）。可在「开始协助」输入识别码连接，或在同一局域网启动 NovaLink 后点击刷新。"
+                                                   FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                                                   TextAlignment="Center" Margin="0,8,0,22" LineHeight="20"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Button Content="⚡ 连接其他电脑" Style="{StaticResource GtPrimaryBtn}" Padding="18,9" Margin="0,0,10,0" Click="QuickGoAssist_Click"/>
+                                            <Button Content="↻ 刷新局域网" Style="{StaticResource GtGhostBtn}" Padding="16,9" Click="RefreshAllDevices_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Remote PC Hero Workspace (ONLY visible when another PC exists; excludes local PC) -->
+                                <StackPanel x:Name="HomeRemoteDevicePanel" Visibility="Collapsed">
+                                <!-- Device Header Row: [在线] Remote PC ⋮     [识别码 / IP] [⚡ 发起远控] -->
                                 <Grid Margin="0,0,0,16">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border x:Name="BadgeHeroStatus" Background="#E8FFEA" CornerRadius="10" Padding="9,3" Margin="0,0,10,0" VerticalAlignment="Center">
                                             <TextBlock x:Name="LblHeroStatus" Text="在线" FontSize="11.5" FontWeight="SemiBold" Foreground="#00B42A"/>
                                         </Border>
-                                        <TextBlock x:Name="LblHeroDeviceName" Text="云朵啊云朵" FontSize="22" FontWeight="Bold"
+                                        <TextBlock x:Name="LblHeroDeviceName" Text="远程电脑" FontSize="22" FontWeight="Bold"
                                                    Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                                         <Button x:Name="BtnHeroMore" Style="{StaticResource ChromeBtn}" Width="30" Height="30" Margin="6,0,0,0"
                                                 ToolTip="设备快捷操作" Click="HeroMoreMenu_Click">
                                             <TextBlock Text="⋮" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                             <Button.ContextMenu>
                                                 <ContextMenu x:Name="HeroMoreMenu">
-                                                    <MenuItem Header="📋 复制识别码与密码" Click="CopyInvite_Click"/>
-                                                    <MenuItem Header="📱 显示手机扫码二维码" Click="QuickGoAssistQr_Click"/>
+                                                    <MenuItem Header="⚡ 发起 2K 120Hz 远控" Click="HeroConnectRemote_Click"/>
+                                                    <MenuItem Header="📺 前往屏幕墙实时监控" Click="QuickGoScreenWall_Click"/>
+                                                    <MenuItem Header="📋 复制对方识别码 / 地址" Click="HeroCopyCodeMenu_Click"/>
                                                     <Separator/>
                                                     <MenuItem x:Name="MenuHeroPrivacy" Header="🙈 切换防窥黑屏" Click="QuickTogglePrivacyMenu_Click"/>
                                                     <MenuItem x:Name="MenuHeroMute" Header="🔇 切换被控端静音" Click="QuickToggleMuteMenu_Click"/>
-                                                    <MenuItem Header="🔒 立即锁定本机屏幕" Click="LockWorkstation_Click"/>
-                                                    <Separator/>
                                                     <MenuItem Header="🛡 查看异地 VPN 组网状态" Click="QuickGoTunnel_Click"/>
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                         </Button>
                                     </StackPanel>
 
-                                    <!-- Subtle Inline Device Code + VPN Quick Chip -->
+                                    <!-- Subtle Inline Remote Device Code + 1-Click Connect -->
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,6,0" Cursor="Hand"
-                                                ToolTip="点击复制识别码和密码" MouseLeftButtonUp="HeroCopyCode_Click">
+                                                BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,8,0" Cursor="Hand"
+                                                ToolTip="点击复制对方识别码 / 地址" MouseLeftButtonUp="HeroCopyCode_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock x:Name="LblHeroQuickCode" Text="识别码 000 000 000" FontSize="12" FontFamily="Consolas"
+                                                <TextBlock x:Name="LblHeroQuickCode" Text="—" FontSize="12" FontFamily="Consolas"
                                                            Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                                                <TextBlock x:Name="LblHeroVpnTag" Text=" · 直连就绪" FontSize="11.5"
+                                                <TextBlock x:Name="LblHeroVpnTag" Text="" FontSize="11.5"
                                                            Foreground="{DynamicResource AccentSoftTextBrush}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Border>
-                                        <Button Content="扫码" Style="{StaticResource GtGhostBtn}" Padding="10,5" FontSize="12" Click="QuickGoAssistQr_Click"/>
+                                        <Button Content="⚡ 发起远控" Style="{StaticResource GtPrimaryBtn}" Padding="14,6" FontSize="12" Click="HeroConnectRemote_Click"/>
                                     </StackPanel>
                                 </Grid>
 
@@ -1274,7 +1296,8 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 快速启动 SECTION (Exact UU Screenshot 1 Dashed Area!) -->
+                                <!-- 快速启动 SECTION (Hidden on remote PCs; kept for local Quick Launch storage) -->
+                                <StackPanel x:Name="HomeQuickLaunchSection" Visibility="Collapsed">
                                 <TextBlock Text="快速启动" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"
                                            Margin="0,22,0,10"/>
 
@@ -1297,6 +1320,8 @@
                                     <!-- Populated Quick Launch Tiles -->
                                     <WrapPanel x:Name="QuickLaunchWrapPanel" Visibility="Collapsed" Margin="14" Orientation="Horizontal"/>
                                 </Grid>
+                                </StackPanel>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
 

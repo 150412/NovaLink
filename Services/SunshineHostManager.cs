@@ -34,6 +34,8 @@ public sealed class SunshineHostManager : IDisposable
         get => _native.ActiveClientLabel;
         set => _native.ActiveClientLabel = value;
     }
+    public string ActiveClientId => _native.ActiveClientId;
+    public string ActiveClientName => _native.ActiveClientName;
     public string LastError => _native.LastError;
     public string DetectedEncoderSummary => _native.DetectedEncoderSummary;
 

@@ -294,6 +294,7 @@ public final class NativeStreamClient {
 
     public void startStream(
             String clientName,
+            String clientId,
             int width,
             int height,
             int fps,
@@ -318,6 +319,9 @@ public final class NativeStreamClient {
         JSONObject hello = new JSONObject();
         hello.put("auth", authToken);
         hello.put("clientName", clientName != null ? clientName : Build.MODEL);
+        if (clientId != null && !clientId.isEmpty()) hello.put("clientId", clientId);
+        hello.put("os", ClientIdentity.OS_NAME);
+        hello.put("version", ClientIdentity.APP_VERSION);
         hello.put("width", width);
         hello.put("height", height);
         hello.put("fps", fps);

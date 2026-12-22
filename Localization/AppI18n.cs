@@ -333,6 +333,16 @@ public static class AppI18n
         // Sidebar & Top Navigation
         ["我的设备"] = ("My Devices", "我的裝置", "マイデバイス"),
         ["我的电脑"] = ("This PC", "我的電腦", "このPC"),
+        ["其他电脑"] = ("Other PCs", "其他電腦", "他のPC"),
+        ["暂无其他电脑"] = ("No Other PCs Connected", "暫無其他電腦", "他のPCはありません"),
+        ["此处仅展示与控制其他远程电脑（不显示当前本机）。可在「开始协助」输入识别码连接，或在同一局域网启动 NovaLink 后点击刷新。"] = (
+            "This page displays and controls other remote PCs only (excludes this local PC). Enter a remote Device ID in Remote Assist, or start NovaLink on another LAN PC and click Refresh.",
+            "此處僅展示與控制其他遠端電腦（不顯示目前本機）。可在「開始協助」輸入識別碼連線，或在同一區域網路啟動 NovaLink 後點擊重新整理。",
+            "このページには他のリモートPCのみ表示されます（このPC本体は除外）。「接続を開始」から識別コードで接続するか、同一LAN上の他PCでNovaLinkを起動して更新してください。"),
+        ["⚡ 连接其他电脑"] = ("⚡ Connect Another PC", "⚡ 連線其他電腦", "⚡ 他のPCに接続"),
+        ["↻ 刷新局域网"] = ("↻ Scan LAN", "↻ 重新整理區域網路", "↻ LANスキャン"),
+        ["点击封面进入 120Hz 远控"] = ("Click banner to start 120Hz remote control", "點擊封面進入 120Hz 遠控", "バナーをクリックして120Hzリモート接続"),
+        ["识别码"] = ("ID", "識別碼", "ID"),
         ["全部设备"] = ("All Devices", "全部裝置", "すべてのデバイス"),
         ["屏幕墙"] = ("Screen Wall", "螢幕牆", "スクリーンウォール"),
         ["实时监控其他电脑的桌面状态（仅显示其他电脑，不显示本机屏幕）"] = (

@@ -123,6 +123,8 @@ public sealed class NativeStreamHost : IDisposable
     public string BoundVirtualDisplayName { get; private set; } = "";
     public DateTime? SessionStartedUtc => _activeSession?.StartedUtc;
     public string ActiveClientLabel { get; set; } = "";
+    public string ActiveClientId { get; private set; } = "";
+    public string ActiveClientName { get; private set; } = "";
     public string LastError { get; private set; } = "";
     public string DetectedEncoderSummary { get; private set; } = "检测中...";
 
@@ -720,6 +722,50 @@ public sealed class NativeStreamHost : IDisposable
         }
     }
 
+    private void RecordConnectedClient(string clientName, string? clientOs, string? clientVer, string? clientId, IPAddress? remoteIp)
+    {
+        try
+        {
+            string cleanName = string.IsNullOrWhiteSpace(clientName) ? "Android 手机" : clientName.Trim();
+            if (cleanName.StartsWith("MoonShine-", StringComparison.OrdinalIgnoreCase))
+                cleanName = cleanName["MoonShine-".Length..].Trim();
+            if (string.IsNullOrWhiteSpace(cleanName) || cleanName == "远程设备")
+                cleanName = "Android 手机";
+
+            string os = !string.IsNullOrWhiteSpace(clientOs)
+                ? clientOs.Trim()
+                : (cleanName.Contains("Windows", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("PC", StringComparison.OrdinalIgnoreCase)
+                    ? "Windows"
+                    : (cleanName.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("iPad", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("iOS", StringComparison.OrdinalIgnoreCase)
+                        ? "iOS" : "Android"));
+
+            string ipStr = "";
+            if (remoteIp != null)
+            {
+                ipStr = remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4().ToString() : remoteIp.ToString();
+            }
+
+            string stableId = (clientId ?? "").Trim();
+            if (string.IsNullOrEmpty(stableId))
+            {
+                // Derive deterministic ID from OS + device model so reconnecting never creates duplicates
+                stableId = $"dev_{os.ToLowerInvariant()}_{cleanName.ToLowerInvariant().Replace(' ', '_')}";
+            }
+
+            _settings.UpsertKnownDevice(new KnownDeviceRecord
+            {
+                Id = stableId,
+                Name = cleanName,
+                OsType = os,
+                ClientVersion = string.IsNullOrWhiteSpace(clientVer) ? AppSettings.AppVersionString : clientVer.Trim(),
+                LastIp = ipStr
+            });
+            ActiveClientId = stableId;
+            ActiveClientName = cleanName;
+        }
+        catch { }
+    }
+
     private async Task HandleUdpHelloAsync(PeerChannelState state, byte[] payload)
     {
         ActiveSession? session = null;
@@ -730,6 +776,9 @@ public sealed class NativeStreamHost : IDisposable
             string auth = root.TryGetProperty("auth", out var aEl) ? (aEl.GetString() ?? "") : "";
             string acctAuth = root.TryGetProperty("acctAuth", out var aaEl) ? (aaEl.GetString() ?? "") : "";
             string clientName = root.TryGetProperty("clientName", out var cnEl) ? (cnEl.GetString() ?? "远程设备") : "远程设备";
+            string clientOs = root.TryGetProperty("os", out var osEl) ? (osEl.GetString() ?? "") : "";
+            string clientVer = root.TryGetProperty("version", out var verEl) ? (verEl.GetString() ?? "") : "";
+            string clientId = root.TryGetProperty("clientId", out var cidEl) ? (cidEl.GetString() ?? "") : "";
             int reqW = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 2560;
             int reqH = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 1440;
             int reqFps = root.TryGetProperty("fps", out var fEl) ? fEl.GetInt32() : 120;
@@ -745,6 +794,8 @@ public sealed class NativeStreamHost : IDisposable
                     Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"身份校验失败，请确认连接密码\"}"));
                 return;
             }
+
+            RecordConnectedClient(clientName, clientOs, clientVer, clientId, state.Peer.RemoteEndPoint.Address);
 
             reqW = Math.Clamp((reqW + 7) & ~7, 640, 3840);
             reqH = Math.Clamp((reqH + 7) & ~7, 360, 2160);
@@ -795,6 +846,8 @@ public sealed class NativeStreamHost : IDisposable
                 try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
                 _input.ReleaseAll();
                 ActiveClientLabel = "";
+                ActiveClientId = "";
+                ActiveClientName = "";
                 _log("[UltraLink v7 串流] 远程客户端已断开连接");
                 ClientDisconnected?.Invoke();
                 StateChanged?.Invoke();
@@ -828,6 +881,9 @@ public sealed class NativeStreamHost : IDisposable
             string auth = root.TryGetProperty("auth", out var aEl) ? (aEl.GetString() ?? "") : "";
             string acctAuth = root.TryGetProperty("acctAuth", out var aaEl) ? (aaEl.GetString() ?? "") : "";
             string clientName = root.TryGetProperty("clientName", out var cnEl) ? (cnEl.GetString() ?? "远程设备") : "远程设备";
+            string clientOs = root.TryGetProperty("os", out var osEl) ? (osEl.GetString() ?? "") : "";
+            string clientVer = root.TryGetProperty("version", out var verEl) ? (verEl.GetString() ?? "") : "";
+            string clientId = root.TryGetProperty("clientId", out var cidEl) ? (cidEl.GetString() ?? "") : "";
             int reqW = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 1920;
             int reqH = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 1080;
             int reqFps = root.TryGetProperty("fps", out var fEl) ? fEl.GetInt32() : 120;
@@ -841,6 +897,8 @@ public sealed class NativeStreamHost : IDisposable
                 tcp.Close();
                 return;
             }
+
+            RecordConnectedClient(clientName, clientOs, clientVer, clientId, remoteEp?.Address);
 
             reqW = Math.Clamp((reqW + 7) & ~7, 640, 3840);
             reqH = Math.Clamp((reqH + 7) & ~7, 360, 2160);
@@ -893,6 +951,8 @@ public sealed class NativeStreamHost : IDisposable
                 try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
                 _input.ReleaseAll();
                 ActiveClientLabel = "";
+                ActiveClientId = "";
+                ActiveClientName = "";
                 _log("[内置串流] 远程客户端已断开连接");
                 ClientDisconnected?.Invoke();
                 StateChanged?.Invoke();

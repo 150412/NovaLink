@@ -365,6 +365,8 @@ public sealed class SettingsStore
             }
             else
             {
+                if (!string.IsNullOrWhiteSpace(rec.Id) && (string.IsNullOrWhiteSpace(existing.Id) || existing.Id.StartsWith("dev_", StringComparison.OrdinalIgnoreCase)))
+                    existing.Id = rec.Id;
                 if (!string.IsNullOrWhiteSpace(rec.Name)) existing.Name = rec.Name;
                 if (!string.IsNullOrWhiteSpace(rec.OsType)) existing.OsType = rec.OsType;
                 if (!string.IsNullOrWhiteSpace(rec.ClientVersion)) existing.ClientVersion = rec.ClientVersion;

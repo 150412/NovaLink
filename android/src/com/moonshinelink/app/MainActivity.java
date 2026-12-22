@@ -912,20 +912,29 @@ public class MainActivity extends Activity {
     }
 
     private void syncScreenWallStreams(List<HostEndpoint> onlineList) {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Map<String, String> authMap = new HashMap<>();
+        if (onlineList != null) {
+            for (HostEndpoint ep : onlineList) {
+                if (ep == null) continue;
+                String savedAuth = (ep.deviceId != null && !ep.deviceId.isEmpty())
+                        ? sp.getString("auth_" + ep.deviceId, "") : "";
+                if (!savedAuth.isEmpty()) authMap.put(ep.deviceId, savedAuth);
+                // Report paired/online Android phone presence to each online PC (throttled 25s)
+                if (activityForeground && !closingApp) {
+                    com.moonshinelink.app.net.ClientIdentity.sendHeartbeatAsync(this, ep, savedAuth, false);
+                }
+            }
+        }
         boolean shouldStream = activityForeground && !closingApp && onlineList != null && !onlineList.isEmpty()
                 && ((currentTab == 0 && screenWallEnabled) || (currentTab == 1 && !wallPaused));
         if (!shouldStream) {
             screenWallClient.stopAll();
             return;
         }
-        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        Map<String, String> authMap = new HashMap<>();
-        for (HostEndpoint ep : onlineList) {
-            if (ep != null && ep.deviceId != null && !ep.deviceId.isEmpty()) {
-                String a = sp.getString("auth_" + ep.deviceId, "");
-                if (!a.isEmpty()) authMap.put(ep.deviceId, a);
-            }
-        }
+        screenWallClient.setClientIdentity(
+                com.moonshinelink.app.net.ClientIdentity.getDeviceId(this),
+                com.moonshinelink.app.net.ClientIdentity.getDeviceName());
         screenWallClient.syncTargets(onlineList, authMap, true, wallQualityMode, wallTargetFps);
     }
 
@@ -3049,6 +3058,7 @@ public class MainActivity extends Activity {
             if (!ep.deviceId.isEmpty()) ed.putString("last_tunnel_host", ep.displayCode());
             if (!ep.deviceId.isEmpty() && !ep.auth.isEmpty()) ed.putString("auth_" + ep.deviceId, ep.auth);
             ed.apply();
+            com.moonshinelink.app.net.ClientIdentity.sendHeartbeatAsync(this, ep, ep.auth, true);
             activeTransferHost = ep;
             launchStream(ep);
         } else if (requestCode == REQ_PICK_FILE && resultCode == RESULT_OK && data != null) {

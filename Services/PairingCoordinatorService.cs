@@ -70,6 +70,52 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     /// Handles WAN RPC requests delivered over UltraLink v7 Reliable UDP (M7RC MSG_RPC_REQ)
     /// without needing any VPN or port-forwarding for HTTP 47991!
     /// </summary>
+    private void RecordClientDevice(string? clientId, string? clientName, string? os, string? version, IPAddress? remoteIp, string? deviceCode = null)
+    {
+        try
+        {
+            string cleanName = (clientName ?? "").Trim();
+            if (cleanName.StartsWith("MoonShine-", StringComparison.OrdinalIgnoreCase))
+                cleanName = cleanName["MoonShine-".Length..].Trim();
+            if (string.IsNullOrWhiteSpace(cleanName) || string.Equals(cleanName, "Mobile", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(clientId)) return;
+                cleanName = "Android 手机";
+            }
+
+            string inferredOs = !string.IsNullOrWhiteSpace(os)
+                ? os.Trim()
+                : (cleanName.Contains("Windows", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("PC", StringComparison.OrdinalIgnoreCase)
+                    ? "Windows"
+                    : (cleanName.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("iPad", StringComparison.OrdinalIgnoreCase) || cleanName.Contains("iOS", StringComparison.OrdinalIgnoreCase)
+                        ? "iOS" : "Android"));
+
+            string ipStr = "";
+            if (remoteIp != null)
+            {
+                ipStr = remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4().ToString() : remoteIp.ToString();
+            }
+
+            string stableId = (clientId ?? "").Trim();
+            if (string.IsNullOrEmpty(stableId))
+            {
+                stableId = $"dev_{inferredOs.ToLowerInvariant()}_{cleanName.ToLowerInvariant().Replace(' ', '_')}";
+            }
+
+            _settings.UpsertKnownDevice(new KnownDeviceRecord
+            {
+                Id = stableId,
+                Name = cleanName,
+                OsType = inferredOs,
+                ClientVersion = string.IsNullOrWhiteSpace(version) ? AppSettings.AppVersionString : version.Trim(),
+                LastIp = ipStr,
+                DeviceCode = deviceCode ?? ""
+            });
+            DevicesUpdated?.Invoke();
+        }
+        catch { }
+    }
+
     private async Task<(int Status, string ContentType, byte[] Body)> HandleWanRpcAsync(
         string path, string auth, string acctAuth, string bodyJson, IPAddress? remoteIp)
     {
@@ -129,12 +175,33 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return (200, "image/jpeg", jpeg);
         }
 
+        if (routeOnly == "/api/v1/devices/heartbeat")
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(bodyJson))
+                {
+                    var hb = JsonSerializer.Deserialize<DeviceHeartbeatRequest>(bodyJson,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (hb != null)
+                    {
+                        RecordClientDevice(hb.DeviceId, hb.Name, hb.Os, hb.Version, remoteIp, hb.DeviceCode);
+                    }
+                }
+            }
+            catch { }
+            return JsonResp(200, new { ok = true });
+        }
+
         if (routeOnly == "/api/v1/prepare-display")
         {
             CancelPendingVddAutoClose();
             CancelVddOrphanWatch();
             int w = 2560, h = 1440, hz = 120, pw = 2560, ph = 1440;
             string clientName = "Mobile";
+            string clientId = "";
+            string clientOs = "";
+            string clientVer = "";
             try
             {
                 if (!string.IsNullOrWhiteSpace(bodyJson))
@@ -147,12 +214,15 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     if (r.TryGetProperty("phoneW", out var pwEl) && pwEl.GetInt32() >= 640) pw = pwEl.GetInt32(); else pw = w;
                     if (r.TryGetProperty("phoneH", out var phEl) && phEl.GetInt32() >= 480) ph = phEl.GetInt32(); else ph = h;
                     if (r.TryGetProperty("clientName", out var cnEl)) clientName = cnEl.GetString() ?? "Mobile";
+                    if (r.TryGetProperty("clientId", out var cidEl)) clientId = cidEl.GetString() ?? "";
+                    if (r.TryGetProperty("os", out var osEl)) clientOs = osEl.GetString() ?? "";
+                    if (r.TryGetProperty("version", out var verEl)) clientVer = verEl.GetString() ?? "";
                 }
             }
             catch { }
 
             _sunshine.ActiveClientLabel = clientName;
-            DevicesUpdated?.Invoke();
+            RecordClientDevice(clientId, clientName, clientOs, clientVer, remoteIp);
             var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
                 _extractor.VddDir, w, h, hz, pw, ph, _log).ConfigureAwait(false);
             if (active)
@@ -649,6 +719,15 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 return;
             }
 
+            string swClientName = ctx.Request.Query["clientName"].FirstOrDefault() ?? "";
+            string swClientId = ctx.Request.Query["clientId"].FirstOrDefault() ?? "";
+            string swClientOs = ctx.Request.Query["clientOs"].FirstOrDefault() ?? "";
+            string swClientVer = ctx.Request.Query["clientVer"].FirstOrDefault() ?? "";
+            if (!string.IsNullOrWhiteSpace(swClientName) || !string.IsNullOrWhiteSpace(swClientId))
+            {
+                RecordClientDevice(swClientId, swClientName, swClientOs, swClientVer, ctx.Connection.RemoteIpAddress);
+            }
+
             int reqFps = 30;
             if (int.TryParse(ctx.Request.Query["fps"].FirstOrDefault(), out int parsedFps))
                 reqFps = ScreenWallCaptureService.NormalizeFps(parsedFps);
@@ -817,19 +896,14 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 var hb = await JsonSerializer.DeserializeAsync<DeviceHeartbeatRequest>(ctx.Request.Body,
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ctx.RequestAborted);
-                if (hb != null && !string.IsNullOrWhiteSpace(hb.Name))
+                if (hb != null)
                 {
-                    string ip = ctx.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "";
-                    _settings.UpsertKnownDevice(new KnownDeviceRecord
+                    string auth = hb.Auth ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+                    if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
                     {
-                        Id = hb.DeviceId ?? "",
-                        Name = hb.Name.Trim(),
-                        OsType = string.IsNullOrWhiteSpace(hb.Os) ? "Android" : hb.Os.Trim(),
-                        ClientVersion = string.IsNullOrWhiteSpace(hb.Version) ? "2.0.0" : hb.Version.Trim(),
-                        LastIp = ip,
-                        DeviceCode = hb.DeviceCode ?? ""
-                    });
-                    DevicesUpdated?.Invoke();
+                        return Results.Json(new { ok = false, error = "Unauthorized" }, statusCode: 401);
+                    }
+                    RecordClientDevice(hb.DeviceId, hb.Name, hb.Os, hb.Version, ctx.Connection.RemoteIpAddress, hb.DeviceCode);
                 }
                 return Results.Json(new { ok = true });
             }
@@ -939,10 +1013,11 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             CancelPendingVddAutoClose();
             CancelVddOrphanWatch();
 
-            if (!string.IsNullOrWhiteSpace(req.ClientName))
+            if (!string.IsNullOrWhiteSpace(req.ClientName) || !string.IsNullOrWhiteSpace(req.ClientId))
             {
-                _sunshine.ActiveClientLabel = req.ClientName.Trim();
-                DevicesUpdated?.Invoke();
+                if (!string.IsNullOrWhiteSpace(req.ClientName))
+                    _sunshine.ActiveClientLabel = req.ClientName.Trim();
+                RecordClientDevice(req.ClientId, req.ClientName, req.Os, req.Version, ctx.Connection.RemoteIpAddress);
             }
 
             int w = req.Width >= 640 ? req.Width : 2352;
@@ -1667,9 +1742,9 @@ async function submitPin() {
     }
 
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
-    private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode);
+    private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode, string? Auth = null);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
-    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null, string? ClientCertSha256 = null);
+    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null, string? ClientCertSha256 = null, string? ClientId = null, string? Os = null, string? Version = null);
     private sealed record ReleaseDisplayRequest(string? Auth, string? Reason, string? ClientCertSha256 = null);
     private sealed record WolRequest(string? Mac, string? Auth);
     private sealed record TerminalExecRequest(string? Command, string? Auth);

@@ -93,9 +93,16 @@ public final class ScreenWallStreamClient {
     private final ConcurrentHashMap<String, Bitmap> latestFrames = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, FrameMeta> latestMetaMap = new ConcurrentHashMap<>();
     private final AtomicBoolean active = new AtomicBoolean(false);
+    private volatile String clientIdParam = "";
+    private volatile String clientNameParam = "";
 
     public ScreenWallStreamClient(FrameListener listener) {
         this.listener = listener;
+    }
+
+    public void setClientIdentity(String clientId, String clientName) {
+        this.clientIdParam = clientId != null ? clientId.trim() : "";
+        this.clientNameParam = clientName != null ? clientName.trim() : "";
     }
 
     public Bitmap getCachedFrame(String stableKey) {
@@ -135,7 +142,9 @@ public final class ScreenWallStreamClient {
         for (HostEndpoint ep : onlineHosts) {
             if (ep == null) continue;
             String key = ep.stableKey();
-            List<String> urls = buildCandidateStreamUrls(ep, authMap != null ? authMap.get(ep.deviceId) : null, normQuality, normFps);
+            List<String> urls = buildCandidateStreamUrls(
+                    ep, authMap != null ? authMap.get(ep.deviceId) : null, normQuality, normFps,
+                    clientIdParam, clientNameParam);
             if (urls.isEmpty()) continue;
             keepKeys.add(key);
 
@@ -177,7 +186,8 @@ public final class ScreenWallStreamClient {
         latestMetaMap.clear();
     }
 
-    private static List<String> buildCandidateStreamUrls(HostEndpoint ep, String savedAuth, String quality, int fps) {
+    private static List<String> buildCandidateStreamUrls(
+            HostEndpoint ep, String savedAuth, String quality, int fps, String clientId, String clientName) {
         List<String> urls = new ArrayList<>(2);
         int port = ep.coordPort > 0 ? ep.coordPort : 47991;
         String lan = (ep.lanIp != null && !ep.lanIp.trim().isEmpty()) ? ep.lanIp.trim() : null;
@@ -195,6 +205,18 @@ public final class ScreenWallStreamClient {
         if (!effectiveAuth.isEmpty()) {
             try {
                 suffix.append("&auth=").append(URLEncoder.encode(effectiveAuth, "UTF-8"));
+            } catch (Throwable ignored) {}
+        }
+        if (clientId != null && !clientId.isEmpty()) {
+            try {
+                suffix.append("&clientId=").append(URLEncoder.encode(clientId, "UTF-8"));
+            } catch (Throwable ignored) {}
+        }
+        if (clientName != null && !clientName.isEmpty()) {
+            try {
+                suffix.append("&clientName=").append(URLEncoder.encode(clientName, "UTF-8"));
+                suffix.append("&clientOs=").append(ClientIdentity.OS_NAME);
+                suffix.append("&clientVer=").append(ClientIdentity.APP_VERSION);
             } catch (Throwable ignored) {}
         }
 

@@ -4221,12 +4221,12 @@ public class StreamActivity extends Activity {
                 body.put("fps", targetFps);
                 body.put("phoneW", phoneNativeW);
                 body.put("phoneH", phoneNativeH);
-                String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
-                String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
-                String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
-                        ? (mfg + " " + mdl)
-                        : (!mdl.isEmpty() ? mdl : "Android");
+                String clientName = com.moonshinelink.app.net.ClientIdentity.getDeviceName();
+                String clientId = com.moonshinelink.app.net.ClientIdentity.getDeviceId(this);
                 body.put("clientName", clientName);
+                body.put("clientId", clientId);
+                body.put("os", com.moonshinelink.app.net.ClientIdentity.OS_NAME);
+                body.put("version", com.moonshinelink.app.net.ClientIdentity.APP_VERSION);
                 String effectiveAuth = endpoint.auth != null ? endpoint.auth : "";
                 body.put("auth", effectiveAuth);
 
@@ -4336,11 +4336,8 @@ public class StreamActivity extends Activity {
                     bitrateKbps = requestedBitrateKbps;
                 }
 
-                String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
-                String mdl = Build.MODEL != null ? Build.MODEL.trim() : "Android";
-                String clientName = (!mfg.isEmpty() && !mdl.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US)))
-                        ? (mfg + " " + mdl)
-                        : (!mdl.isEmpty() ? mdl : "Android");
+                String clientName = com.moonshinelink.app.net.ClientIdentity.getDeviceName();
+                String clientId = com.moonshinelink.app.net.ClientIdentity.getDeviceId(this);
                 NativeStreamClient nc = new NativeStreamClient();
                 nativeClient = nc;
                 StreamInputRouter.activeNative = nc;
@@ -4365,6 +4362,7 @@ public class StreamActivity extends Activity {
 
                 nc.startStream(
                         clientName,
+                        clientId,
                         width,
                         height,
                         fps,
