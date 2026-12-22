@@ -573,6 +573,26 @@ public final class I18n {
         put("触发多指手势或缩放时短暂显示名称", "Briefly shows gesture name when triggered", "觸發多指手勢或縮放時短暫顯示名稱", "マルチ指ジェスチャー発動時に名前を表示");
         put("恢复 Windows 默认设置", "Reset to Windows Defaults", "恢復 Windows 預設設定", "Windowsデフォルトに戻す");
 
+        // Bottom Dock & Screen Wall Dedicated Page
+        put("屏幕墙", "Wall", "螢幕牆", "画面壁");
+        put("实时屏幕墙", "Live Screen Wall", "即時螢幕牆", "ライブ画面壁");
+        put("单列大图", "Cinema", "單列大圖", "単列大");
+        put("双列网格", "2-Col Grid", "雙列網格", "2列表示");
+        put("紧凑列表", "Compact", "緊湊列表", "リスト");
+        put("点击画面即可秒连 2K 120Hz 远控", "Tap any live feed for 1-tap 2K 120Hz control", "點擊畫面即可秒連 2K 120Hz 遠控", "タップで即座に2K 120Hzリモート接続");
+        put("暂未检测到在线电脑画面\n下拉刷新或前往「设备」页扫码配对电脑",
+                "No live PC screens detected yet\nPull to refresh or scan QR in Devices tab",
+                "暫未檢測到在線電腦畫面\n下拉重新整理或前往「裝置」頁掃碼配對電腦",
+                "オンラインPC画面がありません\n下に引いて更新または「デバイス」でQRスキャン");
+        put("前往设备页", "Open Devices", "前往裝置頁", "デバイスへ");
+        put("深色液态玻璃", "Obsidian Glass", "深色液態玻璃", "ダークガラス");
+        put("浅色液态玻璃", "Crystal Glass", "淺色液態玻璃", "ライトガラス");
+        put("液态玻璃深色外观", "Obsidian Liquid Glass", "液態玻璃深色外觀", "ダークリキッドガラス");
+        put("实时预览流已暂停（点击下方切换排列或刷新）",
+                "Live preview stream paused",
+                "即時預覽串流已暫停",
+                "ライブプレビュー一時停止");
+
         // QR Scan Activity
         put("扫描电脑二维码配对", "Scan PC QR Code", "掃描電腦二維碼配對", "PCのQRコードをスキャン");
         put("将电脑端「NovaLink」二维码放入框内即可自动配对秒连",

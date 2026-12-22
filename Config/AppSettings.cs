@@ -88,7 +88,8 @@ public sealed class AppSettings
     public bool MinimizeToTrayOnClose { get; set; } = true;
 
     // Appearance & Display (外观画面)
-    public string ThemeMode { get; set; } = "light"; // light | dark
+    public string ThemeMode { get; set; } = "dark"; // dark (Liquid Glass Obsidian) | light (Liquid Glass Silk)
+    public string ScreenWallLayout { get; set; } = "grid2"; // single | grid2 | grid3 | list
     public string CustomCoverImagePath { get; set; } = "";
     public int DefaultFps { get; set; } = 120;
     public int DefaultQualityIndex { get; set; } = 0; // 0: 2K120, 1: 2K60, 2: 1080P120, 3: 1080P60, 4: 720P60

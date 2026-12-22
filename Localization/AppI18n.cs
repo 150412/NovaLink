@@ -341,6 +341,11 @@ public static class AppI18n
             "他のPCの画面を30fpsでリアルタイム表示（このPC本体は非表示）"),
         ["2 列"] = ("2 Cols", "2 欄", "2列"),
         ["3 列"] = ("3 Cols", "3 欄", "3列"),
+        ["单列大图"] = ("Cinema 1×", "單欄大圖", "1列大画面"),
+        ["双列网格"] = ("2-Col Grid", "雙欄網格", "2列グリッド"),
+        ["三列网格"] = ("3-Col Grid", "三欄網格", "3列グリッド"),
+        ["列表模式"] = ("List View", "清單模式", "リスト表示"),
+        ["切换排列方式"] = ("Switch Layout", "切換排列方式", "レイアウト切替"),
         ["+ 添加其他电脑"] = ("+ Add Remote PC", "+ 新增其他電腦", "+ 他のPCを追加"),
         ["其他电脑 IP / IPv6（不含本机）"] = ("Other PC IP / IPv6 (not this PC)", "其他電腦 IP / IPv6（不含本機）", "他のPCのIP / IPv6（本機除く）"),
         ["备注名称（可选）"] = ("Display Name (Optional)", "備註名稱（可選）", "表示名（任意）"),
@@ -612,5 +617,7 @@ public static class AppI18n
             "NovaLink リモート操作中 · プライバシー保護モード有効 (Ctrl+Alt+Del でいつでも解除可能)"),
         ["NovaLink · 远控画面"] = ("NovaLink · Remote Stream", "NovaLink · 遠控畫面", "NovaLink · リモート画面"),
         ["NovaLink · 自定义虚拟按键悬浮盘"] = ("NovaLink · Virtual Keypad Overlay", "NovaLink · 自訂虛擬按鍵懸浮盤", "NovaLink · 仮想キーパッド"),
+        ["切换深色 / 浅色外观"] = ("Toggle Dark / Light Glass", "切換深色 / 淺色外觀", "ダーク / ライト切替"),
+        ["点击预览画面即可一键发起 2K 120Hz 远控"] = ("Click preview for 1-click 2K 120Hz remote control", "點擊預覽畫面即可一鍵發起 2K 120Hz 遠控", "クリックで2K 120Hzリモート接続"),
     };
 }

@@ -166,7 +166,44 @@ public partial class MainWindow : Window
         return g;
     }
 
+    private static LinearGradientBrush MakeVerticalGrad(System.Windows.Media.Color top, System.Windows.Media.Color bottom)
+    {
+        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
+        g.GradientStops.Add(new GradientStop(top, 0.0));
+        g.GradientStops.Add(new GradientStop(bottom, 1.0));
+        g.Freeze();
+        return g;
+    }
+
+    private static LinearGradientBrush MakeGlassRim(System.Windows.Media.Color top, System.Windows.Media.Color mid, System.Windows.Media.Color bottom)
+    {
+        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
+        g.GradientStops.Add(new GradientStop(top, 0.0));
+        g.GradientStops.Add(new GradientStop(mid, 0.45));
+        g.GradientStops.Add(new GradientStop(bottom, 1.0));
+        g.Freeze();
+        return g;
+    }
+
+    private static RadialGradientBrush MakeAuroraOrb(System.Windows.Media.Color inner, System.Windows.Media.Color mid)
+    {
+        var r = new RadialGradientBrush
+        {
+            Center = new System.Windows.Point(0.5, 0.5),
+            GradientOrigin = new System.Windows.Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5
+        };
+        r.GradientStops.Add(new GradientStop(inner, 0.0));
+        r.GradientStops.Add(new GradientStop(mid, 0.54));
+        r.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0, mid.R, mid.G, mid.B), 1.0));
+        r.Freeze();
+        return r;
+    }
+
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWA_BORDER_COLOR = 34;
     private const int DWMWCP_ROUND = 2;
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_LAYERED = 0x00080000;
@@ -210,6 +247,11 @@ public partial class MainWindow : Window
             if (hwnd == IntPtr.Zero) return;
             int pref = DWMWCP_ROUND;
             DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            bool dark = string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase);
+            int darkVal = dark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int));
+            int borderColor = dark ? 0x00663F24 : 0x00F0DFCE; // COLORREF BGR subtle specular rim
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
         }
         catch { }
     }
@@ -477,25 +519,49 @@ public partial class MainWindow : Window
     {
         if (dark)
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 22, 41));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(8, 13, 26));
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(19, 30, 53));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 23, 42));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 22, 41));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(23, 42, 77));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 34, 62));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 32, 56));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 52, 84));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(27, 41, 68));
+            // Obsidian Liquid Glass Dark Palette (Translucent frosted sapphire glass + specular top rim)
+            Resources["BgWindowBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromRgb(8, 14, 30),
+                System.Windows.Media.Color.FromRgb(6, 10, 22));
+            Resources["BgContentBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(9, 16, 34),
+                System.Windows.Media.Color.FromRgb(7, 12, 26),
+                System.Windows.Media.Color.FromRgb(11, 20, 42));
+            Resources["BgCardBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromArgb(182, 24, 40, 74),
+                System.Windows.Media.Color.FromArgb(148, 13, 23, 44));
+            Resources["BgSubCardBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromArgb(148, 17, 30, 56),
+                System.Windows.Media.Color.FromArgb(124, 11, 20, 38));
+            Resources["RailBgBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromRgb(10, 18, 36),
+                System.Windows.Media.Color.FromRgb(7, 13, 27));
+            Resources["SidebarActiveBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromArgb(120, 59, 130, 246),
+                System.Windows.Media.Color.FromArgb(95, 37, 99, 235),
+                System.Windows.Media.Color.FromArgb(80, 14, 165, 233));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(46, 148, 163, 184));
+            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(165, 20, 34, 62));
+            Resources["BorderSubtleBrush"] = MakeGlassRim(
+                System.Windows.Media.Color.FromArgb(92, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(32, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(58, 56, 189, 248));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 255, 255, 255));
             Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252));
             Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 22, 40));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 41, 74));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(69, 24, 34));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(172, 9, 17, 34));
+            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
+            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 165, 233));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(72, 56, 189, 248));
+            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(186, 230, 253));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(96, 190, 18, 60));
             Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 164, 175));
+            Resources["AuroraOrb1Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(88, 37, 99, 235),
+                System.Windows.Media.Color.FromArgb(36, 14, 165, 233));
+            Resources["AuroraOrb2Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(72, 124, 58, 237),
+                System.Windows.Media.Color.FromArgb(26, 56, 189, 248));
             Resources["AccentGradientBrush"] = MakeGrad(
                 System.Windows.Media.Color.FromRgb(59, 130, 246),
                 System.Windows.Media.Color.FromRgb(37, 99, 235),
@@ -504,47 +570,73 @@ public partial class MainWindow : Window
                 System.Windows.Media.Color.FromRgb(37, 99, 235),
                 System.Windows.Media.Color.FromRgb(29, 78, 216),
                 System.Windows.Media.Color.FromRgb(8, 145, 178));
-            if (MenuToggleTheme != null) MenuToggleTheme.Header = "☀ 切换浅色极简外观";
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("☀ 切换浅色极简外观");
         }
         else
         {
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 242, 248));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 251, 253));
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 247, 252));
-            Resources["RailBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(238, 242, 248));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 236, 255));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 238, 247));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(230, 236, 244));
+            // Crystal Liquid Glass Light Palette (Translucent pearlescent glass + crisp specular top rim)
+            Resources["BgWindowBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromRgb(230, 238, 249),
+                System.Windows.Media.Color.FromRgb(223, 234, 248));
+            Resources["BgContentBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromRgb(243, 247, 254),
+                System.Windows.Media.Color.FromRgb(248, 251, 255),
+                System.Windows.Media.Color.FromRgb(236, 243, 253));
+            Resources["BgCardBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromArgb(224, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(196, 244, 249, 255));
+            Resources["BgSubCardBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromArgb(184, 239, 246, 255),
+                System.Windows.Media.Color.FromArgb(162, 231, 241, 254));
+            Resources["RailBgBrush"] = MakeVerticalGrad(
+                System.Windows.Media.Color.FromRgb(232, 240, 250),
+                System.Windows.Media.Color.FromRgb(239, 245, 253));
+            Resources["SidebarActiveBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromArgb(196, 219, 234, 254),
+                System.Windows.Media.Color.FromArgb(172, 224, 242, 254),
+                System.Windows.Media.Color.FromArgb(162, 207, 250, 254));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(108, 219, 234, 254));
+            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(212, 255, 255, 255));
+            Resources["BorderSubtleBrush"] = MakeGlassRim(
+                System.Windows.Media.Color.FromArgb(250, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(176, 203, 213, 225),
+                System.Windows.Media.Color.FromArgb(192, 147, 197, 253));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(132, 203, 213, 225));
             Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 247, 252));
+            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
+            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(204, 255, 255, 255));
             Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
             Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 241, 255));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(196, 219, 234, 254));
             Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 241, 242));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(204, 255, 228, 230));
             Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(225, 29, 72));
+            Resources["AuroraOrb1Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(56, 59, 130, 246),
+                System.Windows.Media.Color.FromArgb(24, 14, 165, 233));
+            Resources["AuroraOrb2Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(46, 139, 92, 246),
+                System.Windows.Media.Color.FromArgb(20, 56, 189, 248));
             Resources["AccentGradientBrush"] = MakeGrad(
                 System.Windows.Media.Color.FromRgb(37, 99, 235),
                 System.Windows.Media.Color.FromRgb(59, 130, 246),
-                System.Windows.Media.Color.FromRgb(14, 165, 233));
+                System.Windows.Media.Color.FromRgb(6, 182, 212));
             Resources["AccentHoverGradientBrush"] = MakeGrad(
                 System.Windows.Media.Color.FromRgb(29, 78, 216),
                 System.Windows.Media.Color.FromRgb(37, 99, 235),
-                System.Windows.Media.Color.FromRgb(2, 132, 199));
+                System.Windows.Media.Color.FromRgb(8, 145, 178));
             if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("🌙 切换深色 / 浅色外观");
         }
+        ApplyNativeDwmRoundedCorners();
         HighlightThemePills();
         HighlightLanguagePills();
         HighlightRailButtons();
         HighlightSettingsTabButtons();
         RenderSidebarMyDevices();
+        if (_currentPage == 8) RebuildPcScreenWall();
         if (!_initializing && RootBorder != null)
         {
-            RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(180))
+            RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(185))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
@@ -856,6 +948,7 @@ public partial class MainWindow : Window
     }
 
     private void QuickGoDevices_Click(object sender, RoutedEventArgs e) => SwitchPage(1);
+    private void QuickGoScreenWall_Click(object sender, RoutedEventArgs e) => SwitchPage(8);
     private void QuickGoAssistQr_Click(object sender, RoutedEventArgs e) { SwitchPage(2); QrAssistCard.Visibility = Visibility.Visible; }
     private void QuickGoTransfer_Click(object sender, RoutedEventArgs e) => SwitchPage(3);
     private void QuickGoVdd_Click(object sender, RoutedEventArgs e) => SwitchPage(4);
@@ -3198,7 +3291,7 @@ public partial class MainWindow : Window
     // ==================== PC SCREEN WALL (OTHER PCs ONLY, 30FPS LIVE, EXCLUDES LOCAL PC) ====================
 
     private readonly List<CancellationTokenSource> _wallTileCts = new();
-    private int _screenWallCols = 2;
+    private string _screenWallLayout = "grid2"; // single | grid2 | grid3 | list
 
     private static HashSet<string> CollectLocalHostAddresses()
     {
@@ -3269,13 +3362,17 @@ public partial class MainWindow : Window
         _ = RefreshScreenWallAsync();
     }
 
-    private void ScreenWallCols_Click(object sender, RoutedEventArgs e)
+    private void ScreenWallLayout_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is System.Windows.Controls.Button b && int.TryParse(b.Tag?.ToString(), out int cols))
+        if (sender is System.Windows.Controls.Button b && b.Tag is string mode)
         {
-            _screenWallCols = Math.Max(2, Math.Min(3, cols));
-            if (ScreenWallGrid != null) ScreenWallGrid.Columns = _screenWallCols;
-            StylePillGroup(new[] { BtnWallCols2, BtnWallCols3 }, btn => btn.Tag?.ToString() == _screenWallCols.ToString());
+            mode = mode.Trim().ToLowerInvariant();
+            if (mode is not ("single" or "grid2" or "grid3" or "list")) mode = "grid2";
+            _screenWallLayout = mode;
+            _settings.Current.ScreenWallLayout = mode;
+            _settings.Save();
+            RebuildPcScreenWall();
+            AnimateEntrance(ScreenWallGrid, 0, 10, 185);
         }
     }
 
@@ -3350,8 +3447,20 @@ public partial class MainWindow : Window
         if (ScreenWallGrid == null || ScreenWallEmptyCard == null) return;
         StopAllPcScreenWallStreams();
         ScreenWallGrid.Children.Clear();
-        ScreenWallGrid.Columns = _screenWallCols;
-        StylePillGroup(new[] { BtnWallCols2, BtnWallCols3 }, btn => btn.Tag?.ToString() == _screenWallCols.ToString());
+
+        string savedLayout = (_settings.Current.ScreenWallLayout ?? "grid2").Trim().ToLowerInvariant();
+        if (savedLayout is "single" or "grid2" or "grid3" or "list") _screenWallLayout = savedLayout;
+
+        ScreenWallGrid.Columns = _screenWallLayout switch
+        {
+            "single" => 1,
+            "grid3" => 3,
+            "list" => 1,
+            _ => 2
+        };
+        StylePillGroup(
+            new[] { BtnWallLayoutSingle, BtnWallLayoutGrid2, BtnWallLayoutGrid3, BtnWallLayoutList },
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallLayout, StringComparison.OrdinalIgnoreCase));
 
         var localIps = CollectLocalHostAddresses();
         var targets = new List<(string Name, string Host, int Port, string DeviceId, string Auth, bool Removable)>();
@@ -3409,33 +3518,35 @@ public partial class MainWindow : Window
         {
             var cts = new CancellationTokenSource();
             _wallTileCts.Add(cts);
-            var (tile, img, dot, statusTxt) = BuildPcScreenWallTile(t.Name, t.Host, t.Port, t.DeviceId, t.Auth, t.Removable);
+            var (tile, img, dot, statusTxt) = BuildPcScreenWallTile(t.Name, t.Host, t.Port, t.DeviceId, t.Auth, t.Removable, _screenWallLayout);
             ScreenWallGrid.Children.Add(tile);
             _ = RunPcScreenWallTileStreamAsync(t.Host, t.Port, t.Auth, img, dot, statusTxt, cts.Token);
         }
     }
 
     private (Border Tile, System.Windows.Controls.Image Img, System.Windows.Shapes.Ellipse Dot, TextBlock StatusTxt) BuildPcScreenWallTile(
-        string name, string host, int port, string deviceId, string auth, bool removable)
+        string name, string host, int port, string deviceId, string auth, bool removable, string layoutMode)
     {
+        bool isList = layoutMode == "list";
+        bool isSingle = layoutMode == "single";
+        bool isGrid3 = layoutMode == "grid3";
+
         var card = new Border
         {
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Background = (System.Windows.Media.Brush)Resources["BgCardBrush"],
             BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 12, 12),
+            Margin = isList || isSingle ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 12, 12),
             ClipToBounds = true
         };
+        card.MouseEnter += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["AccentBrush"];
+        card.MouseLeave += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
 
-        var rootGrid = new Grid();
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(210) });
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        // Top 16:9 Live Preview Canvas
+        // Shared Live Preview Canvas
         var previewWrap = new Grid
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 15, 28)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(8, 13, 26)),
             ClipToBounds = true,
             Cursor = System.Windows.Input.Cursors.Hand
         };
@@ -3446,14 +3557,14 @@ public partial class MainWindow : Window
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);
         previewWrap.Children.Add(img);
 
-        // Top-left Live FPS Pill
+        // Specular Frosted Live FPS Pill
         var pill = new Border
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(196, 8, 13, 24)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(60, 255, 255, 255)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(182, 8, 14, 28)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(88, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 4, 10, 4),
+            Padding = new Thickness(9, 3.5, 10, 3.5),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(10, 10, 0, 0)
@@ -3471,7 +3582,7 @@ public partial class MainWindow : Window
         {
             Text = AppI18n.T("连接画面中..."),
             Foreground = System.Windows.Media.Brushes.White,
-            FontSize = 11,
+            FontSize = isGrid3 ? 10.5 : 11,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -3484,28 +3595,6 @@ public partial class MainWindow : Window
         {
             await StartDesktopStreamAsync(host, string.IsNullOrWhiteSpace(deviceId) ? null : deviceId, auth);
         };
-        Grid.SetRow(previewWrap, 0);
-        rootGrid.Children.Add(previewWrap);
-
-        // Bottom Info + Quick Connect Footer
-        var footer = new Grid { Margin = new Thickness(12, 10, 12, 10) };
-        var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        infoStack.Children.Add(new TextBlock
-        {
-            Text = name,
-            FontSize = 14,
-            FontWeight = FontWeights.Bold,
-            Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        infoStack.Children.Add(new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host} · ID {deviceId}",
-            FontSize = 11.5,
-            Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-            Margin = new Thickness(0, 2, 0, 0)
-        });
-        footer.Children.Add(infoStack);
 
         var actions = new StackPanel
         {
@@ -3517,8 +3606,8 @@ public partial class MainWindow : Window
         {
             Content = AppI18n.T("⚡ 发起远控"),
             Style = (Style)Resources["GtPrimaryBtn"],
-            Padding = new Thickness(12, 5, 12, 5),
-            FontSize = 12
+            Padding = isGrid3 ? new Thickness(10, 5, 10, 5) : new Thickness(14, 6, 14, 6),
+            FontSize = isGrid3 ? 11.5 : 12
         };
         btnConn.Click += async (_, _) =>
         {
@@ -3545,7 +3634,88 @@ public partial class MainWindow : Window
             actions.Children.Add(btnDel);
         }
 
+        if (isList)
+        {
+            // Horizontal Liquid Glass List Row (224x126 Live Thumbnail | Host Metadata | 1-Click Action)
+            var rowGrid = new Grid { Margin = new Thickness(12) };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(224) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var thumbFrame = new Border
+            {
+                Height = 126,
+                CornerRadius = new CornerRadius(12),
+                BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true,
+                Child = previewWrap
+            };
+            Grid.SetColumn(thumbFrame, 0);
+            rowGrid.Children.Add(thumbFrame);
+
+            var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            infoStack.Children.Add(new TextBlock
+            {
+                Text = name,
+                FontSize = 15.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            infoStack.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host}:{port} · ID {deviceId}",
+                FontSize = 12,
+                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            infoStack.Children.Add(new TextBlock
+            {
+                Text = AppI18n.T("点击预览画面即可一键发起 2K 120Hz 远控"),
+                FontSize = 11.5,
+                Foreground = (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"],
+                Margin = new Thickness(0, 8, 0, 0)
+            });
+            Grid.SetColumn(infoStack, 2);
+            rowGrid.Children.Add(infoStack);
+
+            Grid.SetColumn(actions, 3);
+            rowGrid.Children.Add(actions);
+            card.Child = rowGrid;
+            return (card, img, dot, statusTxt);
+        }
+
+        // Cinema (single) / Grid-2 / Grid-3 Card Layout
+        var rootGrid = new Grid();
+        double previewHeight = isSingle ? 360 : (isGrid3 ? 154 : 216);
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(previewHeight) });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        Grid.SetRow(previewWrap, 0);
+        rootGrid.Children.Add(previewWrap);
+
+        var footer = new Grid { Margin = new Thickness(14, 11, 14, 11) };
+        var cardInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        cardInfo.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontSize = isSingle ? 15.5 : (isGrid3 ? 13 : 14),
+            FontWeight = FontWeights.Bold,
+            Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        cardInfo.Children.Add(new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host} · ID {deviceId}",
+            FontSize = isGrid3 ? 11 : 11.5,
+            Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        footer.Children.Add(cardInfo);
         footer.Children.Add(actions);
+
         Grid.SetRow(footer, 1);
         rootGrid.Children.Add(footer);
 

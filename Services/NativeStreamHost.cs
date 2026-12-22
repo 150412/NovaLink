@@ -3404,6 +3404,8 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
             {
                 if (_gpuCursorDirty)
                 {
+                    // Upload full 64x64 cursor atlas so switching from a larger cursor (e.g. 48x48)
+                    // to a smaller cursor (e.g. 32x32) NEVER leaves stale border pixels on GPU!
                     var curBox = new Vortice.Mathematics.Box(0, 0, 0, _curW, _curH, 1);
                     fixed (byte* pCol = _premulBgra)
                     fixed (byte* pXor = _xorMap)
@@ -3533,6 +3535,14 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
             _hotX = 0;
             _hotY = 0;
 
+            // CRITICAL FIX: Zero all cursor buffers before rebuilding!
+            // Previously transparent pixels (b0==0 && b1==255) left stale _premulBgra RGBA from
+            // previous cursor shapes (e.g. resize arrows IDC_SIZEWE/SIZENS/SIZENWSE), which the
+            // GPU shader composited directly on top of IDC_ARROW causing overlapping multi-arrow cursors!
+            Array.Clear(_premulBgra, 0, _premulBgra.Length);
+            Array.Clear(_alphaMap, 0, _alphaMap.Length);
+            Array.Clear(_xorMap, 0, _xorMap.Length);
+
             try
             {
                 if (GetIconInfo(hCursor, out ICONINFO ii))
@@ -3564,11 +3574,19 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
                     {
                         _alphaMap[i] = 0;
                         _xorMap[i] = 0;
+                        _premulBgra[o] = 0;
+                        _premulBgra[o + 1] = 0;
+                        _premulBgra[o + 2] = 0;
+                        _premulBgra[o + 3] = 0;
                     }
                     else if (b0 >= 240 && g0 >= 240 && r0 >= 240 && b1 <= 15 && g1 <= 15 && r1 <= 15)
                     {
                         _alphaMap[i] = 0;
                         _xorMap[i] = 255;
+                        _premulBgra[o] = 0;
+                        _premulBgra[o + 1] = 0;
+                        _premulBgra[o + 2] = 0;
+                        _premulBgra[o + 3] = 0;
                     }
                     else
                     {

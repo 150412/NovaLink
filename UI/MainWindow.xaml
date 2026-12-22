@@ -20,53 +20,89 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- NovaLink Flagship Cosmic-Sapphire Light Palette -->
-        <SolidColorBrush x:Key="BgWindowBrush" Color="#EEF2F8"/>
-        <SolidColorBrush x:Key="BgContentBrush" Color="#FAFBFD"/>
-        <SolidColorBrush x:Key="BgCardBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="BgSubCardBrush" Color="#F4F7FC"/>
-        <SolidColorBrush x:Key="RailBgBrush" Color="#EEF2F8"/>
-        <SolidColorBrush x:Key="SidebarActiveBrush" Color="#E2ECFF"/>
-        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#E8EEF7"/>
-        <SolidColorBrush x:Key="PillBgBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#E2E8F0"/>
-        <SolidColorBrush x:Key="DividerBrush" Color="#E6ECF4"/>
+        <!-- NovaLink Liquid Glass Palette (Dynamically switched between Obsidian Glass & Crystal Glass) -->
+        <LinearGradientBrush x:Key="BgWindowBrush" StartPoint="0,0" EndPoint="0.2,1">
+            <GradientStop Color="#E6EEF9" Offset="0"/>
+            <GradientStop Color="#EDF3FC" Offset="0.5"/>
+            <GradientStop Color="#E2ECFA" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BgContentBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#F4F8FE" Offset="0"/>
+            <GradientStop Color="#F9FBFF" Offset="0.52"/>
+            <GradientStop Color="#EDF4FD" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BgCardBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DCFFFFFF" Offset="0"/>
+            <GradientStop Color="#C4F4F9FF" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BgSubCardBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#B8F0F6FF" Offset="0"/>
+            <GradientStop Color="#A2E6F0FE" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="RailBgBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E7EFFA" Offset="0"/>
+            <GradientStop Color="#EFF5FD" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="SidebarActiveBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#B8DBEAFE" Offset="0"/>
+            <GradientStop Color="#9CE0F2FE" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#66DBEAFE"/>
+        <SolidColorBrush x:Key="PillBgBrush" Color="#CCFFFFFF"/>
+        <LinearGradientBrush x:Key="BorderSubtleBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FAFFFFFF" Offset="0"/>
+            <GradientStop Color="#B8CBD5E1" Offset="0.45"/>
+            <GradientStop Color="#C893C5FD" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="DividerBrush" Color="#88CBD5E1"/>
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A"/>
-        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#64748B"/>
-        <SolidColorBrush x:Key="InputBgBrush" Color="#F4F7FC"/>
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569"/>
+        <SolidColorBrush x:Key="InputBgBrush" Color="#C8FFFFFF"/>
         <SolidColorBrush x:Key="AccentBrush" Color="#2563EB"/>
         <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8"/>
-        <SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F1FF"/>
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="#CCDBEAFE"/>
         <SolidColorBrush x:Key="AccentSoftTextBrush" Color="#1D4ED8"/>
-        <SolidColorBrush x:Key="DangerSoftBrush" Color="#FFF1F2"/>
+        <SolidColorBrush x:Key="DangerSoftBrush" Color="#CCFFE4E6"/>
         <SolidColorBrush x:Key="DangerTextBrush" Color="#E11D48"/>
+
+        <!-- Refractive Ambient Orbs (Zero blur shader cost; refracts through translucent Liquid Glass cards) -->
+        <RadialGradientBrush x:Key="AuroraOrb1Brush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+            <GradientStop Color="#363B82F6" Offset="0"/>
+            <GradientStop Color="#160EA5E9" Offset="0.52"/>
+            <GradientStop Color="#000EA5E9" Offset="1"/>
+        </RadialGradientBrush>
+        <RadialGradientBrush x:Key="AuroraOrb2Brush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+            <GradientStop Color="#2C8B5CF6" Offset="0"/>
+            <GradientStop Color="#1238BDF8" Offset="0.55"/>
+            <GradientStop Color="#0038BDF8" Offset="1"/>
+        </RadialGradientBrush>
 
         <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#2563EB" Offset="0"/>
             <GradientStop Color="#3B82F6" Offset="0.55"/>
-            <GradientStop Color="#0EA5E9" Offset="1"/>
+            <GradientStop Color="#06B6D4" Offset="1"/>
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="AccentHoverGradientBrush" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#1D4ED8" Offset="0"/>
             <GradientStop Color="#2563EB" Offset="0.55"/>
-            <GradientStop Color="#0284C7" Offset="1"/>
+            <GradientStop Color="#0891B2" Offset="1"/>
         </LinearGradientBrush>
 
-        <!-- Elevated Luminous Card (Zero GPU shader blur overhead during streaming) -->
+        <!-- Liquid Glass Card (Translucent refractive gradient + top specular edge, zero GPU blur stall) -->
         <Style x:Key="GtCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="CornerRadius" Value="15"/>
             <Setter Property="Padding" Value="18"/>
         </Style>
 
-        <!-- Individual Setting Row Card with Hover Accent -->
+        <!-- Liquid Glass Setting Row Card with Specular Hover Illumination -->
         <Style x:Key="UuSettingRowCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="CornerRadius" Value="14"/>
             <Setter Property="Padding" Value="18,14"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
             <Style.Triggers>
@@ -738,14 +774,28 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Right Minimalist Monochrome Vector Icon Controls -->
+                    <!-- Right Minimalist Liquid Glass Vector Icon Controls -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <!-- Quick Screen Wall Shortcut -->
+                        <Button x:Name="BtnTopScreenWall" ToolTip="屏幕墙" Style="{StaticResource ChromeBtn}" Margin="0,0,4,0" Click="QuickGoScreenWall_Click">
+                            <Path Data="M1.5,2 L7,2 L7,6.8 L1.5,6.8 Z M9,2 L14.5,2 L14.5,6.8 L9,6.8 Z M1.5,8.8 L7,8.8 L7,13.6 L1.5,13.6 Z M9,8.8 L14.5,8.8 L14.5,13.6 L9,13.6 Z"
+                                  Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.35" StrokeLineJoin="Round"
+                                  Width="15" Height="14" Stretch="Uniform"/>
+                        </Button>
+
                         <!-- File Transfer Shortcut -->
                         <Button ToolTip="文件传输" Style="{StaticResource ChromeBtn}" Margin="0,0,4,0" Click="QuickGoTransfer_Click">
                             <Path Data="M3,6 L11,6 C12.1,6 13,6.9 13,8 L13,13 C13,14.1 12.1,15 11,15 L3,15 C1.9,15 1,14.1 1,13 L1,8 C1,6.9 1.9,6 3,6 Z M5,3 L14,3 C15.1,3 16,3.9 16,5 L16,11"
                                   Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                   Width="16" Height="15" Stretch="Uniform"/>
+                        </Button>
+
+                        <!-- 1-Click Liquid Glass Dark / Light Theme Switch -->
+                        <Button x:Name="BtnTopTheme" ToolTip="切换深色 / 浅色外观" Style="{StaticResource ChromeBtn}" Margin="0,0,4,0" Click="ToggleTheme_Click">
+                            <Path Data="M11.8,9.8 A5.2,5.2 0 1,1 6.2,2.2 A4.2,4.2 0 0,0 11.8,9.8 Z"
+                                  Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.35" StrokeLineJoin="Round"
+                                  Width="15" Height="15" Stretch="Uniform"/>
                         </Button>
 
                         <!-- Status & Log Bell -->
@@ -957,11 +1007,16 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Right Main Pure-White Content Workspace -->
+                <!-- Right Main Liquid Glass Content Workspace with Ambient Refractive Orbs -->
                 <Border Grid.Column="1" Background="{DynamicResource BgContentBrush}"
-                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,1,0,0"
-                        CornerRadius="12,0,0,0" ClipToBounds="True">
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,1,0,0"
+                        CornerRadius="16,0,0,0" ClipToBounds="True">
                     <Grid>
+                        <!-- Ambient Aurora Glass Orbs behind pages (Pure GPU radial gradient, zero blur overhead) -->
+                        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                            <Ellipse Width="520" Height="520" Canvas.Left="-120" Canvas.Top="-180" Fill="{DynamicResource AuroraOrb1Brush}"/>
+                            <Ellipse Width="460" Height="460" Canvas.Left="390" Canvas.Top="230" Fill="{DynamicResource AuroraOrb2Brush}"/>
+                        </Canvas>
                         <!-- ==================== PAGE 0: SELECTED DEVICE HERO VIEW (Exact UU Screenshot 1!) ==================== -->
                         <ScrollViewer x:Name="PageHome" Visibility="Visible" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="30,22,30,24">
@@ -2315,9 +2370,16 @@
                                                    FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="BtnWallCols2" Content="2 列" Style="{StaticResource GtChoicePill}" Click="ScreenWallCols_Click" Tag="2"/>
-                                        <Button x:Name="BtnWallCols3" Content="3 列" Style="{StaticResource GtChoicePill}" Click="ScreenWallCols_Click" Tag="3"/>
-                                        <Button Content="↻ 刷新" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="RefreshScreenWall_Click"/>
+                                        <Border Background="{DynamicResource BgSubCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                                CornerRadius="11" Padding="4,3" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="BtnWallLayoutSingle" Content="单列大图" Style="{StaticResource GtChoicePill}" Margin="0,0,4,0" Padding="10,4.5" Click="ScreenWallLayout_Click" Tag="single"/>
+                                                <Button x:Name="BtnWallLayoutGrid2" Content="双列网格" Style="{StaticResource GtChoicePill}" Margin="0,0,4,0" Padding="10,4.5" Click="ScreenWallLayout_Click" Tag="grid2"/>
+                                                <Button x:Name="BtnWallLayoutGrid3" Content="三列网格" Style="{StaticResource GtChoicePill}" Margin="0,0,4,0" Padding="10,4.5" Click="ScreenWallLayout_Click" Tag="grid3"/>
+                                                <Button x:Name="BtnWallLayoutList" Content="列表模式" Style="{StaticResource GtChoicePill}" Margin="0" Padding="10,4.5" Click="ScreenWallLayout_Click" Tag="list"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Button Content="↻ 刷新" Style="{StaticResource GtGhostBtn}" Margin="10,0,0,0" Click="RefreshScreenWall_Click"/>
                                     </StackPanel>
                                 </Grid>
 

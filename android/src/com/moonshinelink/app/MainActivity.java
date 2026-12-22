@@ -136,6 +136,8 @@ public class MainActivity extends Activity {
     private final WanPresenceMonitor wanPresenceMonitor = new WanPresenceMonitor(() -> runOnUiThread(this::onWanPresenceUpdated));
     private final Map<String, ImageView> deviceThumbViews = new HashMap<>();
     private final Map<String, TextView> deviceLiveBadgeViews = new HashMap<>();
+    private final Map<String, ImageView> wallThumbViews = new HashMap<>();
+    private final Map<String, TextView> wallBadgeViews = new HashMap<>();
     private final Map<String, String> deviceRouteLabelMap = new HashMap<>();
     private final ScreenWallStreamClient screenWallClient = new ScreenWallStreamClient(new ScreenWallStreamClient.FrameListener() {
         @Override
@@ -143,26 +145,36 @@ public class MainActivity extends Activity {
             if (closingApp || !activityForeground || frame == null) return;
             ImageView iv = deviceThumbViews.get(stableKey);
             if (iv != null) iv.setImageBitmap(frame);
+            ImageView wiv = wallThumbViews.get(stableKey);
+            if (wiv != null) wiv.setImageBitmap(frame);
             if (detailOverlay != null && detailOverlay.getVisibility() == View.VISIBLE
                     && detailDevice != null && detailHeroImage != null
                     && stableKey.equals(detailDevice.stableKey())) {
                 detailHeroImage.setImageBitmap(frame);
             }
+            String route = deviceRouteLabelMap.get(stableKey);
+            String rt = (route != null && !route.isEmpty()) ? (" · " + route) : "";
             TextView badge = deviceLiveBadgeViews.get(stableKey);
             if (badge != null) {
-                String route = deviceRouteLabelMap.get(stableKey);
-                String rt = (route != null && !route.isEmpty()) ? (" · " + route) : "";
                 badge.setText("LIVE " + liveFps + "fps" + rt);
+            }
+            TextView wBadge = wallBadgeViews.get(stableKey);
+            if (wBadge != null) {
+                wBadge.setText("LIVE " + liveFps + "fps");
             }
         }
 
         @Override
         public void onStateChanged(String stableKey, boolean live) {
             if (closingApp || !activityForeground) return;
+            String route = deviceRouteLabelMap.get(stableKey);
             TextView badge = deviceLiveBadgeViews.get(stableKey);
-            if (badge != null && !live) {
-                String route = deviceRouteLabelMap.get(stableKey);
-                if (route != null && !route.isEmpty()) badge.setText(route);
+            if (badge != null && !live && route != null && !route.isEmpty()) {
+                badge.setText(route);
+            }
+            TextView wBadge = wallBadgeViews.get(stableKey);
+            if (wBadge != null && !live) {
+                wBadge.setText(route != null && !route.isEmpty() ? route : I18n.t("在线"));
             }
         }
     });
@@ -171,16 +183,23 @@ public class MainActivity extends Activity {
     private final List<String> recentTransferLogs = new ArrayList<>();
     private HostEndpoint activeTransferHost = null;
     private PullToRefreshLayout devicesPullRefresh;
+    private PullToRefreshLayout wallPullRefresh;
 
-    // Main Shell & 4 Tabs
+    // Main Shell & 5 Tabs (设备 / 屏幕墙 / 直连 / 文件 / 设置)
     private FrameLayout rootStack;
     private LinearLayout mainShell;
-    private View tabPage0, tabPage1, tabPage2, tabPage3;
-    private final LinearLayout[] navItems = new LinearLayout[4];
-    private final FrameLayout[] navIconCapsules = new FrameLayout[4];
-    private final ImageView[] navIconViews = new ImageView[4];
-    private final TextView[] navLabels = new TextView[4];
+    private View tabPage0, tabPage1, tabPage2, tabPage3, tabPage4;
+    private final LinearLayout[] navItems = new LinearLayout[5];
+    private final FrameLayout[] navIconCapsules = new FrameLayout[5];
+    private final ImageView[] navIconViews = new ImageView[5];
+    private final TextView[] navLabels = new TextView[5];
     private boolean uiReadyForAnim = false;
+
+    // Tab 1 (Dedicated 30fps Live Screen Wall with 3 Switchable Layouts)
+    private String wallLayoutMode = "grid2"; // single | grid2 | list
+    private LinearLayout wallContentContainer;
+    private TextView lblWallCountBadge, lblWallEmptyHint;
+    private final TextView[] wallLayoutBtns = new TextView[3];
 
     // Tab 0 (可控设备)
     private TextView lblOnlineHeader, lblOfflineHeader;
@@ -375,6 +394,12 @@ public class MainActivity extends Activity {
         audioEnabled = sp.getBoolean("audio_enabled", true);
         autoReconnect = sp.getBoolean("auto_reconnect", true);
         screenWallEnabled = sp.getBoolean("screen_wall_enabled", true);
+        String savedWallLayout = sp.getString("android_wall_layout", "grid2");
+        if ("single".equals(savedWallLayout) || "grid2".equals(savedWallLayout) || "list".equals(savedWallLayout)) {
+            wallLayoutMode = savedWallLayout;
+        } else {
+            wallLayoutMode = "grid2";
+        }
     }
 
     private static String qualityLevelName(int level) {
@@ -393,33 +418,33 @@ public class MainActivity extends Activity {
 
     private void applyThemePalette() {
         if (darkTheme) {
-            // Obsidian Titanium & Liquid Glass (OLED Flagship Default)
-            cBg = 0xFF06080E;
-            cCard = 0xFF101522;
-            cSubCard = 0xFF161D2F;
-            cPillBg = 0xFF1B2438;
-            cBorder = 0x26FFFFFF;
+            // Obsidian Liquid Glass (Translucent frosted sapphire glass + specular rim)
+            cBg = 0xFF050914;
+            cCard = 0xBC101B32;
+            cSubCard = 0xA8152340;
+            cPillBg = 0xBC1B2A4A;
+            cBorder = 0x38FFFFFF;
             cText = 0xFFF8FAFC;
-            cSubText = 0xFF8A99B3;
+            cSubText = 0xFF94A3B8;
             cAccent = 0xFF3B82F6;
             cAccentDark = 0xFF06B6D4;
-            cAccentSoft = 0x283B82F6;
-            cInput = 0xFF0B0F1A;
-            cNavBg = 0xEE111726;
+            cAccentSoft = 0x3A38BDF8;
+            cInput = 0xB80A1224;
+            cNavBg = 0xD80C1528;
         } else {
-            // Alabaster Silk & Sapphire (Refined Daylight Edition)
-            cBg = 0xFFF3F6FC;
-            cCard = 0xFFFFFFFF;
-            cSubCard = 0xFFF7F9FE;
-            cPillBg = 0xFFE8EEF8;
-            cBorder = 0xFFE2E8F2;
+            // Crystal Liquid Glass (Translucent pearlescent glass + crisp specular rim)
+            cBg = 0xFFEAF1FB;
+            cCard = 0xD2FFFFFF;
+            cSubCard = 0xBEF2F7FF;
+            cPillBg = 0xC8E3EEFC;
+            cBorder = 0xC8CBD5E1;
             cText = 0xFF0B1221;
-            cSubText = 0xFF64748B;
+            cSubText = 0xFF475569;
             cAccent = 0xFF2563EB;
-            cAccentDark = 0xFF0EA5E9;
-            cAccentSoft = 0x1A2563EB;
-            cInput = 0xFFF5F8FE;
-            cNavBg = 0xF5FFFFFF;
+            cAccentDark = 0xFF06B6D4;
+            cAccentSoft = 0x262563EB;
+            cInput = 0xD8FFFFFF;
+            cNavBg = 0xE2F7FAFF;
         }
     }
 
@@ -500,36 +525,38 @@ public class MainActivity extends Activity {
 
         FrameLayout contentFrame = new FrameLayout(this);
         tabPage0 = buildMyDevicesTab();
-        tabPage1 = buildRemoteVpnTab();
-        tabPage2 = buildAssistAndTransferTab();
-        tabPage3 = buildProfileSettingsTab();
+        tabPage1 = buildScreenWallTab();
+        tabPage2 = buildRemoteVpnTab();
+        tabPage3 = buildAssistAndTransferTab();
+        tabPage4 = buildProfileSettingsTab();
         contentFrame.addView(tabPage0);
         contentFrame.addView(tabPage1);
         contentFrame.addView(tabPage2);
         contentFrame.addView(tabPage3);
+        contentFrame.addView(tabPage4);
         mainShell.addView(contentFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         spatialShell.addView(mainShell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating Liquid-Glass Capsule Navigation Dock
+        // Floating Liquid-Glass Capsule Navigation Dock (5 Tabs: 设备 / 屏幕墙 / 直连 / 文件 / 设置)
         LinearLayout bottomWrap = new LinearLayout(this);
         bottomWrap.setOrientation(LinearLayout.VERTICAL);
         bottomWrap.setBackgroundColor(Color.TRANSPARENT);
-        bottomWrap.setPadding(dp(18), dp(4), dp(18), dp(12));
+        bottomWrap.setPadding(dp(12), dp(4), dp(12), dp(12));
 
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setBackground(new GlassCardDrawable(cNavBg, darkTheme, dp(28)));
-        bottomBar.setElevation(dp(14));
-        bottomBar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        bottomBar.setBackground(new GlassCardDrawable(cNavBg, darkTheme, dp(30)));
+        bottomBar.setElevation(dp(16));
+        bottomBar.setPadding(dp(5), dp(5.5f), dp(5), dp(5.5f));
 
-        final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
-        final String[] labels = { "设备", "直连", "文件", "设置" };
-        for (int i = 0; i < 4; i++) {
+        final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.WINDOWS, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
+        final String[] labels = { "设备", "屏幕墙", "直连", "文件", "设置" };
+        for (int i = 0; i < 5; i++) {
             final int tabIdx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(4), dp(5), dp(4), dp(5));
+            item.setPadding(dp(2), dp(4.5f), dp(2), dp(4.5f));
             attachPressSpring(item, 0.92f);
             item.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
@@ -538,17 +565,19 @@ public class MainActivity extends Activity {
 
             FrameLayout capsule = new FrameLayout(this);
             ImageView iv = new ImageView(this);
-            iv.setImageDrawable(StreamIcons.create(navIconKinds[i], cSubText, dp(20)));
-            capsule.addView(iv, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+            iv.setImageDrawable(StreamIcons.create(navIconKinds[i], cSubText, dp(19)));
+            capsule.addView(iv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
 
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
-            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            lb.setLetterSpacing(0.03f);
+            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            lb.setSingleLine(true);
+            lb.setEllipsize(TextUtils.TruncateAt.END);
+            lb.setLetterSpacing(0.02f);
             lb.setGravity(Gravity.CENTER);
             lb.setPadding(0, dp(2.5f), 0, 0);
 
-            item.addView(capsule, new LinearLayout.LayoutParams(dp(46), dp(26)));
+            item.addView(capsule, new LinearLayout.LayoutParams(dp(42), dp(25)));
             item.addView(lb);
             navItems[i] = item;
             navIconCapsules[i] = capsule;
@@ -575,10 +604,11 @@ public class MainActivity extends Activity {
     }
 
     private void switchTab(int idx) {
+        if (idx < 0 || idx > 4) idx = 0;
         int prevTab = currentTab;
         boolean animate = uiReadyForAnim && prevTab != idx;
         currentTab = idx;
-        View[] pages = { tabPage0, tabPage1, tabPage2, tabPage3 };
+        View[] pages = { tabPage0, tabPage1, tabPage2, tabPage3, tabPage4 };
         for (int i = 0; i < pages.length; i++) {
             if (pages[i] == null) continue;
             pages[i].animate().cancel();
@@ -600,13 +630,13 @@ public class MainActivity extends Activity {
                 pages[i].setAlpha(1f);
             }
         }
-        final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
-        for (int i = 0; i < 4; i++) {
+        final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.WINDOWS, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
+        for (int i = 0; i < 5; i++) {
             boolean active = (i == idx);
             int iconCol = active ? Color.WHITE : cSubText;
             int lblCol = active ? (darkTheme ? 0xFFF8FAFC : cAccent) : cSubText;
             if (navItems[i] != null) {
-                navItems[i].setBackground(active ? roundedBg(cAccentSoft, 22) : null);
+                navItems[i].setBackground(active ? new GlassCardDrawable(cAccentSoft, darkTheme, dp(22)) : null);
             }
             if (navIconCapsules[i] != null) {
                 navIconCapsules[i].setBackground(active ? makePrimaryGradient(13) : null);
@@ -618,16 +648,21 @@ public class MainActivity extends Activity {
                             .setDuration(220).setInterpolator(new OvershootInterpolator(1.6f)).start();
                 }
             }
-            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], iconCol, dp(18)));
+            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], iconCol, dp(17)));
             if (navLabels[i] != null) {
                 navLabels[i].setTextColor(lblCol);
                 navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
             }
         }
-        if (idx == 0) renderControllableDevices();
-        else screenWallClient.stopAll();
-        if (idx == 2) refreshTransferPcFiles();
-        if (idx == 3) { refreshSettingsWidgets(); }
+        if (idx == 0) {
+            renderControllableDevices();
+        } else if (idx == 1) {
+            renderScreenWallPage(false);
+        } else {
+            screenWallClient.stopAll();
+        }
+        if (idx == 3) refreshTransferPcFiles();
+        if (idx == 4) refreshSettingsWidgets();
     }
 
     // ==================== TAB 0: 星驰工作台 (Flagship Hero Spotlight + 1-Tap Direct Connect) ====================
@@ -829,7 +864,11 @@ public class MainActivity extends Activity {
         I18n.localizeViewTree(onlineDevicesContainer);
         I18n.localizeViewTree(offlineDevicesContainer);
         I18n.localizeViewTree(lblEmptyDevicesHint);
-        syncScreenWallStreams(onlineList);
+        if (currentTab == 1) {
+            renderScreenWallPage(false);
+        } else {
+            syncScreenWallStreams(onlineList);
+        }
     }
 
     private void syncScreenWallStreams() {
@@ -837,7 +876,9 @@ public class MainActivity extends Activity {
     }
 
     private void syncScreenWallStreams(List<HostEndpoint> onlineList) {
-        if (!screenWallEnabled || !activityForeground || closingApp || currentTab != 0 || onlineList == null || onlineList.isEmpty()) {
+        boolean shouldStream = activityForeground && !closingApp && onlineList != null && !onlineList.isEmpty()
+                && ((currentTab == 0 && screenWallEnabled) || currentTab == 1);
+        if (!shouldStream) {
             screenWallClient.stopAll();
             return;
         }
@@ -850,6 +891,514 @@ public class MainActivity extends Activity {
             }
         }
         screenWallClient.syncTargets(onlineList, authMap, true);
+    }
+
+    // ==================== TAB 1: DEDICATED 30FPS LIVE SCREEN WALL PAGE ====================
+
+    private View buildScreenWallTab() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(16), dp(18), dp(108));
+
+        // Editorial Liquid Glass Header + Live Count Pill + Quick Refresh Orb
+        LinearLayout headRow = new LinearLayout(this);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
+        headRow.setPadding(dp(2), dp(4), dp(2), dp(14));
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView tvEyebrow = new TextView(this);
+        tvEyebrow.setText("NOVALINK · LIVE 30FPS WALL");
+        tvEyebrow.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        tvEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        tvEyebrow.setTypeface(null, Typeface.BOLD);
+        tvEyebrow.setLetterSpacing(0.14f);
+
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("实时屏幕墙");
+        tvTitle.setTextColor(cText);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setLetterSpacing(-0.01f);
+        tvTitle.setPadding(0, dp(2), 0, 0);
+        titleLine.addView(tvTitle);
+
+        lblWallCountBadge = new TextView(this);
+        lblWallCountBadge.setText("● 0");
+        lblWallCountBadge.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        lblWallCountBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        lblWallCountBadge.setTypeface(null, Typeface.BOLD);
+        lblWallCountBadge.setBackground(new GlassCardDrawable(cAccentSoft, darkTheme, dp(12)));
+        lblWallCountBadge.setPadding(dp(9), dp(3.5f), dp(9), dp(3.5f));
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.leftMargin = dp(10);
+        titleLine.addView(lblWallCountBadge, cbLp);
+
+        titleCol.addView(tvEyebrow);
+        titleCol.addView(titleLine);
+        headRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final FrameLayout btnRefresh = makeGlassIconOrb(StreamIcons.DEVICES_DUAL, cText);
+        btnRefresh.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            v.animate().rotationBy(360f).setDuration(420)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
+            scanLanHosts();
+            Toast.makeText(this, I18n.t("正在扫描在线电脑..."), Toast.LENGTH_SHORT).show();
+        });
+        headRow.addView(btnRefresh, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        FrameLayout btnThemeOrb = makeGlassIconOrb(darkTheme ? StreamIcons.SUN : StreamIcons.MOON, darkTheme ? 0xFFFBBF24 : cAccent);
+        btnThemeOrb.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            toggleTheme();
+        });
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        thLp.leftMargin = dp(9);
+        headRow.addView(btnThemeOrb, thLp);
+        root.addView(headRow);
+
+        // Liquid Glass 3-Mode Layout Switcher Segmented Capsule (单列大图 | 双列网格 | 紧凑列表)
+        LinearLayout switcherBar = new LinearLayout(this);
+        switcherBar.setOrientation(LinearLayout.HORIZONTAL);
+        switcherBar.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
+        switcherBar.setElevation(dp(4));
+        switcherBar.setPadding(dp(5), dp(5), dp(5), dp(5));
+
+        final String[] modeKeys = { "single", "grid2", "list" };
+        final String[] modeLabels = { "单列大图", "双列网格", "紧凑列表" };
+        for (int i = 0; i < 3; i++) {
+            final String mode = modeKeys[i];
+            TextView seg = new TextView(this);
+            seg.setText(modeLabels[i]);
+            seg.setGravity(Gravity.CENTER);
+            seg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            seg.setPadding(dp(8), dp(8.5f), dp(8), dp(8.5f));
+            attachPressSpring(seg, 0.94f);
+            seg.setOnClickListener(v -> {
+                if (mode.equals(wallLayoutMode)) return;
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                wallLayoutMode = mode;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("android_wall_layout", mode).apply();
+                updateWallLayoutSwitcherUi();
+                renderScreenWallPage(true);
+            });
+            wallLayoutBtns[i] = seg;
+            switcherBar.addView(seg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        updateWallLayoutSwitcherUi();
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.bottomMargin = dp(14);
+        root.addView(switcherBar, swLp);
+
+        // Live Multi-Layout Container
+        wallContentContainer = new LinearLayout(this);
+        wallContentContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(wallContentContainer);
+
+        // Empty State Liquid Glass Card
+        lblWallEmptyHint = new TextView(this);
+        lblWallEmptyHint.setText("暂未检测到在线电脑画面\n下拉刷新或前往「设备」页扫码配对电脑");
+        lblWallEmptyHint.setTextColor(cSubText);
+        lblWallEmptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        lblWallEmptyHint.setLineSpacing(dp(4.5f), 1f);
+        lblWallEmptyHint.setGravity(Gravity.CENTER);
+        lblWallEmptyHint.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
+        lblWallEmptyHint.setPadding(dp(24), dp(42), dp(24), dp(42));
+        lblWallEmptyHint.setVisibility(View.GONE);
+        lblWallEmptyHint.setOnClickListener(v -> switchTab(0));
+        root.addView(lblWallEmptyHint, topLp(6));
+
+        scroll.addView(root);
+        final PullToRefreshLayout[] holder = new PullToRefreshLayout[1];
+        holder[0] = new PullToRefreshLayout(this, scroll, () -> scanLanHosts(() -> {
+            if (holder[0] != null) holder[0].finishRefresh();
+        }));
+        wallPullRefresh = holder[0];
+        return holder[0];
+    }
+
+    private void updateWallLayoutSwitcherUi() {
+        final String[] modeKeys = { "single", "grid2", "list" };
+        for (int i = 0; i < 3; i++) {
+            TextView seg = wallLayoutBtns[i];
+            if (seg == null) continue;
+            boolean active = modeKeys[i].equals(wallLayoutMode);
+            seg.setBackground(active ? makePrimaryGradient(13) : null);
+            seg.setTextColor(active ? Color.WHITE : cSubText);
+            seg.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void renderScreenWallPage(boolean animateLayout) {
+        if (wallContentContainer == null) return;
+        List<HostEndpoint> onlineList = collectOnlineEndpoints();
+
+        wallContentContainer.removeAllViews();
+        wallThumbViews.clear();
+        wallBadgeViews.clear();
+
+        if (lblWallCountBadge != null) {
+            lblWallCountBadge.setText("● " + onlineList.size() + " LIVE");
+        }
+        if (lblWallEmptyHint != null) {
+            lblWallEmptyHint.setVisibility(onlineList.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+
+        if (!onlineList.isEmpty()) {
+            if ("grid2".equals(wallLayoutMode)) {
+                for (int i = 0; i < onlineList.size(); i += 2) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rLp.bottomMargin = dp(11);
+
+                    View leftTile = buildScreenWallGridTile(onlineList.get(i));
+                    LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp1.rightMargin = dp(5.5f);
+                    row.addView(leftTile, lp1);
+
+                    if (i + 1 < onlineList.size()) {
+                        View rightTile = buildScreenWallGridTile(onlineList.get(i + 1));
+                        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        lp2.leftMargin = dp(5.5f);
+                        row.addView(rightTile, lp2);
+                    } else {
+                        View spacer = new View(this);
+                        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, dp(1), 1f);
+                        spLp.leftMargin = dp(5.5f);
+                        row.addView(spacer, spLp);
+                    }
+                    wallContentContainer.addView(row, rLp);
+                }
+            } else if ("list".equals(wallLayoutMode)) {
+                for (HostEndpoint ep : onlineList) {
+                    wallContentContainer.addView(buildScreenWallListTile(ep));
+                }
+            } else {
+                for (HostEndpoint ep : onlineList) {
+                    wallContentContainer.addView(buildScreenWallSingleTile(ep));
+                }
+            }
+        }
+
+        I18n.localizeViewTree(wallContentContainer);
+        if (lblWallEmptyHint != null) I18n.localizeViewTree(lblWallEmptyHint);
+
+        if (animateLayout) {
+            wallContentContainer.animate().cancel();
+            wallContentContainer.setAlpha(0f);
+            wallContentContainer.setTranslationY(dp(10));
+            wallContentContainer.animate().withLayer().alpha(1f).translationY(0f)
+                    .setDuration(195).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
+        }
+        syncScreenWallStreams(onlineList);
+    }
+
+    private View buildScreenWallSingleTile(final HostEndpoint ep) {
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
+        card.setClipToOutline(true);
+        card.setElevation(dp(8));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(224));
+        cLp.bottomMargin = dp(13);
+        card.setLayoutParams(cLp);
+
+        FrameLayout coverBg = new FrameLayout(this);
+        coverBg.setBackground(new Win11WallpaperDrawable(false));
+        ImageView thumbIv = new ImageView(this);
+        thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap liveCached = screenWallClient.getCachedFrame(ep.stableKey());
+        if (liveCached != null) {
+            thumbIv.setImageBitmap(liveCached);
+        } else {
+            Bitmap customBmp = loadCustomCover(ep);
+            if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        }
+        coverBg.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wallThumbViews.put(ep.stableKey(), thumbIv);
+        card.addView(coverBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Top-left Live FPS Frosted Capsule
+        LinearLayout livePill = new LinearLayout(this);
+        livePill.setOrientation(LinearLayout.HORIZONTAL);
+        livePill.setGravity(Gravity.CENTER_VERTICAL);
+        livePill.setBackground(new GlassCardDrawable(0xBC080E1E, true, dp(13)));
+        livePill.setPadding(dp(10), dp(4.5f), dp(11), dp(4.5f));
+        View dot = new View(this);
+        dot.setBackground(roundedBg(0xFF10B981, 4));
+        livePill.addView(dot, new LinearLayout.LayoutParams(dp(7), dp(7)));
+        TextView liveTxt = new TextView(this);
+        int fps = screenWallClient.getLiveFps(ep.stableKey());
+        liveTxt.setText(fps > 0 ? ("LIVE " + fps + "fps") : I18n.t("在线"));
+        liveTxt.setTextColor(Color.WHITE);
+        liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        liveTxt.setTypeface(null, Typeface.BOLD);
+        liveTxt.setPadding(dp(6), 0, 0, 0);
+        livePill.addView(liveTxt);
+        wallBadgeViews.put(ep.stableKey(), liveTxt);
+        FrameLayout.LayoutParams p1 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        p1.leftMargin = dp(12);
+        p1.topMargin = dp(12);
+        card.addView(livePill, p1);
+
+        // Top-right Details Trigger
+        TextView btnMore = new TextView(this);
+        btnMore.setText("详情 ⋮");
+        btnMore.setTextColor(Color.WHITE);
+        btnMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        btnMore.setTypeface(null, Typeface.BOLD);
+        btnMore.setBackground(new GlassCardDrawable(0xAC080E1E, true, dp(13)));
+        btnMore.setPadding(dp(10), dp(4.5f), dp(10), dp(4.5f));
+        attachPressSpring(btnMore, 0.92f);
+        btnMore.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            openDeviceDetail(ep, true);
+        });
+        FrameLayout.LayoutParams p2 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        p2.rightMargin = dp(12);
+        p2.topMargin = dp(12);
+        card.addView(btnMore, p2);
+
+        // Bottom Frosted Scrim + 1-Tap Connect
+        LinearLayout scrim = new LinearLayout(this);
+        scrim.setOrientation(LinearLayout.HORIZONTAL);
+        scrim.setGravity(Gravity.CENTER_VERTICAL);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00050914, 0xBE060B18, 0xF0060B18}));
+        scrim.setPadding(dp(15), dp(24), dp(14), dp(14));
+
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        TextView tvName = new TextView(this);
+        tvName.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
+        tvName.setTextColor(Color.WHITE);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
+        tvName.setTypeface(null, Typeface.BOLD);
+        tvName.setSingleLine(true);
+        tvName.setEllipsize(TextUtils.TruncateAt.END);
+        TextView tvHint = new TextView(this);
+        tvHint.setText("点击画面即可秒连 2K 120Hz 远控");
+        tvHint.setTextColor(0xBCCBD5E1);
+        tvHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        tvHint.setPadding(0, dp(2.5f), 0, 0);
+        infoCol.addView(tvName);
+        infoCol.addView(tvHint);
+        scrim.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnConn = new TextView(this);
+        btnConn.setText("⚡ 连接");
+        btnConn.setTextColor(Color.WHITE);
+        btnConn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        btnConn.setTypeface(null, Typeface.BOLD);
+        btnConn.setBackground(makePrimaryGradient(16));
+        btnConn.setPadding(dp(15), dp(8.5f), dp(15), dp(8.5f));
+        attachPressSpring(btnConn, 0.92f);
+        btnConn.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, true);
+            connectEndpointOneTap(ep);
+        });
+        scrim.addView(btnConn);
+        card.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        attachPressSpring(card, 0.98f);
+        card.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, true);
+            connectEndpointOneTap(ep);
+        });
+        return card;
+    }
+
+    private View buildScreenWallGridTile(final HostEndpoint ep) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
+        card.setClipToOutline(true);
+        card.setElevation(dp(5));
+
+        FrameLayout previewBox = new FrameLayout(this);
+        previewBox.setBackground(new Win11WallpaperDrawable(false));
+        ImageView thumbIv = new ImageView(this);
+        thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap liveCached = screenWallClient.getCachedFrame(ep.stableKey());
+        if (liveCached != null) {
+            thumbIv.setImageBitmap(liveCached);
+        } else {
+            Bitmap customBmp = loadCustomCover(ep);
+            if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        }
+        previewBox.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wallThumbViews.put(ep.stableKey(), thumbIv);
+
+        // Compact Top-left LIVE FPS Glass Capsule
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(new GlassCardDrawable(0xC2070C1A, true, dp(10)));
+        pill.setPadding(dp(7), dp(3), dp(8), dp(3));
+        View dot = new View(this);
+        dot.setBackground(roundedBg(0xFF10B981, 3));
+        pill.addView(dot, new LinearLayout.LayoutParams(dp(5.5f), dp(5.5f)));
+        TextView badgeTv = new TextView(this);
+        int fps = screenWallClient.getLiveFps(ep.stableKey());
+        badgeTv.setText(fps > 0 ? ("LIVE " + fps + "fps") : I18n.t("在线"));
+        badgeTv.setTextColor(Color.WHITE);
+        badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.4f);
+        badgeTv.setTypeface(null, Typeface.BOLD);
+        badgeTv.setPadding(dp(4.5f), 0, 0, 0);
+        pill.addView(badgeTv);
+        wallBadgeViews.put(ep.stableKey(), badgeTv);
+        FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        pLp.leftMargin = dp(8);
+        pLp.topMargin = dp(8);
+        previewBox.addView(pill, pLp);
+
+        card.addView(previewBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(116)));
+
+        // Footer Bar
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(dp(10), dp(9), dp(8), dp(10));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        TextView tvName = new TextView(this);
+        tvName.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
+        tvName.setTextColor(cText);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f);
+        tvName.setTypeface(null, Typeface.BOLD);
+        tvName.setSingleLine(true);
+        tvName.setEllipsize(TextUtils.TruncateAt.END);
+        TextView tvRoute = new TextView(this);
+        String rt = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
+                ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
+                : "局域网";
+        tvRoute.setText(rt);
+        tvRoute.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        tvRoute.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        tvRoute.setSingleLine(true);
+        tvRoute.setPadding(0, dp(2), 0, 0);
+        info.addView(tvName);
+        info.addView(tvRoute);
+        foot.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnMore = new TextView(this);
+        btnMore.setText("⋮");
+        btnMore.setTextColor(cSubText);
+        btnMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        btnMore.setTypeface(null, Typeface.BOLD);
+        btnMore.setGravity(Gravity.CENTER);
+        btnMore.setPadding(dp(6), dp(2), dp(6), dp(2));
+        btnMore.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            openDeviceDetail(ep, true);
+        });
+        foot.addView(btnMore);
+        card.addView(foot);
+
+        attachPressSpring(card, 0.96f);
+        card.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, true);
+            connectEndpointOneTap(ep);
+        });
+        return card;
+    }
+
+    private View buildScreenWallListTile(final HostEndpoint ep) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
+        card.setElevation(dp(4));
+        card.setPadding(dp(10), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88));
+        cLp.bottomMargin = dp(10);
+        card.setLayoutParams(cLp);
+
+        FrameLayout thumbBox = new FrameLayout(this);
+        thumbBox.setBackground(new Win11WallpaperDrawable(false));
+        thumbBox.setClipToOutline(true);
+        thumbBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12));
+            }
+        });
+        ImageView thumbIv = new ImageView(this);
+        thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap liveCached = screenWallClient.getCachedFrame(ep.stableKey());
+        if (liveCached != null) {
+            thumbIv.setImageBitmap(liveCached);
+        } else {
+            Bitmap customBmp = loadCustomCover(ep);
+            if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        }
+        thumbBox.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wallThumbViews.put(ep.stableKey(), thumbIv);
+
+        View dot = new View(this);
+        dot.setBackground(roundedBg(0xFF10B981, 4));
+        FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.START);
+        dLp.leftMargin = dp(6);
+        dLp.topMargin = dp(6);
+        thumbBox.addView(dot, dLp);
+        card.addView(thumbBox, new LinearLayout.LayoutParams(dp(122), dp(68)));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(12), 0, dp(8), 0);
+
+        TextView tvName = new TextView(this);
+        tvName.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
+        tvName.setTextColor(cText);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        tvName.setTypeface(null, Typeface.BOLD);
+        tvName.setSingleLine(true);
+        tvName.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(tvName);
+
+        TextView badgeTv = new TextView(this);
+        int fps = screenWallClient.getLiveFps(ep.stableKey());
+        String rt = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
+                ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
+                : "局域网";
+        badgeTv.setText(fps > 0 ? ("LIVE " + fps + "fps") : rt);
+        badgeTv.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        badgeTv.setTypeface(null, Typeface.BOLD);
+        badgeTv.setPadding(0, dp(4), 0, 0);
+        info.addView(badgeTv);
+        wallBadgeViews.put(ep.stableKey(), badgeTv);
+        card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnConn = new TextView(this);
+        btnConn.setText("连接");
+        btnConn.setTextColor(Color.WHITE);
+        btnConn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        btnConn.setTypeface(null, Typeface.BOLD);
+        btnConn.setBackground(makePrimaryGradient(13));
+        btnConn.setPadding(dp(13), dp(6.5f), dp(13), dp(6.5f));
+        attachPressSpring(btnConn, 0.92f);
+        btnConn.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, true);
+            connectEndpointOneTap(ep);
+        });
+        card.addView(btnConn);
+
+        attachPressSpring(card, 0.975f);
+        card.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            openDeviceDetail(ep, true);
+        });
+        return card;
     }
 
     private void connectEndpointOneTap(HostEndpoint ep) {
@@ -1223,7 +1772,7 @@ public class MainActivity extends Activity {
         LinearLayout bFile = makeBentoActionCard(StreamIcons.FILE_XFER, 0xFF2563EB, "文件传输", "跨端不限速互传", v -> {
             if (detailDevice != null) activeTransferHost = detailDevice;
             closeDeviceDetail();
-            switchTab(2);
+            switchTab(3);
         });
         LinearLayout bWatch = makeBentoActionCard(StreamIcons.PLAY_SCREEN, 0xFF06B6D4, "极速串流", "2K 120Hz 原画直连", v -> {
             if (detailDevice != null) connectEndpointOneTap(detailDevice);
@@ -1879,7 +2428,7 @@ public class MainActivity extends Activity {
         lblRowTouchVal = new TextView(this);
         lblRowScaleVal = new TextView(this);
         TextView lblThemeVal = new TextView(this);
-        lblThemeVal.setText(darkTheme ? "暗夜钛金" : "凝脂白玉");
+        lblThemeVal.setText(darkTheme ? "深色液态玻璃" : "浅色液态玻璃");
 
         LinearLayout bentoR1 = new LinearLayout(this);
         bentoR1.setOrientation(LinearLayout.HORIZONTAL);
@@ -2000,7 +2549,7 @@ public class MainActivity extends Activity {
             refreshSettingsWidgets();
         }));
         expCard.addView(makeListDivider());
-        expCard.addView(makeCleanSwitchListRow(StreamIcons.MOON, "暗夜钛金外观", swDark, this::toggleTheme));
+        expCard.addView(makeCleanSwitchListRow(StreamIcons.MOON, "液态玻璃深色外观", swDark, this::toggleTheme));
         root.addView(expCard);
         refreshSettingsWidgets();
 
@@ -2322,7 +2871,7 @@ public class MainActivity extends Activity {
         } else if (requestCode == REQ_STREAM && resultCode == RESULT_OK && data != null
                 && data.getBooleanExtra(StreamActivity.RESULT_OPEN_TRANSFER, false)) {
             closeDeviceDetail();
-            switchTab(2);
+            switchTab(3);
         }
     }
 
@@ -2385,7 +2934,7 @@ public class MainActivity extends Activity {
                         case 2: clearCustomCover(ep.stableKey()); break;
                         case 3: triggerWakeOnLan(ep); break;
                         case 4: showEditHostDialog(ep, null); break;
-                        case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(2); break;
+                        case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(3); break;
                         case 6: promptLanAuthAndConnect(ep); break;
                         case 7: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
                     }
@@ -2921,12 +3470,13 @@ public class MainActivity extends Activity {
 
     // ==================== FLAGSHIP LUXURY DRAWABLES & BENTO BUILDERS ====================
 
-    /** Deep OLED Obsidian / Warm Pearl ambient canvas with subtle top sapphire-cyan luminescence. */
+    /** Deep Obsidian / Crystal Frost ambient canvas with 3 luminous refractive aurora orbs for Liquid Glass depth. */
     private static class AmbientSurfaceDrawable extends Drawable {
         private final boolean dark;
         private final Paint baseP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glow1 = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glow2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glow3 = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF bounds = new RectF();
 
         AmbientSurfaceDrawable(boolean dark) { this.dark = dark; }
@@ -2936,19 +3486,23 @@ public class MainActivity extends Activity {
             bounds.set(getBounds());
             float w = bounds.width(), h = bounds.height();
             if (w <= 0 || h <= 0) return;
-            baseP.setShader(new LinearGradient(0, 0, 0, h,
-                    dark ? 0xFF06080E : 0xFFF2F6FC,
-                    dark ? 0xFF090D18 : 0xFFF7F9FE,
-                    Shader.TileMode.CLAMP));
+            baseP.setShader(new LinearGradient(0, 0, w * 0.25f, h,
+                    dark ? new int[]{0xFF050A18, 0xFF081024, 0xFF060B18}
+                         : new int[]{0xFFE6EFFB, 0xFFF2F6FE, 0xFFE4EEFA},
+                    null, Shader.TileMode.CLAMP));
             canvas.drawRect(bounds, baseP);
 
-            glow1.setShader(new RadialGradient(w * 0.15f, h * 0.04f, w * 0.85f,
-                    dark ? 0x262563EB : 0x1A3B82F6, 0x002563EB, Shader.TileMode.CLAMP));
-            canvas.drawCircle(w * 0.15f, h * 0.04f, w * 0.85f, glow1);
+            glow1.setShader(new RadialGradient(w * 0.14f, h * 0.06f, w * 0.92f,
+                    dark ? 0x422563EB : 0x2E3B82F6, 0x002563EB, Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.14f, h * 0.06f, w * 0.92f, glow1);
 
-            glow2.setShader(new RadialGradient(w * 0.88f, h * 0.12f, w * 0.72f,
-                    dark ? 0x1E06B6D4 : 0x160EA5E9, 0x0006B6D4, Shader.TileMode.CLAMP));
-            canvas.drawCircle(w * 0.88f, h * 0.12f, w * 0.72f, glow2);
+            glow2.setShader(new RadialGradient(w * 0.90f, h * 0.22f, w * 0.78f,
+                    dark ? 0x3606B6D4 : 0x260EA5E9, 0x0006B6D4, Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.90f, h * 0.22f, w * 0.78f, glow2);
+
+            glow3.setShader(new RadialGradient(w * 0.45f, h * 0.84f, w * 0.85f,
+                    dark ? 0x2E7C3AED : 0x208B5CF6, 0x007C3AED, Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.45f, h * 0.84f, w * 0.85f, glow3);
         }
 
         @Override public void setAlpha(int alpha) {}
@@ -2956,23 +3510,25 @@ public class MainActivity extends Activity {
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
-    /** Smoked sapphire liquid-glass card with top-lit metallic specular gradient hairline border. */
+    /** Multi-layer Liquid Glass card with translucent vertical tint, top specular glaze, and refractive caustic rim. */
     private static class GlassCardDrawable extends Drawable {
         private final int fillColor;
         private final boolean dark;
         private final float radiusPx;
         private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rf = new RectF();
+        private final android.graphics.Path clipPath = new android.graphics.Path();
 
         GlassCardDrawable(int fillColor, boolean dark, float radiusPx) {
             this.fillColor = fillColor;
             this.dark = dark;
             this.radiusPx = radiusPx;
             fillP.setStyle(Paint.Style.FILL);
-            fillP.setColor(fillColor);
+            sheenP.setStyle(Paint.Style.FILL);
             borderP.setStyle(Paint.Style.STROKE);
-            borderP.setStrokeWidth(dark ? 2.2f : 1.8f);
+            borderP.setStrokeWidth(dark ? 2.4f : 2.1f);
         }
 
         @Override
@@ -2980,12 +3536,41 @@ public class MainActivity extends Activity {
             rf.set(getBounds());
             if (rf.width() <= 0 || rf.height() <= 0) return;
             rf.inset(1.2f, 1.2f);
+
+            // Layer 1: Translucent glass body vertical depth gradient
+            int a = Color.alpha(fillColor);
+            int r = Color.red(fillColor), g = Color.green(fillColor), b = Color.blue(fillColor);
+            int topCol = Color.argb(Math.min(255, a + (dark ? 18 : 16)), Math.min(255, r + (dark ? 16 : 6)), Math.min(255, g + (dark ? 22 : 6)), Math.min(255, b + (dark ? 32 : 8)));
+            int botCol = Color.argb(Math.max(40, a - (dark ? 16 : 18)), r, g, b);
+            fillP.setShader(new LinearGradient(0, rf.top, 0, rf.bottom, topCol, botCol, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rf, radiusPx, radiusPx, fillP);
+
+            // Layer 2: Upper refractive liquid-glass specular sheen glaze
+            float sheenH = Math.min(rf.height() * 0.44f, 110f);
+            sheenP.setShader(new LinearGradient(0, rf.top, 0, rf.top + sheenH,
+                    dark ? 0x26FFFFFF : 0x7AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            clipPath.reset();
+            clipPath.addRoundRect(rf, radiusPx, radiusPx, android.graphics.Path.Direction.CW);
+            canvas.save();
+            canvas.clipPath(clipPath);
+            canvas.drawRect(rf.left, rf.top, rf.right, rf.top + sheenH, sheenP);
+            canvas.restore();
+
+            // Layer 3: Luminous specular refractive rim stroke
             borderP.setShader(new LinearGradient(0, rf.top, 0, rf.bottom,
-                    dark ? new int[]{0x38FFFFFF, 0x16FFFFFF, 0x08FFFFFF}
-                         : new int[]{0xFFFFFFFF, 0xFFE2E8F0, 0xFFD6E0EE},
+                    dark ? new int[]{0x64FFFFFF, 0x22FFFFFF, 0x4838BDF8}
+                         : new int[]{0xFFFFFFFF, 0xA8CBD5E1, 0xB893C5FD},
                     null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rf, radiusPx, radiusPx, borderP);
+        }
+
+        @Override
+        public void getOutline(android.graphics.Outline outline) {
+            android.graphics.Rect b = getBounds();
+            if (b != null && !b.isEmpty()) {
+                outline.setRoundRect(b, radiusPx);
+                outline.setAlpha(1f);
+            }
         }
 
         @Override public void setAlpha(int alpha) {}
@@ -3291,6 +3876,7 @@ public class MainActivity extends Activity {
     private GradientDrawable makePrimaryGradient(int radiusDp) {
         GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cAccent, cAccentDark});
         gd.setCornerRadius(dp(radiusDp));
+        gd.setStroke(dp(0.9f), 0x52FFFFFF);
         return gd;
     }
 
@@ -3408,10 +3994,8 @@ public class MainActivity extends Activity {
             headerPill = new LinearLayout(ctx);
             headerPill.setOrientation(LinearLayout.HORIZONTAL);
             headerPill.setGravity(Gravity.CENTER_VERTICAL);
-            GradientDrawable bg = roundedBg(cCard, 20);
-            bg.setStroke(dp(0.8f), cBorder);
-            headerPill.setBackground(bg);
-            headerPill.setElevation(dp(4));
+            headerPill.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
+            headerPill.setElevation(dp(6));
             headerPill.setPadding(dp(14), dp(7), dp(16), dp(7));
             headerPill.setAlpha(0f);
             headerPill.setTranslationY(-dp(48));

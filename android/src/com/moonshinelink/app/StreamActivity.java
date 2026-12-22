@@ -1281,17 +1281,18 @@ public class StreamActivity extends Activity {
         rightDockRail = new LinearLayout(this);
         rightDockRail.setOrientation(LinearLayout.VERTICAL);
         rightDockRail.setGravity(Gravity.CENTER);
-        GradientDrawable railBg = new GradientDrawable();
-        railBg.setColor(COL_RAIL_BG);
+        GradientDrawable railBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xDA101B33, 0xE2080E1E});
         rightDockRail.setBackground(railBg);
         rightDockRail.setPadding(dp(2), dp(10), dp(2), dp(10));
 
-        // Left hairline accent divider on the dock rail
+        // Left luminous liquid-glass specular divider on the dock rail
         LinearLayout railWrapper = new LinearLayout(this);
         railWrapper.setOrientation(LinearLayout.HORIZONTAL);
         View hairline = new View(this);
-        hairline.setBackgroundColor(0x20FFFFFF);
-        railWrapper.addView(hairline, new LinearLayout.LayoutParams(dp(0.8f), ViewGroup.LayoutParams.MATCH_PARENT));
+        hairline.setBackgroundColor(0x46FFFFFF);
+        railWrapper.addView(hairline, new LinearLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout btnCol = new LinearLayout(this);
         btnCol.setOrientation(LinearLayout.VERTICAL);
@@ -1342,11 +1343,11 @@ public class StreamActivity extends Activity {
         miniFloatToggle = new FrameLayout(this);
         GradientDrawable ftBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xEA162340, 0xEA0B1222});
+                new int[]{0xD81B2E52, 0xDC0B1428});
         ftBg.setShape(GradientDrawable.OVAL);
-        ftBg.setStroke(dp(1.25f), 0x8838BDF8);
+        ftBg.setStroke(dp(1.4f), 0x9938BDF8);
         miniFloatToggle.setBackground(ftBg);
-        miniFloatToggle.setElevation(dp(8));
+        miniFloatToggle.setElevation(dp(10));
 
         ImageView ftIv = new ImageView(this);
         ftIv.setImageDrawable(StreamIcons.create(StreamIcons.SLIDERS, 0xFFF8FAFC, dp(19)));
@@ -1482,10 +1483,11 @@ public class StreamActivity extends Activity {
         panelContainer = new FrameLayout(this);
         GradientDrawable panelBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF40B101D, COL_PANEL_BG});
-        panelBg.setCornerRadii(new float[]{dp(22), dp(22), 0, 0, 0, 0, dp(22), dp(22)});
-        panelBg.setStroke(dp(1), 0x26FFFFFF);
+                new int[]{0xDC111C34, 0xE4091022});
+        panelBg.setCornerRadii(new float[]{dp(24), dp(24), 0, 0, 0, 0, dp(24), dp(24)});
+        panelBg.setStroke(dp(1.2f), 0x48FFFFFF);
         panelContainer.setBackground(panelBg);
+        panelContainer.setElevation(dp(14));
         panelContainer.setClipToOutline(true);
         panelContainer.setClickable(true);
         panelContainer.setVisibility(View.GONE);
