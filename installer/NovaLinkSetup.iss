@@ -1,9 +1,9 @@
-; NovaLink v2.1.7891c Windows Standard Installer Script (Inno Setup 6)
+; NovaLink v2.2.159 Windows Standard Installer Script (Inno Setup 6)
 
 #define MyAppName "NovaLink"
 #define MyAppShortName "NovaLink"
-#define MyAppVersion "2.1.7891c"
-#define MyAppVersionNumeric "2.1.7891.0"
+#define MyAppVersion "2.2.159"
+#define MyAppVersionNumeric "2.2.159.0"
 #define MyAppPublisher "NovaLink"
 #define MyAppURL "https://github.com/150412/NovaLink"
 #define MyAppExeName "MoonShineLink.exe"
@@ -23,7 +23,7 @@ AllowNoIcons=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=NovaLink-2.1.7891c-Setup
+OutputBaseFilename=NovaLink-2.2.159-Setup
 SetupIconFile=..\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -111,9 +111,9 @@ Source: "..\publish-installer\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Source: "..\Assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.1.7891c - 2K 120Hz Low-Latency Remote Desktop"
+Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.2.159 - 2K 120Hz Low-Latency Remote Desktop"
 Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.1.7891c - 2K 120Hz Low-Latency Remote Desktop"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v2.2.159 - 2K 120Hz Low-Latency Remote Desktop"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsAdminInstallMode

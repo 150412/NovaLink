@@ -13,10 +13,10 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>MoonShineLink</AssemblyName>
     <RootNamespace>MoonShineLink</RootNamespace>
-    <VersionPrefix>2.1.7891</VersionPrefix>
-    <InformationalVersion>2.1.7891c</InformationalVersion>
-    <AssemblyVersion>2.1.7891.0</AssemblyVersion>
-    <FileVersion>2.1.7891.0</FileVersion>
+    <VersionPrefix>2.2.159</VersionPrefix>
+    <InformationalVersion>2.2.159</InformationalVersion>
+    <AssemblyVersion>2.2.159.0</AssemblyVersion>
+    <FileVersion>2.2.159.0</FileVersion>
     <Product>NovaLink</Product>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;publish-installer\**;dist\**;.cache\**;android\**;installer\**</DefaultItemExcludes>
   </PropertyGroup>

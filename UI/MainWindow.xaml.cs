@@ -3292,10 +3292,89 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    // ==================== PC SCREEN WALL (OTHER PCs ONLY, 30FPS LIVE, EXCLUDES LOCAL PC) ====================
+    // ==================== PC SCREEN WALL (OTHER PCs ONLY, MULTI-QUALITY & 5~60FPS LIVE, EXCLUDES LOCAL PC) ====================
 
-    private readonly List<CancellationTokenSource> _wallTileCts = new();
+    private static readonly HttpClient _wallHttpClient = new(new SocketsHttpHandler
+    {
+        MaxConnectionsPerServer = 16,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        ConnectTimeout = TimeSpan.FromSeconds(4)
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
+    private sealed class WallTileHandle
+    {
+        public required string Host;
+        public required int Port;
+        public required string Auth;
+        public required System.Windows.Controls.Image Img;
+        public required System.Windows.Shapes.Ellipse Dot;
+        public required TextBlock StatusTxt;
+        public required bool CompactBadge;
+        public CancellationTokenSource? StreamCts;
+    }
+
+    private readonly List<WallTileHandle> _activeWallTiles = new();
     private string _screenWallLayout = "grid2"; // single | grid2 | grid3 | list
+    private string _screenWallQuality = "standard"; // low | standard | high | ultra
+    private int _screenWallFps = 30; // 5 | 15 | 30 | 60
+    private bool _screenWallPaused = false;
+
+    private static string FormatWallQualityDisplay(string q) => q switch
+    {
+        "low" => AppI18n.T("流畅 360P"),
+        "high" => AppI18n.T("高清 720P"),
+        "ultra" => AppI18n.T("超清 1080P"),
+        _ => AppI18n.T("标清 540P")
+    };
+
+    private static string FormatResolutionTag(int w, int h)
+    {
+        int maxDim = Math.Max(w, h);
+        if (maxDim >= 1700) return "1080P";
+        if (maxDim >= 1150) return "720P";
+        if (maxDim >= 840) return "540P";
+        return "360P";
+    }
+
+    private static string FormatWallThroughput(double bytesPerSec)
+    {
+        if (bytesPerSec >= 1024.0 * 1024.0)
+            return $"{bytesPerSec / (1024.0 * 1024.0):0.0} MB/s";
+        if (bytesPerSec >= 1024.0)
+            return $"{bytesPerSec / 1024.0:0} KB/s";
+        return "";
+    }
+
+    private void UpdateScreenWallControlBarsUi()
+    {
+        StylePillGroup(
+            new[] { BtnWallLayoutSingle, BtnWallLayoutGrid2, BtnWallLayoutGrid3, BtnWallLayoutList },
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallLayout, StringComparison.OrdinalIgnoreCase));
+
+        StylePillGroup(
+            new[] { BtnWallQualLow, BtnWallQualStd, BtnWallQualHigh, BtnWallQualUltra },
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallQuality, StringComparison.OrdinalIgnoreCase));
+
+        StylePillGroup(
+            new[] { BtnWallFps5, BtnWallFps15, BtnWallFps30, BtnWallFps60 },
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallFps.ToString(), StringComparison.OrdinalIgnoreCase));
+
+        if (BtnWallPause != null)
+        {
+            BtnWallPause.Content = _screenWallPaused ? AppI18n.T("▶ 恢复") : AppI18n.T("⏸ 暂停");
+        }
+        if (LblScreenWallSubtitle != null)
+        {
+            string qLabel = FormatWallQualityDisplay(_screenWallQuality);
+            string baseHint = AppI18n.T("实时监控其他电脑的桌面状态（仅显示其他电脑，不显示本机屏幕）");
+            LblScreenWallSubtitle.Text = _screenWallPaused
+                ? $"{AppI18n.T("已暂停预览")} · {qLabel} · {_screenWallFps} FPS"
+                : $"{qLabel} · {_screenWallFps} FPS · {baseHint}";
+        }
+    }
 
     private static HashSet<string> CollectLocalHostAddresses()
     {
@@ -3344,12 +3423,40 @@ public partial class MainWindow : Window
 
     private void StopAllPcScreenWallStreams()
     {
-        foreach (var cts in _wallTileCts)
+        foreach (var tile in _activeWallTiles)
         {
-            try { cts.Cancel(); } catch { }
-            try { cts.Dispose(); } catch { }
+            var cts = tile.StreamCts;
+            tile.StreamCts = null;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+                try { cts.Dispose(); } catch { }
+            }
         }
-        _wallTileCts.Clear();
+    }
+
+    private void RestartActiveWallTileStreamsInPlace()
+    {
+        StopAllPcScreenWallStreams();
+        var scaling = (_screenWallQuality is "high" or "ultra")
+            ? BitmapScalingMode.Fant
+            : BitmapScalingMode.Linear;
+
+        foreach (var tile in _activeWallTiles)
+        {
+            RenderOptions.SetBitmapScalingMode(tile.Img, scaling);
+            if (_screenWallPaused)
+            {
+                tile.Dot.Fill = _dotAmber;
+                tile.StatusTxt.Text = AppI18n.T("已暂停预览");
+                continue;
+            }
+            var cts = new CancellationTokenSource();
+            tile.StreamCts = cts;
+            _ = RunPcScreenWallTileStreamAsync(
+                tile.Host, tile.Port, tile.Auth, _screenWallQuality, _screenWallFps,
+                tile.CompactBadge, tile.Img, tile.Dot, tile.StatusTxt, cts.Token);
+        }
     }
 
     private async Task RefreshScreenWallAsync()
@@ -3363,7 +3470,15 @@ public partial class MainWindow : Window
 
     private void RefreshScreenWall_Click(object sender, RoutedEventArgs e)
     {
+        _screenWallPaused = false;
         _ = RefreshScreenWallAsync();
+    }
+
+    private void ToggleScreenWallPause_Click(object sender, RoutedEventArgs e)
+    {
+        _screenWallPaused = !_screenWallPaused;
+        UpdateScreenWallControlBarsUi();
+        RestartActiveWallTileStreamsInPlace();
     }
 
     private void ScreenWallLayout_Click(object sender, RoutedEventArgs e)
@@ -3377,6 +3492,36 @@ public partial class MainWindow : Window
             _settings.Save();
             RebuildPcScreenWall();
             AnimateEntrance(ScreenWallGrid, 0, 10, 185);
+        }
+    }
+
+    private void ScreenWallQuality_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && b.Tag is string q)
+        {
+            string norm = ScreenWallCaptureService.NormalizeQuality(q);
+            if (string.Equals(_screenWallQuality, norm, StringComparison.OrdinalIgnoreCase) && !_screenWallPaused) return;
+            _screenWallQuality = norm;
+            _screenWallPaused = false;
+            _settings.Current.ScreenWallQuality = norm;
+            _settings.Save();
+            UpdateScreenWallControlBarsUi();
+            RestartActiveWallTileStreamsInPlace();
+        }
+    }
+
+    private void ScreenWallFps_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && b.Tag is string fStr && int.TryParse(fStr, out int fps))
+        {
+            fps = fps switch { 5 => 5, 15 => 15, 60 => 60, _ => 30 };
+            if (_screenWallFps == fps && !_screenWallPaused) return;
+            _screenWallFps = fps;
+            _screenWallPaused = false;
+            _settings.Current.ScreenWallFps = fps;
+            _settings.Save();
+            UpdateScreenWallControlBarsUi();
+            RestartActiveWallTileStreamsInPlace();
         }
     }
 
@@ -3450,10 +3595,13 @@ public partial class MainWindow : Window
     {
         if (ScreenWallGrid == null || ScreenWallEmptyCard == null) return;
         StopAllPcScreenWallStreams();
+        _activeWallTiles.Clear();
         ScreenWallGrid.Children.Clear();
 
         string savedLayout = (_settings.Current.ScreenWallLayout ?? "grid2").Trim().ToLowerInvariant();
         if (savedLayout is "single" or "grid2" or "grid3" or "list") _screenWallLayout = savedLayout;
+        _screenWallQuality = ScreenWallCaptureService.NormalizeQuality(_settings.Current.ScreenWallQuality);
+        _screenWallFps = _settings.Current.ScreenWallFps switch { 5 => 5, 15 => 15, 60 => 60, _ => 30 };
 
         ScreenWallGrid.Columns = _screenWallLayout switch
         {
@@ -3462,9 +3610,7 @@ public partial class MainWindow : Window
             "list" => 1,
             _ => 2
         };
-        StylePillGroup(
-            new[] { BtnWallLayoutSingle, BtnWallLayoutGrid2, BtnWallLayoutGrid3, BtnWallLayoutList },
-            btn => string.Equals(btn.Tag?.ToString(), _screenWallLayout, StringComparison.OrdinalIgnoreCase));
+        UpdateScreenWallControlBarsUi();
 
         var localIps = CollectLocalHostAddresses();
         var targets = new List<(string Name, string Host, int Port, string DeviceId, string Auth, bool Removable)>();
@@ -3518,14 +3664,23 @@ public partial class MainWindow : Window
         ScreenWallEmptyCard.Visibility = targets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (targets.Count == 0) return;
 
+        bool compactBadge = _screenWallLayout == "grid3";
         foreach (var t in targets)
         {
-            var cts = new CancellationTokenSource();
-            _wallTileCts.Add(cts);
             var (tile, img, dot, statusTxt) = BuildPcScreenWallTile(t.Name, t.Host, t.Port, t.DeviceId, t.Auth, t.Removable, _screenWallLayout);
             ScreenWallGrid.Children.Add(tile);
-            _ = RunPcScreenWallTileStreamAsync(t.Host, t.Port, t.Auth, img, dot, statusTxt, cts.Token);
+            _activeWallTiles.Add(new WallTileHandle
+            {
+                Host = t.Host,
+                Port = t.Port,
+                Auth = t.Auth,
+                Img = img,
+                Dot = dot,
+                StatusTxt = statusTxt,
+                CompactBadge = compactBadge
+            });
         }
+        RestartActiveWallTileStreamsInPlace();
     }
 
     private (Border Tile, System.Windows.Controls.Image Img, System.Windows.Shapes.Ellipse Dot, TextBlock StatusTxt) BuildPcScreenWallTile(
@@ -3556,12 +3711,14 @@ public partial class MainWindow : Window
         };
         var img = new System.Windows.Controls.Image
         {
-            Stretch = Stretch.UniformToFill
+            // Single Cinema mode shows 100% of the remote screen including taskbar; compact tiles fill cleanly
+            Stretch = isSingle ? Stretch.Uniform : Stretch.UniformToFill
         };
-        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);
+        RenderOptions.SetBitmapScalingMode(img,
+            (_screenWallQuality is "high" or "ultra") ? BitmapScalingMode.Fant : BitmapScalingMode.Linear);
         previewWrap.Children.Add(img);
 
-        // Specular Frosted Live FPS Pill
+        // Specular Frosted Live Telemetry Pill (FPS · Resolution · Bitrate)
         var pill = new Border
         {
             Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(182, 8, 14, 28)),
@@ -3578,7 +3735,7 @@ public partial class MainWindow : Window
         {
             Width = 7,
             Height = 7,
-            Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11)),
+            Fill = _dotAmber,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0)
         };
@@ -3640,7 +3797,6 @@ public partial class MainWindow : Window
 
         if (isList)
         {
-            // Horizontal Liquid Glass List Row (224x126 Live Thumbnail | Host Metadata | 1-Click Action)
             var rowGrid = new Grid { Margin = new Thickness(12) };
             rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(224) });
             rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
@@ -3693,7 +3849,7 @@ public partial class MainWindow : Window
 
         // Cinema (single) / Grid-2 / Grid-3 Card Layout
         var rootGrid = new Grid();
-        double previewHeight = isSingle ? 360 : (isGrid3 ? 154 : 216);
+        double previewHeight = isSingle ? 420 : (isGrid3 ? 156 : 220);
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(previewHeight) });
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -3728,18 +3884,17 @@ public partial class MainWindow : Window
     }
 
     private async Task RunPcScreenWallTileStreamAsync(
-        string host, int port, string auth,
+        string host, int port, string auth, string quality, int targetFps, bool compactBadge,
         System.Windows.Controls.Image imgControl,
         System.Windows.Shapes.Ellipse dot,
         TextBlock statusTxt,
         CancellationToken ct)
     {
         string urlHost = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
-        string url = $"http://{urlHost}:{port}/api/v1/screen-wall/stream?fps=30";
+        string url = $"http://{urlHost}:{port}/api/v1/screen-wall/stream?fps={targetFps}&quality={Uri.EscapeDataString(quality)}";
         if (!string.IsNullOrWhiteSpace(auth))
             url += "&auth=" + Uri.EscapeDataString(auth);
 
-        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         int uiBusy = 0;
 
         while (!ct.IsCancellationRequested)
@@ -3748,12 +3903,12 @@ public partial class MainWindow : Window
             {
                 using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 reqCts.CancelAfter(4000);
-                using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, reqCts.Token).ConfigureAwait(false);
+                using var resp = await _wallHttpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, reqCts.Token).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+                        dot.Fill = _dotSlate;
                         statusTxt.Text = AppI18n.T("画面离线 / 需授权");
                     });
                     await Task.Delay(3000, ct).ConfigureAwait(false);
@@ -3761,23 +3916,26 @@ public partial class MainWindow : Window
                 }
 
                 using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                using var reader = new BufferedStream(stream, 65536);
-                byte[] frameBuf = new byte[128 * 1024];
-                var swFps = Stopwatch.StartNew();
+                var mjpeg = new FastMjpegReader(stream);
+                byte[] frameBuf = new byte[192 * 1024];
+                var swStats = Stopwatch.StartNew();
                 int fpsCount = 0;
-                int liveFps = 30;
+                long bytesWindow = 0;
+                int liveFps = targetFps;
+                double liveBps = 0;
                 bool markedLive = false;
 
                 while (!ct.IsCancellationRequested)
                 {
-                    int contentLen = await ReadMjpegPartLengthAsync(reader, ct).ConfigureAwait(false);
+                    int contentLen = await mjpeg.ReadPartContentLengthAsync(ct).ConfigureAwait(false);
                     if (contentLen < 0) break;
-                    if (contentLen == 0 || contentLen > 2 * 1024 * 1024) continue;
+                    if (contentLen == 0 || contentLen > 4 * 1024 * 1024) continue;
                     if (frameBuf.Length < contentLen) frameBuf = new byte[Math.Max(contentLen, frameBuf.Length * 2)];
-                    if (!await ReadExactBytesAsync(reader, frameBuf, contentLen, ct).ConfigureAwait(false)) break;
+                    if (!await mjpeg.ReadExactAsync(frameBuf, contentLen, ct).ConfigureAwait(false)) break;
 
-                    // Decode JPEG off UI thread into frozen BitmapImage for 30fps butter-smooth WPF rendering
+                    // Decode JPEG off UI thread into frozen BitmapImage for 60fps butter-smooth WPF rendering
                     BitmapImage? bmp = null;
+                    int pixW = 0, pixH = 0;
                     try
                     {
                         using var ms = new MemoryStream(frameBuf, 0, contentLen, writable: false);
@@ -3788,21 +3946,32 @@ public partial class MainWindow : Window
                         bi.EndInit();
                         bi.Freeze();
                         bmp = bi;
+                        pixW = bi.PixelWidth;
+                        pixH = bi.PixelHeight;
                     }
                     catch { continue; }
 
                     fpsCount++;
-                    if (swFps.ElapsedMilliseconds >= 1000)
+                    bytesWindow += contentLen;
+                    long elapsedMs = swStats.ElapsedMilliseconds;
+                    if (elapsedMs >= 1000)
                     {
-                        liveFps = Math.Clamp((int)Math.Round(fpsCount * 1000.0 / swFps.ElapsedMilliseconds), 1, 30);
+                        liveFps = Math.Clamp((int)Math.Round(fpsCount * 1000.0 / elapsedMs), 1, 60);
+                        liveBps = bytesWindow * 1000.0 / elapsedMs;
                         fpsCount = 0;
-                        swFps.Restart();
+                        bytesWindow = 0;
+                        swStats.Restart();
                     }
 
                     if (Interlocked.CompareExchange(ref uiBusy, 1, 0) == 0 && bmp != null)
                     {
                         var frameToShow = bmp;
                         int showFps = liveFps;
+                        string resTag = FormatResolutionTag(pixW, pixH);
+                        string bwTag = !compactBadge ? FormatWallThroughput(liveBps) : "";
+                        string label = string.IsNullOrEmpty(bwTag)
+                            ? $"LIVE {showFps} FPS · {resTag}"
+                            : $"LIVE {showFps} FPS · {resTag} · {bwTag}";
                         bool firstLive = !markedLive;
                         markedLive = true;
                         _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
@@ -3810,8 +3979,8 @@ public partial class MainWindow : Window
                             try
                             {
                                 imgControl.Source = frameToShow;
-                                if (firstLive) dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 185, 129));
-                                statusTxt.Text = $"LIVE {showFps} FPS";
+                                if (firstLive) dot.Fill = _dotGreen;
+                                statusTxt.Text = label;
                             }
                             finally
                             {
@@ -3829,7 +3998,7 @@ public partial class MainWindow : Window
                 {
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+                        dot.Fill = _dotSlate;
                         statusTxt.Text = AppI18n.T("画面离线 / 需授权");
                     });
                     await Task.Delay(2500, ct).ConfigureAwait(false);
@@ -3839,46 +4008,86 @@ public partial class MainWindow : Window
         }
     }
 
-    private static async Task<int> ReadMjpegPartLengthAsync(Stream s, CancellationToken ct)
+    /// <summary>
+    /// High-throughput buffered MJPEG parser (eliminates per-byte async ReadAsync state-machine overhead at 60fps).
+    /// </summary>
+    private sealed class FastMjpegReader
     {
-        int contentLength = 0;
-        bool sawHeader = false;
-        var lineBytes = new List<byte>(96);
-        byte[] one = new byte[1];
-        while (true)
+        private readonly Stream _stream;
+        private readonly byte[] _buf = new byte[65536];
+        private readonly byte[] _line = new byte[256];
+        private int _pos;
+        private int _len;
+
+        public FastMjpegReader(Stream stream) => _stream = stream;
+
+        private async ValueTask<bool> RefillAsync(CancellationToken ct)
         {
-            lineBytes.Clear();
+            _pos = 0;
+            _len = await _stream.ReadAsync(_buf.AsMemory(0, _buf.Length), ct).ConfigureAwait(false);
+            return _len > 0;
+        }
+
+        public async ValueTask<int> ReadPartContentLengthAsync(CancellationToken ct)
+        {
+            int contentLength = 0;
+            bool sawHeader = false;
             while (true)
             {
-                int r = await s.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
-                if (r <= 0) return -1;
-                byte b = one[0];
-                if (b == (byte)'\n') break;
-                if (b != (byte)'\r') lineBytes.Add(b);
-            }
-            if (lineBytes.Count == 0)
-            {
-                if (sawHeader && contentLength > 0) return contentLength;
-                continue;
-            }
-            sawHeader = true;
-            string line = Encoding.ASCII.GetString(lineBytes.ToArray()).Trim();
-            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
-            {
-                int.TryParse(line[15..].Trim(), out contentLength);
+                int lineLen = 0;
+                while (true)
+                {
+                    if (_pos >= _len && !await RefillAsync(ct).ConfigureAwait(false))
+                        return -1;
+                    byte b = _buf[_pos++];
+                    if (b == (byte)'\n') break;
+                    if (b != (byte)'\r' && lineLen < _line.Length) _line[lineLen++] = b;
+                }
+                if (lineLen == 0)
+                {
+                    if (sawHeader && contentLength > 0) return contentLength;
+                    continue;
+                }
+                sawHeader = true;
+                if (lineLen > 15
+                    && (_line[0] == (byte)'C' || _line[0] == (byte)'c')
+                    && (_line[8] == (byte)'L' || _line[8] == (byte)'l'))
+                {
+                    string s = Encoding.ASCII.GetString(_line, 0, lineLen).Trim();
+                    if (s.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int.TryParse(s[15..].Trim(), out contentLength);
+                    }
+                }
             }
         }
-    }
 
-    private static async Task<bool> ReadExactBytesAsync(Stream s, byte[] buf, int count, CancellationToken ct)
-    {
-        int off = 0;
-        while (off < count)
+        public async ValueTask<bool> ReadExactAsync(byte[] dst, int count, CancellationToken ct)
         {
-            int r = await s.ReadAsync(buf.AsMemory(off, count - off), ct).ConfigureAwait(false);
-            if (r <= 0) return false;
-            off += r;
+            int off = 0;
+            while (off < count)
+            {
+                int avail = _len - _pos;
+                if (avail > 0)
+                {
+                    int take = Math.Min(avail, count - off);
+                    Buffer.BlockCopy(_buf, _pos, dst, off, take);
+                    _pos += take;
+                    off += take;
+                    continue;
+                }
+                if (count - off >= _buf.Length)
+                {
+                    int r = await _stream.ReadAsync(dst.AsMemory(off, count - off), ct).ConfigureAwait(false);
+                    if (r <= 0) return false;
+                    off += r;
+                }
+                else
+                {
+                    if (!await RefillAsync(ct).ConfigureAwait(false)) return false;
+                }
+            }
+            return true;
         }
-        return true;
     }
 }

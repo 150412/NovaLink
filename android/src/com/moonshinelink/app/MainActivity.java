@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
     private final Map<String, String> deviceRouteLabelMap = new HashMap<>();
     private final ScreenWallStreamClient screenWallClient = new ScreenWallStreamClient(new ScreenWallStreamClient.FrameListener() {
         @Override
-        public void onFrame(String stableKey, Bitmap frame, int liveFps) {
+        public void onFrame(String stableKey, Bitmap frame, int liveFps, int kbps, int width, int height) {
             if (closingApp || !activityForeground || frame == null) return;
             ImageView iv = deviceThumbViews.get(stableKey);
             if (iv != null) iv.setImageBitmap(frame);
@@ -153,15 +153,21 @@ public class MainActivity extends Activity {
                     && stableKey.equals(detailDevice.stableKey())) {
                 detailHeroImage.setImageBitmap(frame);
             }
+            String resTag = ScreenWallStreamClient.formatResolutionTag(width, height);
+            String bw = ScreenWallStreamClient.formatThroughput(kbps);
             String route = deviceRouteLabelMap.get(stableKey);
             String rt = (route != null && !route.isEmpty()) ? (" · " + route) : "";
             TextView badge = deviceLiveBadgeViews.get(stableKey);
             if (badge != null) {
-                badge.setText("LIVE " + liveFps + "fps" + rt);
+                badge.setText("LIVE " + liveFps + "fps · " + resTag + rt);
             }
             TextView wBadge = wallBadgeViews.get(stableKey);
             if (wBadge != null) {
-                wBadge.setText("LIVE " + liveFps + "fps");
+                if ("grid2".equals(wallLayoutMode) || bw.isEmpty()) {
+                    wBadge.setText("LIVE " + liveFps + "fps · " + resTag);
+                } else {
+                    wBadge.setText("LIVE " + liveFps + "fps · " + resTag + " · " + bw);
+                }
             }
         }
 
@@ -175,7 +181,11 @@ public class MainActivity extends Activity {
             }
             TextView wBadge = wallBadgeViews.get(stableKey);
             if (wBadge != null && !live) {
-                wBadge.setText(route != null && !route.isEmpty() ? route : I18n.t("在线"));
+                if (wallPaused) {
+                    wBadge.setText(I18n.t("已暂停"));
+                } else {
+                    wBadge.setText(route != null && !route.isEmpty() ? route : I18n.t("在线"));
+                }
             }
         }
     });
@@ -196,10 +206,14 @@ public class MainActivity extends Activity {
     private final TextView[] navLabels = new TextView[5];
     private boolean uiReadyForAnim = false;
 
-    // Tab 1 (Dedicated 30fps Live Screen Wall with 3 Switchable Layouts)
+    // Tab 1 (Dedicated Multi-Quality & Multi-FPS Live Screen Wall with 3 Switchable Layouts)
     private String wallLayoutMode = "grid2"; // single | grid2 | list
+    private String wallQualityMode = ScreenWallStreamClient.QUALITY_STANDARD; // low | standard | high | ultra
+    private int wallTargetFps = 30; // 5 | 15 | 30 | 60
+    private boolean wallPaused = false;
     private LinearLayout wallContentContainer;
-    private TextView lblWallCountBadge, lblWallEmptyHint;
+    private TextView lblWallEyebrow, lblWallCountBadge, lblWallEmptyHint;
+    private TextView lblWallQualPillVal, lblWallFpsPillVal, btnWallPauseOrb;
     private final TextView[] wallLayoutBtns = new TextView[3];
 
     // Tab 0 (可控设备)
@@ -233,6 +247,7 @@ public class MainActivity extends Activity {
 
     // Tab 3 (我的)
     private TextView lblRowQualityVal, lblRowTouchVal, lblRowScaleVal;
+    private TextView lblRowWallQualityVal, lblRowWallFpsVal;
     private TogglePillView swP2pSmart, swScreenWall, swHevc, swHaptic, swAudio, swHud, swReconnect, swDark;
 
     private final Handler vpnUiHandler = new Handler(Looper.getMainLooper());
@@ -401,6 +416,26 @@ public class MainActivity extends Activity {
         } else {
             wallLayoutMode = "grid2";
         }
+        wallQualityMode = ScreenWallStreamClient.normalizeQuality(
+                sp.getString("android_wall_quality", ScreenWallStreamClient.QUALITY_STANDARD));
+        int savedWallFps = sp.getInt("android_wall_fps", 30);
+        wallTargetFps = (savedWallFps == 5 || savedWallFps == 15 || savedWallFps == 60) ? savedWallFps : 30;
+    }
+
+    private static String wallQualityShortName(String q) {
+        String norm = ScreenWallStreamClient.normalizeQuality(q);
+        if (ScreenWallStreamClient.QUALITY_LOW.equals(norm)) return I18n.t("流畅 360P");
+        if (ScreenWallStreamClient.QUALITY_HIGH.equals(norm)) return I18n.t("高清 720P");
+        if (ScreenWallStreamClient.QUALITY_ULTRA.equals(norm)) return I18n.t("超清 1080P");
+        return I18n.t("标清 540P");
+    }
+
+    private static String wallQualityResCode(String q) {
+        String norm = ScreenWallStreamClient.normalizeQuality(q);
+        if (ScreenWallStreamClient.QUALITY_LOW.equals(norm)) return "360P";
+        if (ScreenWallStreamClient.QUALITY_HIGH.equals(norm)) return "720P";
+        if (ScreenWallStreamClient.QUALITY_ULTRA.equals(norm)) return "1080P";
+        return "540P";
     }
 
     private static String qualityLevelName(int level) {
@@ -878,7 +913,7 @@ public class MainActivity extends Activity {
 
     private void syncScreenWallStreams(List<HostEndpoint> onlineList) {
         boolean shouldStream = activityForeground && !closingApp && onlineList != null && !onlineList.isEmpty()
-                && ((currentTab == 0 && screenWallEnabled) || currentTab == 1);
+                && ((currentTab == 0 && screenWallEnabled) || (currentTab == 1 && !wallPaused));
         if (!shouldStream) {
             screenWallClient.stopAll();
             return;
@@ -891,10 +926,10 @@ public class MainActivity extends Activity {
                 if (!a.isEmpty()) authMap.put(ep.deviceId, a);
             }
         }
-        screenWallClient.syncTargets(onlineList, authMap, true);
+        screenWallClient.syncTargets(onlineList, authMap, true, wallQualityMode, wallTargetFps);
     }
 
-    // ==================== TAB 1: DEDICATED 30FPS LIVE SCREEN WALL PAGE ====================
+    // ==================== TAB 1: DEDICATED MULTI-QUALITY & MULTI-FPS LIVE SCREEN WALL PAGE ====================
 
     private View buildScreenWallTab() {
         ScrollView scroll = new ScrollView(this);
@@ -904,7 +939,7 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(16), dp(18), dp(108));
 
-        // Editorial Liquid Glass Header + Live Count Pill + Quick Refresh Orb
+        // Editorial Liquid Glass Header + Live Count Pill + Pause/Refresh/Theme Orbs
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
         headRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -912,12 +947,11 @@ public class MainActivity extends Activity {
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        TextView tvEyebrow = new TextView(this);
-        tvEyebrow.setText("NOVALINK · LIVE 30FPS WALL");
-        tvEyebrow.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
-        tvEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
-        tvEyebrow.setTypeface(null, Typeface.BOLD);
-        tvEyebrow.setLetterSpacing(0.14f);
+        lblWallEyebrow = new TextView(this);
+        lblWallEyebrow.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        lblWallEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        lblWallEyebrow.setTypeface(null, Typeface.BOLD);
+        lblWallEyebrow.setLetterSpacing(0.12f);
 
         LinearLayout titleLine = new LinearLayout(this);
         titleLine.setOrientation(LinearLayout.HORIZONTAL);
@@ -925,7 +959,7 @@ public class MainActivity extends Activity {
         TextView tvTitle = new TextView(this);
         tvTitle.setText("实时屏幕墙");
         tvTitle.setTextColor(cText);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25.5f);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setLetterSpacing(-0.01f);
         tvTitle.setPadding(0, dp(2), 0, 0);
@@ -934,35 +968,62 @@ public class MainActivity extends Activity {
         lblWallCountBadge = new TextView(this);
         lblWallCountBadge.setText("● 0");
         lblWallCountBadge.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
-        lblWallCountBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        lblWallCountBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.6f);
         lblWallCountBadge.setTypeface(null, Typeface.BOLD);
         lblWallCountBadge.setBackground(new GlassCardDrawable(cAccentSoft, darkTheme, dp(12)));
         lblWallCountBadge.setPadding(dp(9), dp(3.5f), dp(9), dp(3.5f));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cbLp.leftMargin = dp(10);
+        cbLp.leftMargin = dp(9);
         titleLine.addView(lblWallCountBadge, cbLp);
 
-        titleCol.addView(tvEyebrow);
+        titleCol.addView(lblWallEyebrow);
         titleCol.addView(titleLine);
         headRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Pause / Resume Live Wall Glass Orb
+        btnWallPauseOrb = new TextView(this);
+        btnWallPauseOrb.setGravity(Gravity.CENTER);
+        btnWallPauseOrb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        btnWallPauseOrb.setTextColor(cText);
+        btnWallPauseOrb.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
+        btnWallPauseOrb.setElevation(0f);
+        attachPressSpring(btnWallPauseOrb, 0.90f);
+        btnWallPauseOrb.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            wallPaused = !wallPaused;
+            updateWallPresetUi();
+            if (wallPaused) {
+                screenWallClient.stopAll();
+                for (TextView b : wallBadgeViews.values()) {
+                    if (b != null) b.setText(I18n.t("已暂停"));
+                }
+            } else {
+                syncScreenWallStreams();
+            }
+        });
+        headRow.addView(btnWallPauseOrb, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         final FrameLayout btnRefresh = makeGlassIconOrb(StreamIcons.DEVICES_DUAL, cText);
         btnRefresh.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
+            wallPaused = false;
+            updateWallPresetUi();
             v.animate().rotationBy(360f).setDuration(420)
                     .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
             scanLanHosts();
             Toast.makeText(this, I18n.t("正在扫描在线电脑..."), Toast.LENGTH_SHORT).show();
         });
-        headRow.addView(btnRefresh, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout.LayoutParams rfLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        rfLp.leftMargin = dp(8);
+        headRow.addView(btnRefresh, rfLp);
 
         FrameLayout btnThemeOrb = makeGlassIconOrb(darkTheme ? StreamIcons.SUN : StreamIcons.MOON, darkTheme ? 0xFFFBBF24 : cAccent);
         btnThemeOrb.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             toggleTheme();
         });
-        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        thLp.leftMargin = dp(9);
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        thLp.leftMargin = dp(8);
         headRow.addView(btnThemeOrb, thLp);
         root.addView(headRow);
 
@@ -996,8 +1057,29 @@ public class MainActivity extends Activity {
         }
         updateWallLayoutSwitcherUi();
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swLp.bottomMargin = dp(14);
+        swLp.bottomMargin = dp(10);
         root.addView(switcherBar, swLp);
+
+        // Liquid Glass Quality & FPS Dual Selector Strip (画质 | 帧率)
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        lblWallQualPillVal = new TextView(this);
+        LinearLayout qualCapsule = makeWallPresetCapsule(StreamIcons.QUALITY, 0xFF3B82F6, "画质", lblWallQualPillVal, v -> showWallQualityPickerDialog());
+        LinearLayout.LayoutParams qpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qpLp.rightMargin = dp(5);
+        presetRow.addView(qualCapsule, qpLp);
+
+        lblWallFpsPillVal = new TextView(this);
+        LinearLayout fpsCapsule = makeWallPresetCapsule(StreamIcons.BOOST, 0xFF06B6D4, "帧率", lblWallFpsPillVal, v -> showWallFpsPickerDialog());
+        LinearLayout.LayoutParams fpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        fpLp.leftMargin = dp(5);
+        presetRow.addView(fpsCapsule, fpLp);
+
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prLp.bottomMargin = dp(14);
+        root.addView(presetRow, prLp);
+        updateWallPresetUi();
 
         // Live Multi-Layout Container
         wallContentContainer = new LinearLayout(this);
@@ -1024,6 +1106,113 @@ public class MainActivity extends Activity {
         }));
         wallPullRefresh = holder[0];
         return holder[0];
+    }
+
+    private LinearLayout makeWallPresetCapsule(int iconKind, int iconTint, String label, TextView valView, View.OnClickListener click) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(16)));
+        pill.setElevation(0f);
+        pill.setPadding(dp(11), dp(9), dp(11), dp(9));
+
+        FrameLayout icoBox = new FrameLayout(this);
+        icoBox.setBackground(roundedBg((iconTint & 0x00FFFFFF) | 0x24000000, 9));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, iconTint, dp(14)));
+        icoBox.addView(iv, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        pill.addView(icoBox, new LinearLayout.LayoutParams(dp(26), dp(26)));
+
+        TextView tvLbl = new TextView(this);
+        tvLbl.setText(label);
+        tvLbl.setTextColor(cSubText);
+        tvLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.4f);
+        tvLbl.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lLp.leftMargin = dp(7);
+        pill.addView(tvLbl, lLp);
+
+        valView.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        valView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        valView.setTypeface(null, Typeface.BOLD);
+        valView.setGravity(Gravity.END);
+        valView.setSingleLine(true);
+        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        vLp.leftMargin = dp(4);
+        pill.addView(valView, vLp);
+
+        attachPressSpring(pill, 0.95f);
+        pill.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            click.onClick(v);
+        });
+        return pill;
+    }
+
+    private void updateWallPresetUi() {
+        if (lblWallEyebrow != null) {
+            String status = wallPaused ? "PAUSED" : (wallQualityResCode(wallQualityMode) + " · " + wallTargetFps + "FPS");
+            lblWallEyebrow.setText("NOVALINK · LIVE WALL · " + status);
+        }
+        if (lblWallQualPillVal != null) {
+            lblWallQualPillVal.setText(wallQualityShortName(wallQualityMode) + " ▾");
+        }
+        if (lblWallFpsPillVal != null) {
+            lblWallFpsPillVal.setText(wallTargetFps + " FPS ▾");
+        }
+        if (btnWallPauseOrb != null) {
+            btnWallPauseOrb.setText(wallPaused ? "▶" : "⏸");
+            btnWallPauseOrb.setTextColor(wallPaused ? 0xFF10B981 : cText);
+        }
+    }
+
+    private void showWallQualityPickerDialog() {
+        final String[] keys = {
+                ScreenWallStreamClient.QUALITY_LOW,
+                ScreenWallStreamClient.QUALITY_STANDARD,
+                ScreenWallStreamClient.QUALITY_HIGH,
+                ScreenWallStreamClient.QUALITY_ULTRA
+        };
+        final String[] labels = {
+                I18n.t("流畅 360P · 极省流量"),
+                I18n.t("标清 540P · 均衡推荐"),
+                I18n.t("高清 720P · 文字锐利"),
+                I18n.t("超清 1080P · 影院原画")
+        };
+        int curIdx = 1;
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(wallQualityMode)) { curIdx = i; break; }
+        }
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "屏幕墙画质", labels, curIdx, which -> {
+            wallQualityMode = keys[which];
+            wallPaused = false;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("android_wall_quality", wallQualityMode).apply();
+            updateWallPresetUi();
+            refreshSettingsWidgets();
+            syncScreenWallStreams();
+        });
+    }
+
+    private void showWallFpsPickerDialog() {
+        final int[] fpsVals = { 5, 15, 30, 60 };
+        final String[] labels = {
+                I18n.t("5 FPS · 极省电巡检"),
+                I18n.t("15 FPS · 节能流畅"),
+                I18n.t("30 FPS · 丝滑实时"),
+                I18n.t("60 FPS · 电竞高刷")
+        };
+        int curIdx = 2;
+        for (int i = 0; i < fpsVals.length; i++) {
+            if (fpsVals[i] == wallTargetFps) { curIdx = i; break; }
+        }
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "屏幕墙帧率", labels, curIdx, which -> {
+            wallTargetFps = fpsVals[which];
+            wallPaused = false;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("android_wall_fps", wallTargetFps).apply();
+            updateWallPresetUi();
+            refreshSettingsWidgets();
+            syncScreenWallStreams();
+        });
     }
 
     private void updateWallLayoutSwitcherUi() {
@@ -1103,6 +1292,18 @@ public class MainActivity extends Activity {
         syncScreenWallStreams(onlineList);
     }
 
+    private String formatInitialWallBadge(String stableKey, String fallbackLabel, boolean compact) {
+        if (wallPaused) return I18n.t("已暂停");
+        ScreenWallStreamClient.FrameMeta m = screenWallClient.getLatestMeta(stableKey);
+        if (m != null && m.liveFps > 0) {
+            String resTag = ScreenWallStreamClient.formatResolutionTag(m.width, m.height);
+            String bw = ScreenWallStreamClient.formatThroughput(m.kbps);
+            if (compact || bw.isEmpty()) return "LIVE " + m.liveFps + "fps · " + resTag;
+            return "LIVE " + m.liveFps + "fps · " + resTag + " · " + bw;
+        }
+        return fallbackLabel;
+    }
+
     private View buildScreenWallSingleTile(final HostEndpoint ep) {
         FrameLayout card = new FrameLayout(this);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
@@ -1137,8 +1338,7 @@ public class MainActivity extends Activity {
         dot.setBackground(roundedBg(0xFF10B981, 4));
         livePill.addView(dot, new LinearLayout.LayoutParams(dp(7), dp(7)));
         TextView liveTxt = new TextView(this);
-        int fps = screenWallClient.getLiveFps(ep.stableKey());
-        liveTxt.setText(fps > 0 ? ("LIVE " + fps + "fps") : I18n.t("在线"));
+        liveTxt.setText(formatInitialWallBadge(ep.stableKey(), I18n.t("在线"), false));
         liveTxt.setTextColor(Color.WHITE);
         liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         liveTxt.setTypeface(null, Typeface.BOLD);
@@ -1248,8 +1448,7 @@ public class MainActivity extends Activity {
         dot.setBackground(roundedBg(0xFF10B981, 3));
         pill.addView(dot, new LinearLayout.LayoutParams(dp(5.5f), dp(5.5f)));
         TextView badgeTv = new TextView(this);
-        int fps = screenWallClient.getLiveFps(ep.stableKey());
-        badgeTv.setText(fps > 0 ? ("LIVE " + fps + "fps") : I18n.t("在线"));
+        badgeTv.setText(formatInitialWallBadge(ep.stableKey(), I18n.t("在线"), true));
         badgeTv.setTextColor(Color.WHITE);
         badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.4f);
         badgeTv.setTypeface(null, Typeface.BOLD);
@@ -1367,11 +1566,10 @@ public class MainActivity extends Activity {
         info.addView(tvName);
 
         TextView badgeTv = new TextView(this);
-        int fps = screenWallClient.getLiveFps(ep.stableKey());
         String rt = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
                 ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                 : "局域网";
-        badgeTv.setText(fps > 0 ? ("LIVE " + fps + "fps") : rt);
+        badgeTv.setText(formatInitialWallBadge(ep.stableKey(), rt, false));
         badgeTv.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
         badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
         badgeTv.setTypeface(null, Typeface.BOLD);
@@ -2398,7 +2596,7 @@ public class MainActivity extends Activity {
         nameRow.addView(brandName);
 
         TextView proBadge = new TextView(this);
-        proBadge.setText("v2.1.7891c");
+        proBadge.setText("v2.2.159");
         proBadge.setTextColor(0xFF0A0F1A);
         proBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         proBadge.setTypeface(null, Typeface.BOLD);
@@ -2497,12 +2695,18 @@ public class MainActivity extends Activity {
         root.addView(grp1Lbl);
         LinearLayout perfCard = makeCard();
         perfCard.setPadding(dp(16), dp(4), dp(14), dp(4));
-        perfCard.addView(makeCleanSwitchListRow(StreamIcons.WINDOWS, "实时屏幕墙 (30fps)", swScreenWall, () -> {
+        lblRowWallQualityVal = new TextView(this);
+        lblRowWallFpsVal = new TextView(this);
+        perfCard.addView(makeCleanSwitchListRow(StreamIcons.WINDOWS, "首页实时屏幕墙预览", swScreenWall, () -> {
             screenWallEnabled = !screenWallEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("screen_wall_enabled", screenWallEnabled).apply();
             refreshSettingsWidgets();
-            if (!screenWallEnabled) screenWallClient.stopAll();
+            if (!screenWallEnabled && currentTab == 0) screenWallClient.stopAll();
         }));
+        perfCard.addView(makeListDivider());
+        perfCard.addView(makeCleanActionListRow(StreamIcons.QUALITY, "屏幕墙画质", lblRowWallQualityVal, v -> showWallQualityPickerDialog()));
+        perfCard.addView(makeListDivider());
+        perfCard.addView(makeCleanActionListRow(StreamIcons.BOOST, "屏幕墙帧率", lblRowWallFpsVal, v -> showWallFpsPickerDialog()));
         perfCard.addView(makeListDivider());
         perfCard.addView(makeCleanSwitchListRow(StreamIcons.DISPLAY, "HEVC 硬解优先", swHevc, () -> {
             preferHevc = !preferHevc;
@@ -2552,7 +2756,7 @@ public class MainActivity extends Activity {
         refreshSettingsWidgets();
 
         TextView verTv = new TextView(this);
-        verTv.setText("NovaLink v2.1.7891c · UltraLink v7 Engine");
+        verTv.setText("NovaLink v2.2.159 · UltraLink v7 Engine");
         verTv.setTextColor(cSubText);
         verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         verTv.setGravity(Gravity.CENTER);
@@ -3421,6 +3625,9 @@ public class MainActivity extends Activity {
         if (lblRowQualityVal != null) lblRowQualityVal.setText(I18n.t(qualityLevelName(qualityLevel)));
         if (lblRowTouchVal != null) lblRowTouchVal.setText(I18n.t(getInputModeShortName(inputMode)));
         if (lblRowScaleVal != null) lblRowScaleVal.setText(Math.round(DisplayScaleHelper.loadUserUiScale(this) * 100) + "%");
+        if (lblRowWallQualityVal != null) lblRowWallQualityVal.setText(wallQualityShortName(wallQualityMode));
+        if (lblRowWallFpsVal != null) lblRowWallFpsVal.setText(wallTargetFps + " FPS");
+        updateWallPresetUi();
         if (swP2pSmart != null) { swP2pSmart.setDarkMode(darkTheme); swP2pSmart.setChecked(p2pSmartOpt); }
         if (swScreenWall != null) { swScreenWall.setDarkMode(darkTheme); swScreenWall.setChecked(screenWallEnabled); }
         if (swHevc != null) { swHevc.setDarkMode(darkTheme); swHevc.setChecked(preferHevc); }
@@ -3791,6 +3998,46 @@ public class MainActivity extends Activity {
         ImageView chev = new ImageView(this);
         chev.setImageDrawable(StreamIcons.create(StreamIcons.CHEVRON, cSubText, dp(14)));
         row.addView(chev, new LinearLayout.LayoutParams(dp(14), dp(14)));
+
+        attachPressSpring(row, 0.985f);
+        row.setOnClickListener(v -> { DisplayScaleHelper.vibrateTick(v, this, false); click.onClick(v); });
+        return row;
+    }
+
+    private LinearLayout makeCleanActionListRow(int iconKind, String title, TextView valTv, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+
+        FrameLayout med = new FrameLayout(this);
+        med.setBackground(roundedBg(cAccentSoft, 10));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? 0xFF60A5FA : cAccent, dp(16)));
+        med.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        row.addView(med, new LinearLayout.LayoutParams(dp(32), dp(32)));
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(cText);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        t.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.leftMargin = dp(12);
+        row.addView(t, tLp);
+
+        if (valTv != null) {
+            valTv.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+            valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            valTv.setTypeface(null, Typeface.BOLD);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vLp.rightMargin = dp(4);
+            row.addView(valTv, vLp);
+        }
+
+        ImageView chev = new ImageView(this);
+        chev.setImageDrawable(StreamIcons.create(StreamIcons.CHEVRON, cSubText, dp(13)));
+        row.addView(chev, new LinearLayout.LayoutParams(dp(13), dp(13)));
 
         attachPressSpring(row, 0.985f);
         row.setOnClickListener(v -> { DisplayScaleHelper.vibrateTick(v, this, false); click.onClick(v); });

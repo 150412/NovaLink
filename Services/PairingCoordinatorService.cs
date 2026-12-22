@@ -38,6 +38,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private byte[] _cachedCoverJpeg = Array.Empty<byte>();
 
     // Demand-driven 30fps Live Screen Wall capture service (0% CPU when idle)
+    private static readonly byte[] MjpegCrLfBytes = "\r\n"u8.ToArray();
     private readonly ScreenWallCaptureService _screenWall = new();
 
     public string CurrentQrToken => EnsurePersistedQrToken();
@@ -117,7 +118,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
         if (routeOnly == "/api/v1/screen-wall/frame")
         {
-            byte[] jpeg = await _screenWall.GetSingleFrameAsync().ConfigureAwait(false);
+            string? qParam = null;
+            if (qIdx >= 0 && qIdx + 1 < cleanPath.Length)
+            {
+                var qv = HttpUtility.ParseQueryString(cleanPath[(qIdx + 1)..]);
+                qParam = qv["quality"];
+            }
+            byte[] jpeg = await _screenWall.GetSingleFrameAsync(qParam).ConfigureAwait(false);
             if (jpeg.Length == 0) return JsonResp(503, new { ok = false, error = "屏幕画面暂不可用" });
             return (200, "image/jpeg", jpeg);
         }
@@ -625,7 +632,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             return Results.Bytes(jpeg, "image/jpeg");
         });
 
-        // === Live 30fps Screen Wall MJPEG Stream (/api/v1/screen-wall/stream) ===
+        // === Live Dynamic-Quality & Multi-FPS (5~60fps) Screen Wall MJPEG Stream (/api/v1/screen-wall/stream) ===
         _app.MapGet("/api/v1/screen-wall/stream", async (HttpContext ctx) =>
         {
             string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
@@ -644,51 +651,64 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
             int reqFps = 30;
             if (int.TryParse(ctx.Request.Query["fps"].FirstOrDefault(), out int parsedFps))
-                reqFps = Math.Max(1, Math.Min(30, parsedFps));
-            long minIntervalMs = Math.Max(16, 1000 / reqFps);
+                reqFps = ScreenWallCaptureService.NormalizeFps(parsedFps);
+            string quality = ScreenWallCaptureService.NormalizeQuality(ctx.Request.Query["quality"].FirstOrDefault());
+            double minIntervalMs = 1000.0 / reqFps;
 
+            ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = "multipart/x-mixed-replace; boundary=novalinkframe";
             ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
             ctx.Response.Headers["Pragma"] = "no-cache";
             ctx.Response.Headers["X-Accel-Buffering"] = "no";
 
-            _screenWall.AddViewer();
+            using var viewerReg = _screenWall.RegisterViewer(quality, reqFps);
             try
             {
                 var ct = ctx.RequestAborted;
                 long lastSeq = 0;
-                long lastSendMs = 0;
+                var pacingSw = Stopwatch.StartNew();
+                double lastSendMs = -1000.0;
+                byte[] headerBuf = new byte[256];
+
                 while (!ct.IsCancellationRequested)
                 {
-                    var (seq, jpeg) = await _screenWall.WaitForFrameAsync(lastSeq, 1000, ct).ConfigureAwait(false);
+                    var (seq, jpeg, fw, fh) = await _screenWall.WaitForFrameAsync(quality, lastSeq, 1000, ct).ConfigureAwait(false);
                     if (ct.IsCancellationRequested) break;
                     if (jpeg.Length == 0) continue;
 
-                    long nowMs = Environment.TickCount64;
-                    if (seq == lastSeq && (nowMs - lastSendMs) < 500) continue;
-                    if (lastSendMs > 0 && (nowMs - lastSendMs) < (minIntervalMs - 4))
+                    double nowMs = pacingSw.Elapsed.TotalMilliseconds;
+                    if (seq == lastSeq && (nowMs - lastSendMs) < Math.Max(450.0, minIntervalMs)) continue;
+
+                    // When another viewer drives the capture loop faster than this viewer's requested FPS,
+                    // pace down cleanly without adding delay jitter when already at native capture cadence.
+                    double sinceLast = nowMs - lastSendMs;
+                    if (lastSendMs >= 0 && reqFps < 55 && sinceLast < (minIntervalMs - 2.5))
                     {
-                        await Task.Delay((int)(minIntervalMs - (nowMs - lastSendMs)), ct).ConfigureAwait(false);
+                        int waitMs = (int)Math.Floor(minIntervalMs - sinceLast);
+                        if (waitMs >= 2)
+                        {
+                            await Task.Delay(waitMs, ct).ConfigureAwait(false);
+                            // Re-fetch freshest frame after delay so slow viewers never see stale frames
+                            (seq, jpeg, fw, fh) = await _screenWall.WaitForFrameAsync(quality, seq, 1, ct).ConfigureAwait(false);
+                            if (jpeg.Length == 0) continue;
+                        }
                     }
 
                     lastSeq = seq;
-                    lastSendMs = Environment.TickCount64;
+                    lastSendMs = pacingSw.Elapsed.TotalMilliseconds;
 
-                    byte[] header = Encoding.ASCII.GetBytes(
-                        $"--novalinkframe\r\nContent-Type: image/jpeg\r\nContent-Length: {jpeg.Length}\r\n\r\n");
-                    await ctx.Response.Body.WriteAsync(header, ct).ConfigureAwait(false);
+                    int hdrLen = Encoding.ASCII.GetBytes(
+                        $"--novalinkframe\r\nContent-Type: image/jpeg\r\nContent-Length: {jpeg.Length}\r\nX-Frame-Width: {fw}\r\nX-Frame-Height: {fh}\r\n\r\n",
+                        headerBuf);
+                    await ctx.Response.Body.WriteAsync(headerBuf.AsMemory(0, hdrLen), ct).ConfigureAwait(false);
                     await ctx.Response.Body.WriteAsync(jpeg, ct).ConfigureAwait(false);
-                    await ctx.Response.Body.WriteAsync("\r\n"u8.ToArray(), ct).ConfigureAwait(false);
+                    await ctx.Response.Body.WriteAsync(MjpegCrLfBytes, ct).ConfigureAwait(false);
                     await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) { }
             catch { }
-            finally
-            {
-                _screenWall.RemoveViewer();
-            }
         });
 
         // === Live Screen Wall Single JPEG Frame (/api/v1/screen-wall/frame) ===
@@ -704,7 +724,8 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return Results.StatusCode(403);
             }
-            byte[] jpeg = await _screenWall.GetSingleFrameAsync(ctx.RequestAborted);
+            string quality = ScreenWallCaptureService.NormalizeQuality(ctx.Request.Query["quality"].FirstOrDefault());
+            byte[] jpeg = await _screenWall.GetSingleFrameAsync(quality, ctx.RequestAborted);
             if (jpeg.Length == 0) return Results.StatusCode(503);
             ctx.Response.Headers["Cache-Control"] = "no-store, no-cache";
             return Results.Bytes(jpeg, "image/jpeg");
@@ -1392,7 +1413,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>NovaLink v2.1.7891c · Zero-VPN 2K 120Hz Remote Control</title>
+<title>NovaLink v2.2.159 · Zero-VPN 2K 120Hz Remote Control</title>
 <style>
 body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:linear-gradient(150deg,#EFFBF8,#E2F4F0); color:#0F172A; padding:22px; min-height:100vh; box-sizing:border-box; }
 .wrap { max-width:460px; margin:0 auto; }
@@ -1410,7 +1431,7 @@ code { background:#F0FDFA; padding:2px 7px; border-radius:6px; color:#0F766E; fo
 </head>
 <body>
 <div class="wrap">
-  <h1>NovaLink <span class="badge">v2.1.7891c</span></h1>
+  <h1>NovaLink <span class="badge">v2.2.159</span></h1>
   <p class="sub">目标主机：<strong>{{safeHost}}</strong> · 识别码 <code>{{safeId}}</code> · IP <code>{{safeIp}}</code></p>
 
   <div class="card">

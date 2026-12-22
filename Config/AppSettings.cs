@@ -60,7 +60,7 @@ public sealed class KnownDeviceRecord
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "2.1.7891c";
+    public const string AppVersionString = "2.2.159";
     public const string DefaultSignalingBrokers = "broker.emqx.io:1883,test.mosquitto.org:1883";
     public int ConfigSchemaVersion { get; set; } = 0;
 
@@ -90,6 +90,8 @@ public sealed class AppSettings
     // Appearance & Display (外观画面)
     public string ThemeMode { get; set; } = "dark"; // dark (Liquid Glass Obsidian) | light (Liquid Glass Silk)
     public string ScreenWallLayout { get; set; } = "grid2"; // single | grid2 | grid3 | list
+    public string ScreenWallQuality { get; set; } = "standard"; // low | standard | high | ultra
+    public int ScreenWallFps { get; set; } = 30; // 5 | 15 | 30 | 60
     public string CustomCoverImagePath { get; set; } = "";
     public int DefaultFps { get; set; } = 120;
     public int DefaultQualityIndex { get; set; } = 0; // 0: 2K120, 1: 2K60, 2: 1080P120, 3: 1080P60, 4: 720P60
