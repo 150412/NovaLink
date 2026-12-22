@@ -67,6 +67,7 @@ import com.moonshinelink.app.net.WanPresenceMonitor;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.I18n;
+import com.moonshinelink.app.ui.LiquidGlassDialog;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 
@@ -432,19 +433,19 @@ public class MainActivity extends Activity {
             cInput = 0xB80A1224;
             cNavBg = 0xD80C1528;
         } else {
-            // Crystal Liquid Glass (Translucent pearlescent glass + crisp specular rim)
+            // Crystal Liquid Glass (Airy pure frosted glass, zero shadow smudge)
             cBg = 0xFFEAF1FB;
-            cCard = 0xD2FFFFFF;
-            cSubCard = 0xBEF2F7FF;
-            cPillBg = 0xC8E3EEFC;
+            cCard = 0xDEFFFFFF;
+            cSubCard = 0xC8F2F7FF;
+            cPillBg = 0xD0E3EEFC;
             cBorder = 0xC8CBD5E1;
             cText = 0xFF0B1221;
             cSubText = 0xFF475569;
             cAccent = 0xFF2563EB;
             cAccentDark = 0xFF06B6D4;
             cAccentSoft = 0x262563EB;
-            cInput = 0xD8FFFFFF;
-            cNavBg = 0xE2F7FAFF;
+            cInput = 0xE2FFFFFF;
+            cNavBg = 0xE8F7FAFF;
         }
     }
 
@@ -546,7 +547,7 @@ public class MainActivity extends Activity {
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setBackground(new GlassCardDrawable(cNavBg, darkTheme, dp(30)));
-        bottomBar.setElevation(dp(16));
+        bottomBar.setElevation(0f);
         bottomBar.setPadding(dp(5), dp(5.5f), dp(5), dp(5.5f));
 
         final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.WINDOWS, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
@@ -969,7 +970,7 @@ public class MainActivity extends Activity {
         LinearLayout switcherBar = new LinearLayout(this);
         switcherBar.setOrientation(LinearLayout.HORIZONTAL);
         switcherBar.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        switcherBar.setElevation(dp(4));
+        switcherBar.setElevation(0f);
         switcherBar.setPadding(dp(5), dp(5), dp(5), dp(5));
 
         final String[] modeKeys = { "single", "grid2", "list" };
@@ -1106,7 +1107,7 @@ public class MainActivity extends Activity {
         FrameLayout card = new FrameLayout(this);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
         card.setClipToOutline(true);
-        card.setElevation(dp(8));
+        card.setElevation(0f);
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(224));
         cLp.bottomMargin = dp(13);
         card.setLayoutParams(cLp);
@@ -1221,7 +1222,7 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
         card.setClipToOutline(true);
-        card.setElevation(dp(5));
+        card.setElevation(0f);
 
         FrameLayout previewBox = new FrameLayout(this);
         previewBox.setBackground(new Win11WallpaperDrawable(false));
@@ -1317,7 +1318,7 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        card.setElevation(dp(4));
+        card.setElevation(0f);
         card.setPadding(dp(10), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88));
         cLp.bottomMargin = dp(10);
@@ -1421,7 +1422,7 @@ public class MainActivity extends Activity {
         FrameLayout card = new FrameLayout(this);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
         card.setClipToOutline(true);
-        card.setElevation(dp(8));
+        card.setElevation(0f);
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
         cLp.bottomMargin = dp(14);
         card.setLayoutParams(cLp);
@@ -1527,7 +1528,7 @@ public class MainActivity extends Activity {
         btnConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         btnConnect.setTypeface(null, Typeface.BOLD);
         btnConnect.setBackground(makePrimaryGradient(18));
-        btnConnect.setElevation(dp(4));
+        btnConnect.setElevation(0f);
         btnConnect.setPadding(dp(18), dp(10), dp(18), dp(10));
         attachPressSpring(btnConnect, 0.93f);
         btnConnect.setOnClickListener(v -> {
@@ -1556,7 +1557,7 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        card.setElevation(darkTheme ? dp(3) : dp(4));
+        card.setElevation(0f);
         card.setPadding(dp(10), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88));
         cLp.bottomMargin = dp(11);
@@ -1713,7 +1714,7 @@ public class MainActivity extends Activity {
         FrameLayout heroCard = new FrameLayout(this);
         heroCard.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
         heroCard.setClipToOutline(true);
-        heroCard.setElevation(dp(8));
+        heroCard.setElevation(0f);
 
         FrameLayout heroPreviewFrame = new FrameLayout(this);
         heroPreviewFrame.setBackground(new Win11WallpaperDrawable(false));
@@ -1752,7 +1753,7 @@ public class MainActivity extends Activity {
         enterBtn.setTypeface(null, Typeface.BOLD);
         enterBtn.setGravity(Gravity.CENTER);
         enterBtn.setBackground(makePrimaryGradient(16));
-        enterBtn.setElevation(dp(4));
+        enterBtn.setElevation(0f);
         enterBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         scrim.addView(enterBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         heroPreviewFrame.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -2059,37 +2060,29 @@ public class MainActivity extends Activity {
     private void showRemoteTerminalDialog(HostEndpoint ep) {
         EditText et = makeEditText("输入 PowerShell 命令，如 hostname", InputType.TYPE_CLASS_TEXT);
         et.setText("hostname; Get-Date");
-        new AlertDialog.Builder(this)
-                .setTitle("远程终端 · " + ep.hostName)
-                .setView(et)
-                .setPositiveButton("执行", (d, w) -> {
-                    String cmd = et.getText().toString().trim();
-                    if (cmd.isEmpty()) return;
-                    String host = !ep.lanIp.isEmpty() ? ep.lanIp : ep.publicIpv6;
-                    String auth = (ep.auth != null && !ep.auth.isEmpty()) ? ep.auth : getSharedPreferences(PREFS, MODE_PRIVATE).getString("auth_" + ep.deviceId, "");
-                    new Thread(() -> {
-                        try {
-                            JSONObject body = new JSONObject();
-                            body.put("command", cmd);
-                            body.put("auth", auth);
-                            String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + ep.coordPort + "/api/v1/terminal/exec";
-                            String resp = GameStreamHttp.postJson(url, body.toString(), 10000);
-                            JSONObject j = new JSONObject(resp);
-                            String out = j.optBoolean("ok", false)
-                                    ? (j.optString("stdout", "") + "\n" + j.optString("stderr", "")).trim()
-                                    : j.optString("error", "执行失败");
-                            runOnUiThread(() -> new AlertDialog.Builder(this)
-                                    .setTitle("终端输出")
-                                    .setMessage(out.isEmpty() ? "(执行完成，无输出)" : out)
-                                    .setPositiveButton("确定", null)
-                                    .show());
-                        } catch (Throwable t) {
-                            runOnUiThread(() -> Toast.makeText(this, "终端请求失败：" + t.getMessage(), Toast.LENGTH_LONG).show());
-                        }
-                    }).start();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LiquidGlassDialog.showCustom(this, darkTheme, "远程终端 · " + ep.hostName, null, et, "执行", "取消", false, () -> {
+            String cmd = et.getText().toString().trim();
+            if (cmd.isEmpty()) return;
+            String host = !ep.lanIp.isEmpty() ? ep.lanIp : ep.publicIpv6;
+            String auth = (ep.auth != null && !ep.auth.isEmpty()) ? ep.auth : getSharedPreferences(PREFS, MODE_PRIVATE).getString("auth_" + ep.deviceId, "");
+            new Thread(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("command", cmd);
+                    body.put("auth", auth);
+                    String url = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + ep.coordPort + "/api/v1/terminal/exec";
+                    String resp = GameStreamHttp.postJson(url, body.toString(), 10000);
+                    JSONObject j = new JSONObject(resp);
+                    String out = j.optBoolean("ok", false)
+                            ? (j.optString("stdout", "") + "\n" + j.optString("stderr", "")).trim()
+                            : j.optString("error", "执行失败");
+                    runOnUiThread(() -> LiquidGlassDialog.showMessage(
+                            this, darkTheme, "终端输出", out.isEmpty() ? "(执行完成，无输出)" : out, "确定", true));
+                } catch (Throwable t) {
+                    runOnUiThread(() -> Toast.makeText(this, "终端请求失败：" + t.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        });
     }
 
     private void showDeviceQuickControlsDialog(HostEndpoint ep) {
@@ -2101,19 +2094,16 @@ public class MainActivity extends Activity {
                 "🙈 开启防窥黑屏",
                 "🔑 重新输入密码并连接"
         };
-        new AlertDialog.Builder(this)
-                .setTitle(ep.hostName + " · 更多控制")
-                .setItems(actions, (d, which) -> {
-                    switch (which) {
-                        case 0: triggerWakeOnLan(ep); break;
-                        case 1: sendRemoteQuickAction(ep, "lock"); break;
-                        case 2: sendRemoteQuickAction(ep, "mute"); break;
-                        case 3: sendRemoteQuickAction(ep, "unmute"); break;
-                        case 4: sendRemoteQuickAction(ep, "privacy_on"); break;
-                        case 5: promptLanAuthAndConnect(ep); break;
-                    }
-                })
-                .show();
+        LiquidGlassDialog.showActionList(this, darkTheme, ep.hostName + " · 更多控制", actions, which -> {
+            switch (which) {
+                case 0: triggerWakeOnLan(ep); break;
+                case 1: sendRemoteQuickAction(ep, "lock"); break;
+                case 2: sendRemoteQuickAction(ep, "mute"); break;
+                case 3: sendRemoteQuickAction(ep, "unmute"); break;
+                case 4: sendRemoteQuickAction(ep, "privacy_on"); break;
+                case 5: promptLanAuthAndConnect(ep); break;
+            }
+        });
     }
 
     private void sendRemoteQuickAction(HostEndpoint ep, String action) {
@@ -2207,6 +2197,8 @@ public class MainActivity extends Activity {
         GradientDrawable toggleBg = roundedBg(cPillBg, 14);
         toggleBg.setStroke(dp(0.8f), cBorder);
         btnVpnToggle.setBackground(toggleBg);
+        btnVpnToggle.setElevation(0f);
+        btnVpnToggle.setStateListAnimator(null);
         btnVpnToggle.setPadding(dp(10), dp(12), dp(10), dp(12));
         attachPressSpring(btnVpnToggle, 0.95f);
         btnVpnToggle.setOnClickListener(v -> toggleVpnFromCard());
@@ -2218,7 +2210,8 @@ public class MainActivity extends Activity {
         btnVpnConnectNow.setTypeface(null, Typeface.BOLD);
         btnVpnConnectNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         btnVpnConnectNow.setBackground(makePrimaryGradient(14));
-        btnVpnConnectNow.setElevation(dp(4));
+        btnVpnConnectNow.setElevation(0f);
+        btnVpnConnectNow.setStateListAnimator(null);
         btnVpnConnectNow.setPadding(dp(10), dp(12), dp(10), dp(12));
         attachPressSpring(btnVpnConnectNow, 0.95f);
         btnVpnConnectNow.setOnClickListener(v -> connectByPenetrationHost());
@@ -2264,6 +2257,8 @@ public class MainActivity extends Activity {
         btnPickHost.setTypeface(null, Typeface.BOLD);
         btnPickHost.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         btnPickHost.setBackground(roundedBg(cAccentSoft, 12));
+        btnPickHost.setElevation(0f);
+        btnPickHost.setStateListAnimator(null);
         btnPickHost.setPadding(dp(11), dp(6), dp(11), dp(6));
         btnPickHost.setMinHeight(0); btnPickHost.setMinimumHeight(0);
         btnPickHost.setOnClickListener(v -> showTransferTargetPicker());
@@ -2312,7 +2307,8 @@ public class MainActivity extends Activity {
         btnSend.setTypeface(null, Typeface.BOLD);
         btnSend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         btnSend.setBackground(makePrimaryGradient(14));
-        btnSend.setElevation(dp(4));
+        btnSend.setElevation(0f);
+        btnSend.setStateListAnimator(null);
         btnSend.setPadding(dp(10), dp(11), dp(10), dp(11));
         attachPressSpring(btnSend, 0.95f);
         btnSend.setOnClickListener(v -> pickFileToUpload());
@@ -2326,6 +2322,8 @@ public class MainActivity extends Activity {
         GradientDrawable refBg = roundedBg(cPillBg, 14);
         refBg.setStroke(dp(0.8f), cBorder);
         btnRef.setBackground(refBg);
+        btnRef.setElevation(0f);
+        btnRef.setStateListAnimator(null);
         btnRef.setPadding(dp(10), dp(11), dp(10), dp(11));
         attachPressSpring(btnRef, 0.95f);
         btnRef.setOnClickListener(v -> refreshTransferPcFiles());
@@ -2374,7 +2372,7 @@ public class MainActivity extends Activity {
         brandCard.setOrientation(LinearLayout.HORIZONTAL);
         brandCard.setGravity(Gravity.CENTER_VERTICAL);
         brandCard.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
-        brandCard.setElevation(dp(5));
+        brandCard.setElevation(0f);
         brandCard.setPadding(dp(16), dp(16), dp(16), dp(16));
 
         FrameLayout logoHalo = new FrameLayout(this);
@@ -2455,7 +2453,7 @@ public class MainActivity extends Activity {
         langCard.setOrientation(LinearLayout.HORIZONTAL);
         langCard.setGravity(Gravity.CENTER_VERTICAL);
         langCard.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        langCard.setElevation(darkTheme ? dp(2) : dp(3));
+        langCard.setElevation(0f);
         langCard.setPadding(dp(16), dp(14), dp(14), dp(14));
         FrameLayout langIconBox = new FrameLayout(this);
         langIconBox.setBackground(roundedBg(0x220EA5E9, 10));
@@ -2579,15 +2577,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < codes.length; i++) {
             if (codes[i].equals(cur)) { curIdx = i; break; }
         }
-        new AlertDialog.Builder(this)
-                .setTitle(I18n.t("选择界面语言"))
-                .setSingleChoiceItems(labels, curIdx, (dlg, which) -> {
-                    dlg.dismiss();
-                    I18n.setLanguage(this, codes[which]);
-                    rebuildUiAnimated();
-                })
-                .setNegativeButton(I18n.t("取消"), null)
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "选择界面语言", labels, curIdx, which -> {
+            I18n.setLanguage(this, codes[which]);
+            rebuildUiAnimated();
+        });
     }
 
     private void rebuildUiAnimated() {
@@ -2925,81 +2918,62 @@ public class MainActivity extends Activity {
                 "重新输入访问密码并连接",
                 "删除此历史记录"
         };
-        new AlertDialog.Builder(this)
-                .setTitle(ep.hostName)
-                .setItems(actions, (d, which) -> {
-                    switch (which) {
-                        case 0: SavedHostsStore.togglePin(this, ep.stableKey()); renderControllableDevices(); break;
-                        case 1: pickCustomCoverFor(ep.stableKey()); break;
-                        case 2: clearCustomCover(ep.stableKey()); break;
-                        case 3: triggerWakeOnLan(ep); break;
-                        case 4: showEditHostDialog(ep, null); break;
-                        case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(3); break;
-                        case 6: promptLanAuthAndConnect(ep); break;
-                        case 7: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
-                    }
-                })
-                .show();
+        LiquidGlassDialog.showActionList(this, darkTheme, ep.hostName, actions, which -> {
+            switch (which) {
+                case 0: SavedHostsStore.togglePin(this, ep.stableKey()); renderControllableDevices(); break;
+                case 1: pickCustomCoverFor(ep.stableKey()); break;
+                case 2: clearCustomCover(ep.stableKey()); break;
+                case 3: triggerWakeOnLan(ep); break;
+                case 4: showEditHostDialog(ep, null); break;
+                case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(3); break;
+                case 6: promptLanAuthAndConnect(ep); break;
+                case 7: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
+            }
+        });
     }
 
     private void showEditHostDialog(HostEndpoint ep, String extraTip) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(12), dp(18), dp(6));
         if (extraTip != null) box.addView(makeHint(extraTip));
         EditText etName = makeEditText("电脑备注名称", InputType.TYPE_CLASS_TEXT);
         etName.setText(ep.hostName);
         EditText etMac = makeEditText("网卡 MAC（如 AA:BB:CC:DD:EE:FF）", InputType.TYPE_CLASS_TEXT);
         etMac.setText(ep.macAddress);
         box.addView(etName);
-        box.addView(etMac, topLp(8));
-        new AlertDialog.Builder(this)
-                .setTitle("编辑设备信息")
-                .setView(box)
-                .setPositiveButton("保存", (d, w) -> {
-                    SavedHostsStore.updateMacAndName(this, ep.stableKey(), etName.getText().toString(), etMac.getText().toString());
-                    ep.hostName = etName.getText().toString().trim();
-                    ep.macAddress = etMac.getText().toString().trim().toUpperCase(Locale.US);
-                    if (lblDetailTitle != null && detailDevice == ep) lblDetailTitle.setText(ep.hostName);
-                    renderControllableDevices();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        box.addView(etMac, topLp(10));
+        LiquidGlassDialog.showCustom(this, darkTheme, "编辑设备信息", null, box, "保存", "取消", false, () -> {
+            SavedHostsStore.updateMacAndName(this, ep.stableKey(), etName.getText().toString(), etMac.getText().toString());
+            ep.hostName = etName.getText().toString().trim();
+            ep.macAddress = etMac.getText().toString().trim().toUpperCase(Locale.US);
+            if (lblDetailTitle != null && detailDevice == ep) lblDetailTitle.setText(ep.hostName);
+            renderControllableDevices();
+        });
     }
 
     private void promptLanAuthAndConnect(HostEndpoint ep) {
         EditText codeEt = makeEditText("输入临时或固定密码（免密可留空）", InputType.TYPE_CLASS_TEXT);
-        new AlertDialog.Builder(this)
-                .setTitle("连接到 " + ep.hostName)
-                .setView(codeEt)
-                .setPositiveButton("连接", (d, w) -> {
-                    String auth = codeEt.getText().toString().trim();
-                    ep.auth = auth;
-                    if (!auth.isEmpty() && !ep.deviceId.isEmpty()) {
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("auth_" + ep.deviceId, auth).apply();
-                    }
-                    launchStream(ep);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LiquidGlassDialog.showCustom(this, darkTheme, "连接到 " + ep.hostName, null, codeEt, "连接", "取消", false, () -> {
+            String auth = codeEt.getText().toString().trim();
+            ep.auth = auth;
+            if (!auth.isEmpty() && !ep.deviceId.isEmpty()) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("auth_" + ep.deviceId, auth).apply();
+            }
+            launchStream(ep);
+        });
     }
 
     private void showQuickLinkConnectDialog() {
         EditText et = makeEditText("粘贴 moonshine://connect?... 链接", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this)
-                .setTitle("通过连接口令接入")
-                .setView(et)
-                .setPositiveButton("立即连接", (d, w) -> {
-                    HostEndpoint ep = HostEndpoint.parseQrOrUrl(et.getText().toString().trim());
-                    if (ep == null) {
-                        Toast.makeText(this, "未识别的连接链接格式", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    activeTransferHost = ep;
-                    launchStream(ep);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LiquidGlassDialog.showCustom(this, darkTheme, "通过连接口令接入", null, et, "立即连接", "取消", false, () -> {
+            HostEndpoint ep = HostEndpoint.parseQrOrUrl(et.getText().toString().trim());
+            if (ep == null) {
+                Toast.makeText(this, "未识别的连接链接格式", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            activeTransferHost = ep;
+            launchStream(ep);
+        });
     }
 
     // ==================== FILE TRANSFER HELPERS ====================
@@ -3026,13 +3000,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < candidates.size(); i++) {
             labels[i] = candidates.get(i).hostName + " (" + candidates.get(i).preferredFileTransferHost() + ")";
         }
-        new AlertDialog.Builder(this)
-                .setTitle("选择文件传输目标电脑")
-                .setItems(labels, (d, which) -> {
-                    activeTransferHost = candidates.get(which);
-                    refreshTransferPcFiles();
-                })
-                .show();
+        LiquidGlassDialog.showActionList(this, darkTheme, "选择文件传输目标电脑", labels, which -> {
+            activeTransferHost = candidates.get(which);
+            refreshTransferPcFiles();
+        });
     }
 
     private HostEndpoint resolveActiveTransferHost() {
@@ -3256,6 +3227,8 @@ public class MainActivity extends Activity {
             btnDel.setTextColor(cSubText);
             btnDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             btnDel.setBackground(roundedBg(cPillBg, 8));
+            btnDel.setElevation(0f);
+            btnDel.setStateListAnimator(null);
             btnDel.setPadding(dp(9), dp(6), dp(9), dp(6));
             btnDel.setMinHeight(0); btnDel.setMinimumHeight(0);
             btnDel.setMinWidth(0); btnDel.setMinimumWidth(0);
@@ -3267,6 +3240,8 @@ public class MainActivity extends Activity {
             btnDl.setTextColor(Color.WHITE);
             btnDl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             btnDl.setBackground(makePrimaryGradient(8));
+            btnDl.setElevation(0f);
+            btnDl.setStateListAnimator(null);
             btnDl.setPadding(dp(12), dp(6), dp(12), dp(6));
             btnDl.setMinHeight(0); btnDl.setMinimumHeight(0);
             btnDl.setMinWidth(0); btnDl.setMinimumWidth(0);
@@ -3413,29 +3388,21 @@ public class MainActivity extends Activity {
 
     private void showQualityPickerDialog() {
         String[] items = { "原画 2K 120Hz（满屏原生高刷）", "高清 1080P 120Hz", "清晰 90Hz（均衡省流）", "流畅 60Hz（弱网极速低延迟）" };
-        new AlertDialog.Builder(this)
-                .setTitle("默认画质")
-                .setSingleChoiceItems(items, qualityLevel, (d, which) -> {
-                    qualityLevel = which;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("quality_level", which).apply();
-                    refreshSettingsWidgets();
-                    d.dismiss();
-                })
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "默认画质", items, qualityLevel, which -> {
+            qualityLevel = which;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("quality_level", which).apply();
+            refreshSettingsWidgets();
+        });
     }
 
     private void showTouchModePickerDialog() {
         String[] items = { "触控板（单指滑控指针 / 双指滚轮与右键）", "原生多点（Windows 触屏直触）" };
         int checked = (inputMode == StreamActivity.INPUT_NATIVE_TOUCH) ? 1 : 0;
-        new AlertDialog.Builder(this)
-                .setTitle("默认触控方式")
-                .setSingleChoiceItems(items, checked, (d, which) -> {
-                    inputMode = (which == 1) ? StreamActivity.INPUT_NATIVE_TOUCH : StreamActivity.INPUT_TRACKPAD;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", inputMode).apply();
-                    refreshSettingsWidgets();
-                    d.dismiss();
-                })
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "默认触控方式", items, checked, which -> {
+            inputMode = (which == 1) ? StreamActivity.INPUT_NATIVE_TOUCH : StreamActivity.INPUT_TRACKPAD;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("input_mode", inputMode).apply();
+            refreshSettingsWidgets();
+        });
     }
 
     private void showUiScalePickerDialog() {
@@ -3444,14 +3411,10 @@ public class MainActivity extends Activity {
         float cur = DisplayScaleHelper.loadUserUiScale(this);
         int checked = 1;
         for (int i = 0; i < factors.length; i++) if (Math.abs(cur - factors[i]) < 0.04f) checked = i;
-        new AlertDialog.Builder(this)
-                .setTitle("界面缩放比例")
-                .setSingleChoiceItems(items, checked, (d, which) -> {
-                    DisplayScaleHelper.saveUserUiScale(this, factors[which]);
-                    d.dismiss();
-                    recreate();
-                })
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, darkTheme, "界面缩放比例", items, checked, which -> {
+            DisplayScaleHelper.saveUserUiScale(this, factors[which]);
+            recreate();
+        });
     }
 
     private void refreshSettingsWidgets() {
@@ -3569,7 +3532,7 @@ public class MainActivity extends Activity {
             android.graphics.Rect b = getBounds();
             if (b != null && !b.isEmpty()) {
                 outline.setRoundRect(b, radiusPx);
-                outline.setAlpha(1f);
+                outline.setAlpha(0f); // Clips corners cleanly while casting ZERO drop shadow smudges
             }
         }
 
@@ -3614,7 +3577,7 @@ public class MainActivity extends Activity {
     private FrameLayout makeGlassIconOrb(int iconKind, int iconColor) {
         FrameLayout orb = new FrameLayout(this);
         orb.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
-        orb.setElevation(dp(3));
+        orb.setElevation(0f);
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(StreamIcons.create(iconKind, iconColor, dp(19)));
         orb.addView(iv, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
@@ -3626,7 +3589,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        card.setElevation(darkTheme ? dp(3) : dp(4));
+        card.setElevation(0f);
         card.setPadding(dp(14), dp(14), dp(14), dp(13));
 
         FrameLayout medallion = new FrameLayout(this);
@@ -3661,7 +3624,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
-        card.setElevation(darkTheme ? dp(3) : dp(4));
+        card.setElevation(0f);
         card.setPadding(dp(14), dp(13), dp(14), dp(13));
 
         LinearLayout top = new LinearLayout(this);
@@ -3764,7 +3727,7 @@ public class MainActivity extends Activity {
         GradientDrawable bg = roundedBg(cCard, 16);
         bg.setStroke(dp(0.8f), cBorder);
         tile.setBackground(bg);
-        tile.setElevation(darkTheme ? dp(1.5f) : dp(2.5f));
+        tile.setElevation(0f);
         tile.setPadding(dp(14), dp(13), dp(14), dp(12));
 
         LinearLayout head = new LinearLayout(this);
@@ -3908,7 +3871,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
-        card.setElevation(darkTheme ? dp(3) : dp(4));
+        card.setElevation(0f);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         return card;
     }
@@ -3995,7 +3958,7 @@ public class MainActivity extends Activity {
             headerPill.setOrientation(LinearLayout.HORIZONTAL);
             headerPill.setGravity(Gravity.CENTER_VERTICAL);
             headerPill.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
-            headerPill.setElevation(dp(6));
+            headerPill.setElevation(0f);
             headerPill.setPadding(dp(14), dp(7), dp(16), dp(7));
             headerPill.setAlpha(0f);
             headerPill.setTranslationY(-dp(48));

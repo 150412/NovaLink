@@ -290,16 +290,13 @@ public class QrScanActivity extends Activity {
         EditText input = new EditText(this);
         input.setHint("moonshine://connect?...");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        com.moonshinelink.app.ui.LiquidGlassDialog.styleGlassInput(this, true, input);
         if (detectedClipLink != null) input.setText(detectedClipLink);
-        new AlertDialog.Builder(this)
-                .setTitle("粘贴电脑连接链接")
-                .setView(input)
-                .setPositiveButton("连接", (d, w) -> {
+        com.moonshinelink.app.ui.LiquidGlassDialog.showCustom(
+                this, true, "粘贴电脑连接链接", null, input, "连接", "取消", false, () -> {
                     String txt = input.getText().toString().trim();
                     if (!txt.isEmpty()) finishWithResult(txt);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     @Override

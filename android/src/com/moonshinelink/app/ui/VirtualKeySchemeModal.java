@@ -254,20 +254,16 @@ public final class VirtualKeySchemeModal {
             EditText input = new EditText(ctx);
             input.setHint("例如：我的原神深渊方案");
             input.setSingleLine(true);
-            new AlertDialog.Builder(ctx)
-                    .setTitle("新建空白按键方案")
-                    .setView(input)
-                    .setPositiveButton("创建并编辑", (d, w) -> {
-                        String name = input.getText().toString().trim();
-                        if (name.isEmpty()) name = "自定义方案 " + (VirtualButtonConfig.loadUserSchemes(ctx).size() + 1);
-                        KeymapScheme blank = new KeymapScheme(
-                                "usr_" + java.util.UUID.randomUUID().toString().substring(0, 8),
-                                name, "自定义", "空白自定义键位方案", false);
-                        VirtualButtonConfig.upsertUserScheme(ctx, blank);
-                        callback.onEdit(blank);
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
+            LiquidGlassDialog.styleGlassInput(ctx, true, input);
+            LiquidGlassDialog.showCustom(ctx, true, "新建空白按键方案", null, input, "创建并编辑", "取消", false, () -> {
+                String name = input.getText().toString().trim();
+                if (name.isEmpty()) name = "自定义方案 " + (VirtualButtonConfig.loadUserSchemes(ctx).size() + 1);
+                KeymapScheme blank = new KeymapScheme(
+                        "usr_" + java.util.UUID.randomUUID().toString().substring(0, 8),
+                        name, "自定义", "空白自定义键位方案", false);
+                VirtualButtonConfig.upsertUserScheme(ctx, blank);
+                callback.onEdit(blank);
+            });
         });
 
         // Import Share Code (NLK1:...)
@@ -275,6 +271,7 @@ public final class VirtualKeySchemeModal {
             EditText input = new EditText(ctx);
             input.setHint("粘贴分享码 (以 NLK1: 开头)");
             input.setMaxLines(4);
+            LiquidGlassDialog.styleGlassInput(ctx, true, input);
             // Auto-fill from clipboard if it starts with NLK1:
             try {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -286,21 +283,16 @@ public final class VirtualKeySchemeModal {
                 }
             } catch (Exception ignored) {}
 
-            new AlertDialog.Builder(ctx)
-                    .setTitle("导入按键方案分享码")
-                    .setView(input)
-                    .setPositiveButton("导入并应用", (d, w) -> {
-                        try {
-                            KeymapScheme imported = VirtualButtonConfig.importShareCode(input.getText().toString());
-                            VirtualButtonConfig.upsertUserScheme(ctx, imported);
-                            Toast.makeText(ctx, "已导入方案：" + imported.name, Toast.LENGTH_SHORT).show();
-                            callback.onApply(imported);
-                        } catch (Exception ex) {
-                            Toast.makeText(ctx, "导入失败：" + ex.getMessage(), Toast.LENGTH_LONG).show();
-                        }
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
+            LiquidGlassDialog.showCustom(ctx, true, "导入按键方案分享码", null, input, "导入并应用", "取消", false, () -> {
+                try {
+                    KeymapScheme imported = VirtualButtonConfig.importShareCode(input.getText().toString());
+                    VirtualButtonConfig.upsertUserScheme(ctx, imported);
+                    Toast.makeText(ctx, "已导入方案：" + imported.name, Toast.LENGTH_SHORT).show();
+                    callback.onApply(imported);
+                } catch (Exception ex) {
+                    Toast.makeText(ctx, "导入失败：" + ex.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
         });
 
         syncTabs.run();
@@ -415,31 +407,24 @@ public final class VirtualKeySchemeModal {
                 EditText et = new EditText(ctx);
                 et.setText(scheme.name);
                 et.setSingleLine(true);
-                new AlertDialog.Builder(ctx)
-                        .setTitle("重命名方案")
-                        .setView(et)
-                        .setPositiveButton("确定", (d, w) -> {
-                            String nn = et.getText().toString().trim();
-                            if (!nn.isEmpty()) {
-                                scheme.name = nn;
-                                VirtualButtonConfig.upsertUserScheme(ctx, scheme);
-                                onListChanged.run();
-                            }
-                        })
-                        .setNegativeButton("取消", null)
-                        .show();
+                LiquidGlassDialog.styleGlassInput(ctx, true, et);
+                LiquidGlassDialog.showCustom(ctx, true, "重命名方案", null, et, "确定", "取消", false, () -> {
+                    String nn = et.getText().toString().trim();
+                    if (!nn.isEmpty()) {
+                        scheme.name = nn;
+                        VirtualButtonConfig.upsertUserScheme(ctx, scheme);
+                        onListChanged.run();
+                    }
+                });
             });
             addWithMargin(actions, btnRename, dp(ctx, 6));
 
             TextView btnDel = makeSmallBtn(ctx, "删除", 0xFF3B1D24, C_DANGER);
-            btnDel.setOnClickListener(v -> new AlertDialog.Builder(ctx)
-                    .setTitle("删除方案「" + scheme.name + "」？")
-                    .setPositiveButton("删除", (d, w) -> {
+            btnDel.setOnClickListener(v -> LiquidGlassDialog.showConfirm(
+                    ctx, true, "删除方案「" + scheme.name + "」？", null, "删除", "取消", true, () -> {
                         VirtualButtonConfig.deleteUserScheme(ctx, scheme.id);
                         onListChanged.run();
-                    })
-                    .setNegativeButton("取消", null)
-                    .show());
+                    }));
             addWithMargin(actions, btnDel, dp(ctx, 6));
         }
 

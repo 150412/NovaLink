@@ -1589,18 +1589,15 @@ public class VirtualControlsOverlay extends FrameLayout {
         centerRow.addView(div, dlp);
 
         centerRow.addView(makeTopBarPill(ctx, "清空", 0xFF2B303D, 0xFFFCA5A5, v -> {
-            new AlertDialog.Builder(ctx)
-                    .setTitle("清空当前布局")
-                    .setMessage("确定清空屏幕上的所有虚拟按键吗？清空后可通过「取消」撤销。")
-                    .setPositiveButton("清空", (d, w) -> {
+            LiquidGlassDialog.showConfirm(ctx, true, "清空当前布局",
+                    "确定清空屏幕上的所有虚拟按键吗？清空后可通过「取消」撤销。",
+                    "清空", "保留", true, () -> {
                         items.clear();
                         selectedItem = null;
                         persistCurrentLayout();
                         rebuildViews();
                         updateEditorLabels();
-                    })
-                    .setNegativeButton("保留", null)
-                    .show();
+                    });
         }));
 
         centerRow.addView(makeTopBarPill(ctx, "取消", 0xFF2B303D, Color.WHITE, v -> {

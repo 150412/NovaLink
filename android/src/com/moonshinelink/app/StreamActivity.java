@@ -73,6 +73,7 @@ import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.net.WanDirectClient;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.I18n;
+import com.moonshinelink.app.ui.LiquidGlassDialog;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
 import com.moonshinelink.app.ui.VirtualButtonConfig;
@@ -1347,7 +1348,7 @@ public class StreamActivity extends Activity {
         ftBg.setShape(GradientDrawable.OVAL);
         ftBg.setStroke(dp(1.4f), 0x9938BDF8);
         miniFloatToggle.setBackground(ftBg);
-        miniFloatToggle.setElevation(dp(10));
+        miniFloatToggle.setElevation(0f);
 
         ImageView ftIv = new ImageView(this);
         ftIv.setImageDrawable(StreamIcons.create(StreamIcons.SLIDERS, 0xFFF8FAFC, dp(19)));
@@ -1487,7 +1488,7 @@ public class StreamActivity extends Activity {
         panelBg.setCornerRadii(new float[]{dp(24), dp(24), 0, 0, 0, 0, dp(24), dp(24)});
         panelBg.setStroke(dp(1.2f), 0x48FFFFFF);
         panelContainer.setBackground(panelBg);
-        panelContainer.setElevation(dp(14));
+        panelContainer.setElevation(0f);
         panelContainer.setClipToOutline(true);
         panelContainer.setClickable(true);
         panelContainer.setVisibility(View.GONE);
@@ -2729,13 +2730,12 @@ public class StreamActivity extends Activity {
 
     private void showTrackpadScrollDirDialog() {
         final String[] labels = { "向下滑动向上滚动（Win 默认）", "向下滑动向下滚动（传统）" };
-        new AlertDialog.Builder(this)
-                .setTitle("选择双指滚动方向")
-                .setItems(labels, (d, which) -> {
+        LiquidGlassDialog.showSingleChoice(this, true, "选择双指滚动方向", labels,
+                trackpadConfig.naturalScroll ? 0 : 1, which -> {
                     trackpadConfig.naturalScroll = (which == 0);
                     persistStreamPreferences();
                     refreshAllPanelWidgets();
-                }).show();
+                });
     }
 
     private void showTrackpadSwipeDialog(final boolean isThreeFinger) {
@@ -2751,14 +2751,16 @@ public class StreamActivity extends Activity {
                 WindowsTrackpadEngine.SWIPE_MEDIA_VOLUME,
                 WindowsTrackpadEngine.SWIPE_NONE
         };
-        new AlertDialog.Builder(this)
-                .setTitle(isThreeFinger ? "三指滑动手势" : "四指滑动手势")
-                .setItems(labels, (d, which) -> {
+        int cur = isThreeFinger ? trackpadConfig.threeFingerSwipe : trackpadConfig.fourFingerSwipe;
+        int checked = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i] == cur) checked = i;
+        LiquidGlassDialog.showSingleChoice(this, true, isThreeFinger ? "三指滑动手势" : "四指滑动手势",
+                labels, checked, which -> {
                     if (isThreeFinger) trackpadConfig.threeFingerSwipe = vals[which];
                     else trackpadConfig.fourFingerSwipe = vals[which];
                     persistStreamPreferences();
                     refreshAllPanelWidgets();
-                }).show();
+                });
     }
 
     private void showTrackpadTapDialog(final boolean isThreeFinger) {
@@ -2771,14 +2773,16 @@ public class StreamActivity extends Activity {
                 : new int[]{ WindowsTrackpadEngine.TAP_NOTIFICATIONS, WindowsTrackpadEngine.TAP_QUICK_SETTINGS,
                         WindowsTrackpadEngine.TAP_MIDDLE_CLICK, WindowsTrackpadEngine.TAP_PLAY_PAUSE,
                         WindowsTrackpadEngine.TAP_NONE };
-        new AlertDialog.Builder(this)
-                .setTitle(isThreeFinger ? "三指轻触手势" : "四指轻触手势")
-                .setItems(labels, (d, which) -> {
+        int cur = isThreeFinger ? trackpadConfig.threeFingerTap : trackpadConfig.fourFingerTap;
+        int checked = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i] == cur) checked = i;
+        LiquidGlassDialog.showSingleChoice(this, true, isThreeFinger ? "三指轻触手势" : "四指轻触手势",
+                labels, checked, which -> {
                     if (isThreeFinger) trackpadConfig.threeFingerTap = vals[which];
                     else trackpadConfig.fourFingerTap = vals[which];
                     persistStreamPreferences();
                     refreshAllPanelWidgets();
-                }).show();
+                });
     }
 
     // --- PAGE 5: < 系统快捷操作 ---
@@ -3097,46 +3101,43 @@ public class StreamActivity extends Activity {
                 { 1920, 1080 },
                 { 1280, 720 }
         };
-        new AlertDialog.Builder(this)
-                .setTitle("选择串流分辨率")
-                .setItems(labels, (d, which) -> {
-                    requestedWidth = align8Width(dims[which][0]);
-                    requestedHeight = align8Height(dims[which][1]);
-                    width = requestedWidth;
-                    height = requestedHeight;
-                    displayConfigDirty = true;
-                    refreshAllPanelWidgets();
-                })
-                .show();
+        int checked = 0;
+        for (int i = 0; i < dims.length; i++) {
+            if (Math.abs(requestedWidth - dims[i][0]) <= 16 && Math.abs(requestedHeight - dims[i][1]) <= 16) {
+                checked = i; break;
+            }
+        }
+        LiquidGlassDialog.showSingleChoice(this, true, "选择串流分辨率", labels, checked, which -> {
+            requestedWidth = align8Width(dims[which][0]);
+            requestedHeight = align8Height(dims[which][1]);
+            width = requestedWidth;
+            height = requestedHeight;
+            displayConfigDirty = true;
+            refreshAllPanelWidgets();
+        });
     }
 
     private void showScaleModePickerDialog() {
         final String[] labels = { "全屏铺满（无黑边）", "裁剪满屏（等比无拉伸）", "等比适配（完整画面）" };
-        new AlertDialog.Builder(this)
-                .setTitle("画面缩放模式")
-                .setItems(labels, (d, which) -> {
-                    scaleMode = which;
-                    persistStreamPreferences();
-                    updateSurfaceLayout();
-                    refreshAllPanelWidgets();
-                })
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, true, "画面缩放模式", labels, scaleMode, which -> {
+            scaleMode = which;
+            persistStreamPreferences();
+            updateSurfaceLayout();
+            refreshAllPanelWidgets();
+        });
     }
 
     private void showAutoHidePickerDialog() {
         final String[] labels = { "悬浮开关（常亮显示）", "悬浮开关（3 秒淡出半透明）", "极简边缘小条" };
-        new AlertDialog.Builder(this)
-                .setTitle("悬浮开关显示模式")
-                .setItems(labels, (d, which) -> {
-                    toolbarHideMode = which;
-                    persistStreamPreferences();
-                    if (which == HIDE_NEVER) {
-                        setDockCollapsed(false);
-                        if (miniFloatToggle != null) miniFloatToggle.animate().alpha(1f).setDuration(150).start();
-                    }
-                    refreshAllPanelWidgets();
-                })
-                .show();
+        LiquidGlassDialog.showSingleChoice(this, true, "悬浮开关显示模式", labels, toolbarHideMode, which -> {
+            toolbarHideMode = which;
+            persistStreamPreferences();
+            if (which == HIDE_NEVER) {
+                setDockCollapsed(false);
+                if (miniFloatToggle != null) miniFloatToggle.animate().alpha(1f).setDuration(150).start();
+            }
+            refreshAllPanelWidgets();
+        });
     }
 
     private void toggleScreenOrientation() {
@@ -3614,15 +3615,12 @@ public class StreamActivity extends Activity {
     }
 
     private void confirmPowerAction(String label, String actionCode) {
-        new AlertDialog.Builder(this)
-                .setTitle("确认远程" + label + "？")
-                .setMessage("该操作将立即发送到被控电脑执行，请确认已保存重要文件。")
-                .setPositiveButton("确定" + label, (d, w) -> {
+        LiquidGlassDialog.showConfirm(this, true, "确认远程" + label + "？",
+                "该操作将立即发送到被控电脑执行，请确认已保存重要文件。",
+                "确定" + label, "取消", true, () -> {
                     sendHostRemoteAction(actionCode, true);
                     setPanelOpen(false);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     private void captureRemoteScreenshot() {
