@@ -99,6 +99,11 @@ public final class ScreenWallStreamClient {
         }
     }
 
+    public synchronized void clearCache() {
+        latestFrames.clear();
+        latestFpsMap.clear();
+    }
+
     public synchronized void stopAll() {
         active.set(false);
         for (StreamSession s : sessions.values()) {
@@ -235,6 +240,8 @@ public final class ScreenWallStreamClient {
 
                 Bitmap bmp = BitmapFactory.decodeByteArray(frameBuf, 0, contentLength, opts);
                 if (bmp == null) continue;
+                // Guard against transient pure-black DWM mode-switch frames right after remote disconnect
+                if (!isLive && isMostlyBlack(bmp)) continue;
 
                 latestFrames.put(stableKey, bmp);
                 fpsCount++;
@@ -267,6 +274,27 @@ public final class ScreenWallStreamClient {
                     });
                 }
             }
+        }
+    }
+
+    private static boolean isMostlyBlack(Bitmap bmp) {
+        try {
+            int w = bmp.getWidth();
+            int h = bmp.getHeight();
+            if (w < 8 || h < 8) return true;
+            for (int yi = 1; yi <= 3; yi++) {
+                int y = (h * yi) / 4;
+                for (int xi = 1; xi <= 3; xi++) {
+                    int x = (w * xi) / 4;
+                    int px = bmp.getPixel(x, y);
+                    if (((px >> 16) & 0xFF) > 6 || ((px >> 8) & 0xFF) > 6 || (px & 0xFF) > 6) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 

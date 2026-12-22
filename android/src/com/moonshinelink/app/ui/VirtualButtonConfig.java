@@ -81,6 +81,7 @@ public class VirtualButtonConfig {
 
     private static final String PREFS = "moonshine_vcontrols_v3";
     private static final String KEY_SCHEMES_JSON = "uu_schemes_v1";
+    private static final String KEY_SCHEMES_BACKUP_JSON = "uu_schemes_v1_bak";
     private static final String KEY_ACTIVE_SCHEME_ID = "uu_active_scheme_id";
     private static final String SHARE_PREFIX = "NLK1:";
 
@@ -566,16 +567,9 @@ public class VirtualButtonConfig {
      */
     public static List<KeymapScheme> loadUserSchemes(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String raw = sp.getString(KEY_SCHEMES_JSON, null);
-        List<KeymapScheme> list = new ArrayList<>();
-        if (raw != null && !raw.isEmpty()) {
-            try {
-                JSONArray arr = new JSONArray(raw);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.optJSONObject(i);
-                    if (o != null) list.add(KeymapScheme.fromJson(o));
-                }
-            } catch (Exception ignored) {}
+        List<KeymapScheme> list = parseSchemesJson(sp.getString(KEY_SCHEMES_JSON, null));
+        if (list.isEmpty()) {
+            list = parseSchemesJson(sp.getString(KEY_SCHEMES_BACKUP_JSON, null));
         }
         if (list.isEmpty()) {
             // Seed with top official schemes so "我的方案" is immediately rich & ready to edit
@@ -590,14 +584,31 @@ public class VirtualButtonConfig {
         return list;
     }
 
+    private static List<KeymapScheme> parseSchemesJson(String raw) {
+        List<KeymapScheme> list = new ArrayList<>();
+        if (raw != null && !raw.isEmpty()) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) list.add(KeymapScheme.fromJson(o));
+                }
+            } catch (Exception ignored) {}
+        }
+        return list;
+    }
+
     public static void saveUserSchemes(Context ctx, List<KeymapScheme> schemes) {
         try {
             JSONArray arr = new JSONArray();
             for (KeymapScheme s : schemes) arr.put(s.toJson());
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_SCHEMES_JSON, arr.toString())
-                    .commit();
+            String json = arr.toString();
+            SharedPreferences.Editor ed = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+            ed.putString(KEY_SCHEMES_JSON, json);
+            if (!schemes.isEmpty()) {
+                ed.putString(KEY_SCHEMES_BACKUP_JSON, json);
+            }
+            ed.commit();
         } catch (Exception ignored) {}
     }
 

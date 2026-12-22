@@ -395,12 +395,14 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         }
 
         _vddOpenedForRemoteSession = false;
+        _screenWall.NotifyDisplayTopologyChanged();
         try { await _sunshine.CloseActiveAppAsync(ct).ConfigureAwait(false); } catch { }
         await Task.Delay(450, ct).ConfigureAwait(false);
 
         bool closed = await VirtualDisplayManager.DisableVirtualDisplaySilentAsync(_log, restoreInternal: false, ct).ConfigureAwait(false);
         if (closed)
         {
+            _screenWall.NotifyDisplayTopologyChanged();
             if (_settings.Current.PrivacyBlackScreen)
             {
                 _settings.Current.PrivacyBlackScreen = false;
@@ -411,6 +413,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 _settings.Save();
             }
             try { await _sunshine.RestartAsync(ct).ConfigureAwait(false); } catch { }
+            _screenWall.NotifyDisplayTopologyChanged();
             VirtualDisplayStateChanged?.Invoke();
         }
     }
@@ -419,11 +422,12 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     {
         CancelPendingVddAutoClose();
         CancelVddOrphanWatch();
-        try { _screenWall.Dispose(); } catch { }
+        _screenWall.NotifyDisplayTopologyChanged();
     }
 
     private void OnSunshineClientDisconnected()
     {
+        _screenWall.NotifyDisplayTopologyChanged();
         if (!_settings.Current.AutoCloseVirtualDisplayOnDisconnect) return;
         var st = VirtualDisplayManager.InspectStatus();
         if (_vddOpenedForRemoteSession || st.HasActiveMttVdd)

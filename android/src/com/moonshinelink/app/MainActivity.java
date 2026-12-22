@@ -2328,6 +2328,7 @@ public class MainActivity extends Activity {
 
     private void launchStream(HostEndpoint ep) {
         screenWallClient.stopAll();
+        screenWallClient.clearCache();
         syncPreferencesFromStore();
         SavedHostsStore.saveOrUpdate(this, ep);
         renderControllableDevices();

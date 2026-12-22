@@ -44,11 +44,24 @@ public sealed class ScreenWallCaptureService : IDisposable
     private volatile bool _disposed;
     private int _activeViewers;
     private long _lastDemandUtcMs;
+    private long _topologyGraceUntilMs;
+    private int _lastSrcW;
+    private int _lastSrcH;
 
     private long _frameSeq;
     private byte[] _latestJpeg = Array.Empty<byte>();
     private TaskCompletionSource<long> _nextFrameTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Thread? _captureThread;
+
+    public void NotifyDisplayTopologyChanged()
+    {
+        // Suppress transitional all-black DWM frames for ~3.5s while virtual/physical monitors switch
+        Volatile.Write(ref _topologyGraceUntilMs, Environment.TickCount64 + 3500);
+        lock (_lock)
+        {
+            _latestJpeg = Array.Empty<byte>();
+        }
+    }
 
     public void AddViewer()
     {
@@ -179,16 +192,24 @@ public sealed class ScreenWallCaptureService : IDisposable
                 if (srcW <= 0) srcW = 1920;
                 if (srcH <= 0) srcH = 1080;
 
+                if (_lastSrcW > 0 && (srcW != _lastSrcW || srcH != _lastSrcH))
+                {
+                    Volatile.Write(ref _topologyGraceUntilMs, Environment.TickCount64 + 2500);
+                }
+                _lastSrcW = srcW;
+                _lastSrcH = srcH;
+
                 IntPtr desktopDc = GetDC(IntPtr.Zero);
                 if (desktopDc != IntPtr.Zero)
                 {
+                    bool bltOk = false;
                     try
                     {
                         IntPtr destDc = targetG.GetHdc();
                         try
                         {
                             SetStretchBltMode(destDc, COLORONCOLOR);
-                            StretchBlt(destDc, 0, 0, TargetWidth, TargetHeight, desktopDc, 0, 0, srcW, srcH, SRCCOPY);
+                            bltOk = StretchBlt(destDc, 0, 0, TargetWidth, TargetHeight, desktopDc, 0, 0, srcW, srcH, SRCCOPY);
                         }
                         finally
                         {
@@ -198,6 +219,20 @@ public sealed class ScreenWallCaptureService : IDisposable
                     finally
                     {
                         ReleaseDC(IntPtr.Zero, desktopDc);
+                    }
+
+                    if (!bltOk)
+                    {
+                        Thread.Sleep(50);
+                        continue;
+                    }
+
+                    // During virtual-display teardown/switch, DWM briefly outputs pure-black 0x000000 frames;
+                    // skip publishing them until real desktop content is repainted!
+                    if (Environment.TickCount64 < Volatile.Read(ref _topologyGraceUntilMs) && IsAllBlackSample(targetBmp))
+                    {
+                        Thread.Sleep(50);
+                        continue;
                     }
 
                     ms.SetLength(0);
@@ -232,6 +267,27 @@ public sealed class ScreenWallCaptureService : IDisposable
                 if (sleepMs > 0) Thread.Sleep(sleepMs);
             }
         }
+    }
+
+    private static bool IsAllBlackSample(Bitmap bmp)
+    {
+        try
+        {
+            int w = bmp.Width;
+            int h = bmp.Height;
+            for (int yi = 1; yi <= 3; yi++)
+            {
+                int y = (h * yi) / 4;
+                for (int xi = 1; xi <= 3; xi++)
+                {
+                    int x = (w * xi) / 4;
+                    Color c = bmp.GetPixel(x, y);
+                    if (c.R > 4 || c.G > 4 || c.B > 4) return false;
+                }
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     public void Dispose()

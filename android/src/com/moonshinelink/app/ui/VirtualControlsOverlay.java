@@ -334,6 +334,10 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     public void setProfile(int profile) {
+        // CRITICAL: If turning OFF or switching profiles while still editing, flush current edits BEFORE clearing items!
+        if (editMode && currentProfile != VirtualButtonConfig.PROFILE_OFF) {
+            persistCurrentLayout();
+        }
         releaseAll();
         dismissFolderPopup();
         manualHideAll = false;
@@ -341,8 +345,21 @@ public class VirtualControlsOverlay extends FrameLayout {
         currentProfile = Math.max(0, Math.min(VirtualButtonConfig.PROFILE_COUNT - 1, profile));
         selectedItem = null;
         if (currentProfile == VirtualButtonConfig.PROFILE_OFF) {
+            // CRITICAL BUG FIX: MUST clear activeScheme BEFORE clearing items & exiting editMode!
+            // Previously activeScheme stayed non-null, items became [], and setEditMode(false) called
+            // persistCurrentLayout() which OVERWROTE the user's saved scheme on disk with 0 buttons!
+            activeScheme = null;
             items = new ArrayList<>();
-            setEditMode(false);
+            if (editMode) {
+                editMode = false;
+                editSnapshot = null;
+                guideAlignX = -1f;
+                guideAlignY = -1f;
+                editorTopWrap.setVisibility(GONE);
+                editorDock.setVisibility(GONE);
+                controlsCanvas.invalidate();
+                if (stateListener != null) stateListener.onEditModeChanged(false);
+            }
         } else {
             // If user had an active UU scheme and turned keymap back ON via PROFILE_CUSTOM, restore it durably!
             String savedSchemeId = VirtualButtonConfig.loadActiveSchemeId(getContext());
@@ -527,12 +544,14 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     public void persistCurrentLayout() {
+        // Hard safety guard: NEVER persist when virtual controls are turned OFF!
+        if (currentProfile == VirtualButtonConfig.PROFILE_OFF) return;
         if (activeScheme != null) {
             activeScheme.items = VirtualButtonConfig.deepCopyList(items);
             if (cam3dConfig != null) activeScheme.cam3d = cam3dConfig.copy();
             VirtualButtonConfig.upsertUserScheme(getContext(), activeScheme);
             VirtualButtonConfig.saveActiveSchemeId(getContext(), activeScheme.id);
-        } else if (currentProfile != VirtualButtonConfig.PROFILE_OFF) {
+        } else {
             VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
         }
     }
@@ -561,13 +580,16 @@ public class VirtualControlsOverlay extends FrameLayout {
         releaseAll();
         manualHideAll = false;
         autoHiddenByCursor = false;
+        boolean wasEditing = this.editMode;
         this.editMode = editing;
         guideAlignX = -1f;
         guideAlignY = -1f;
         if (!editing) {
             selectedItem = null;
             editSnapshot = null;
-            persistCurrentLayout();
+            if (wasEditing && currentProfile != VirtualButtonConfig.PROFILE_OFF) {
+                persistCurrentLayout();
+            }
         } else {
             editSnapshot = VirtualButtonConfig.deepCopyList(items);
             topBarCollapsed = false;
