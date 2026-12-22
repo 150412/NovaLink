@@ -60,6 +60,7 @@ import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
 import com.moonshinelink.app.net.LanScanner;
 import com.moonshinelink.app.net.SavedHostsStore;
+import com.moonshinelink.app.net.ScreenWallStreamClient;
 import com.moonshinelink.app.net.UltraLinkProtocol;
 import com.moonshinelink.app.net.WanDirectClient;
 import com.moonshinelink.app.net.WanPresenceMonitor;
@@ -120,6 +121,8 @@ public class MainActivity extends Activity {
     private boolean showHud = true;
     private boolean audioEnabled = true;
     private boolean autoReconnect = true;
+    private boolean screenWallEnabled = true;
+    private boolean activityForeground = false;
     private int currentTab = 0;
 
     private boolean onlineSectionExpanded = true;
@@ -132,6 +135,37 @@ public class MainActivity extends Activity {
     private final List<HostEndpoint> discoveredHosts = new ArrayList<>();
     private final WanPresenceMonitor wanPresenceMonitor = new WanPresenceMonitor(() -> runOnUiThread(this::onWanPresenceUpdated));
     private final Map<String, ImageView> deviceThumbViews = new HashMap<>();
+    private final Map<String, TextView> deviceLiveBadgeViews = new HashMap<>();
+    private final Map<String, String> deviceRouteLabelMap = new HashMap<>();
+    private final ScreenWallStreamClient screenWallClient = new ScreenWallStreamClient(new ScreenWallStreamClient.FrameListener() {
+        @Override
+        public void onFrame(String stableKey, Bitmap frame, int liveFps) {
+            if (closingApp || !activityForeground || frame == null) return;
+            ImageView iv = deviceThumbViews.get(stableKey);
+            if (iv != null) iv.setImageBitmap(frame);
+            if (detailOverlay != null && detailOverlay.getVisibility() == View.VISIBLE
+                    && detailDevice != null && detailHeroImage != null
+                    && stableKey.equals(detailDevice.stableKey())) {
+                detailHeroImage.setImageBitmap(frame);
+            }
+            TextView badge = deviceLiveBadgeViews.get(stableKey);
+            if (badge != null) {
+                String route = deviceRouteLabelMap.get(stableKey);
+                String rt = (route != null && !route.isEmpty()) ? (" · " + route) : "";
+                badge.setText("LIVE " + liveFps + "fps" + rt);
+            }
+        }
+
+        @Override
+        public void onStateChanged(String stableKey, boolean live) {
+            if (closingApp || !activityForeground) return;
+            TextView badge = deviceLiveBadgeViews.get(stableKey);
+            if (badge != null && !live) {
+                String route = deviceRouteLabelMap.get(stableKey);
+                if (route != null && !route.isEmpty()) badge.setText(route);
+            }
+        }
+    });
     private final Map<String, Bitmap> customCoverCache = new HashMap<>();
     private String pendingCoverKey = null;
     private final List<String> recentTransferLogs = new ArrayList<>();
@@ -179,7 +213,7 @@ public class MainActivity extends Activity {
 
     // Tab 3 (我的)
     private TextView lblRowQualityVal, lblRowTouchVal, lblRowScaleVal;
-    private TogglePillView swP2pSmart, swHevc, swHaptic, swAudio, swHud, swReconnect, swDark;
+    private TogglePillView swP2pSmart, swScreenWall, swHevc, swHaptic, swAudio, swHud, swReconnect, swDark;
 
     private final Handler vpnUiHandler = new Handler(Looper.getMainLooper());
     private final Runnable vpnUiTickRunnable = new Runnable() {
@@ -207,6 +241,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityForeground = true;
         I18n.init(this);
         syncPreferencesFromStore();
         if (DisplayScaleHelper.sanitizeActivityMetrics(this) || hasDensityDrifted()) {
@@ -217,6 +252,7 @@ public class MainActivity extends Activity {
         renderControllableDevices();
         refreshVpnCardUi();
         wanPresenceMonitor.start(SavedHostsStore.loadAll(this));
+        syncScreenWallStreams();
         new Thread(() -> {
             cachedLocalIpv6 = WanDirectClient.detectLocalGlobalIpv6();
             runOnUiThread(this::refreshVpnCardUi);
@@ -227,15 +263,19 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        activityForeground = false;
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
         wanPresenceMonitor.stop();
+        screenWallClient.stopAll();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        activityForeground = false;
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
         wanPresenceMonitor.stop();
+        screenWallClient.stopAll();
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
             backInvokedCallback = null;
@@ -334,6 +374,7 @@ public class MainActivity extends Activity {
         showHud = sp.getBoolean("show_hud", true);
         audioEnabled = sp.getBoolean("audio_enabled", true);
         autoReconnect = sp.getBoolean("auto_reconnect", true);
+        screenWallEnabled = sp.getBoolean("screen_wall_enabled", true);
     }
 
     private static String qualityLevelName(int level) {
@@ -584,6 +625,7 @@ public class MainActivity extends Activity {
             }
         }
         if (idx == 0) renderControllableDevices();
+        else screenWallClient.stopAll();
         if (idx == 2) refreshTransferPcFiles();
         if (idx == 3) { refreshSettingsWidgets(); }
     }
@@ -765,6 +807,8 @@ public class MainActivity extends Activity {
         onlineDevicesContainer.removeAllViews();
         offlineDevicesContainer.removeAllViews();
         deviceThumbViews.clear();
+        deviceLiveBadgeViews.clear();
+        deviceRouteLabelMap.clear();
 
         // First online PC gets the Flagship Cinema Hero Spotlight Card with 1-Tap Direct Connect!
         for (int i = 0; i < onlineList.size(); i++) {
@@ -785,6 +829,27 @@ public class MainActivity extends Activity {
         I18n.localizeViewTree(onlineDevicesContainer);
         I18n.localizeViewTree(offlineDevicesContainer);
         I18n.localizeViewTree(lblEmptyDevicesHint);
+        syncScreenWallStreams(onlineList);
+    }
+
+    private void syncScreenWallStreams() {
+        syncScreenWallStreams(collectOnlineEndpoints());
+    }
+
+    private void syncScreenWallStreams(List<HostEndpoint> onlineList) {
+        if (!screenWallEnabled || !activityForeground || closingApp || currentTab != 0 || onlineList == null || onlineList.isEmpty()) {
+            screenWallClient.stopAll();
+            return;
+        }
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Map<String, String> authMap = new HashMap<>();
+        for (HostEndpoint ep : onlineList) {
+            if (ep != null && ep.deviceId != null && !ep.deviceId.isEmpty()) {
+                String a = sp.getString("auth_" + ep.deviceId, "");
+                if (!a.isEmpty()) authMap.put(ep.deviceId, a);
+            }
+        }
+        screenWallClient.syncTargets(onlineList, authMap, true);
     }
 
     private void connectEndpointOneTap(HostEndpoint ep) {
@@ -817,8 +882,13 @@ public class MainActivity extends Activity {
         coverBg.setBackground(new Win11WallpaperDrawable(false));
         ImageView thumbIv = new ImageView(this);
         thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap customBmp = loadCustomCover(ep);
-        if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        Bitmap liveCached = screenWallEnabled ? screenWallClient.getCachedFrame(ep.stableKey()) : null;
+        if (liveCached != null) {
+            thumbIv.setImageBitmap(liveCached);
+        } else {
+            Bitmap customBmp = loadCustomCover(ep);
+            if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        }
         coverBg.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         deviceThumbViews.put(ep.stableKey(), thumbIv);
         card.addView(coverBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -839,12 +909,16 @@ public class MainActivity extends Activity {
                 ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                 : "直连就绪";
         String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
-        liveTxt.setText((route.contains("在线") ? route : ("在线 · " + route)) + lat);
+        String baseBadge = I18n.t((route.contains("在线") ? route : ("在线 · " + route)) + lat);
+        deviceRouteLabelMap.put(ep.stableKey(), I18n.t(route + lat));
+        int cachedFps = screenWallEnabled ? screenWallClient.getLiveFps(ep.stableKey()) : 0;
+        liveTxt.setText(cachedFps > 0 ? ("LIVE " + cachedFps + "fps · " + I18n.t(route + lat)) : baseBadge);
         liveTxt.setTextColor(Color.WHITE);
         liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
         liveTxt.setTypeface(null, Typeface.BOLD);
         liveTxt.setPadding(dp(6), 0, 0, 0);
         livePill.addView(liveTxt);
+        deviceLiveBadgeViews.put(ep.stableKey(), liveTxt);
         FrameLayout.LayoutParams p1 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         p1.leftMargin = dp(12);
         p1.topMargin = dp(12);
@@ -953,8 +1027,13 @@ public class MainActivity extends Activity {
 
         ImageView thumbIv = new ImageView(this);
         thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap customBmp = loadCustomCover(ep);
-        if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        Bitmap liveCached = (isOnline && screenWallEnabled) ? screenWallClient.getCachedFrame(ep.stableKey()) : null;
+        if (liveCached != null) {
+            thumbIv.setImageBitmap(liveCached);
+        } else {
+            Bitmap customBmp = loadCustomCover(ep);
+            if (customBmp != null) thumbIv.setImageBitmap(customBmp);
+        }
         thumbBox.addView(thumbIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         deviceThumbViews.put(ep.stableKey(), thumbIv);
 
@@ -1236,8 +1315,8 @@ public class MainActivity extends Activity {
         lblDetailTitle.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
         applyDetailStatusBadge(ep, isOnline);
 
-        Bitmap bmp = loadCustomCover(ep);
-        detailHeroImage.setImageBitmap(bmp);
+        Bitmap liveBmp = (isOnline && screenWallEnabled) ? screenWallClient.getCachedFrame(ep.stableKey()) : null;
+        detailHeroImage.setImageBitmap(liveBmp != null ? liveBmp : loadCustomCover(ep));
         detailOverlay.animate().cancel();
         detailOverlay.setVisibility(View.VISIBLE);
         detailOverlay.setTranslationX(dp(34));
@@ -1859,6 +1938,7 @@ public class MainActivity extends Activity {
 
         // Grouped Card 1: 串流与网络性能
         swP2pSmart = new TogglePillView(this);
+        swScreenWall = new TogglePillView(this);
         swHevc = new TogglePillView(this);
         swAudio = new TogglePillView(this);
         swHud = new TogglePillView(this);
@@ -1870,6 +1950,13 @@ public class MainActivity extends Activity {
         root.addView(grp1Lbl);
         LinearLayout perfCard = makeCard();
         perfCard.setPadding(dp(16), dp(4), dp(14), dp(4));
+        perfCard.addView(makeCleanSwitchListRow(StreamIcons.WINDOWS, "实时屏幕墙 (30fps)", swScreenWall, () -> {
+            screenWallEnabled = !screenWallEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("screen_wall_enabled", screenWallEnabled).apply();
+            refreshSettingsWidgets();
+            if (!screenWallEnabled) screenWallClient.stopAll();
+        }));
+        perfCard.addView(makeListDivider());
         perfCard.addView(makeCleanSwitchListRow(StreamIcons.DISPLAY, "HEVC 硬解优先", swHevc, () -> {
             preferHevc = !preferHevc;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("prefer_hevc", preferHevc).apply();
@@ -2240,6 +2327,7 @@ public class MainActivity extends Activity {
     }
 
     private void launchStream(HostEndpoint ep) {
+        screenWallClient.stopAll();
         syncPreferencesFromStore();
         SavedHostsStore.saveOrUpdate(this, ep);
         renderControllableDevices();
@@ -2821,6 +2909,7 @@ public class MainActivity extends Activity {
         if (lblRowTouchVal != null) lblRowTouchVal.setText(I18n.t(getInputModeShortName(inputMode)));
         if (lblRowScaleVal != null) lblRowScaleVal.setText(Math.round(DisplayScaleHelper.loadUserUiScale(this) * 100) + "%");
         if (swP2pSmart != null) { swP2pSmart.setDarkMode(darkTheme); swP2pSmart.setChecked(p2pSmartOpt); }
+        if (swScreenWall != null) { swScreenWall.setDarkMode(darkTheme); swScreenWall.setChecked(screenWallEnabled); }
         if (swHevc != null) { swHevc.setDarkMode(darkTheme); swHevc.setChecked(preferHevc); }
         if (swHaptic != null) { swHaptic.setDarkMode(darkTheme); swHaptic.setChecked(DisplayScaleHelper.isHapticEnabled(this)); }
         if (swAudio != null) { swAudio.setDarkMode(darkTheme); swAudio.setChecked(audioEnabled); }

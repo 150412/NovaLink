@@ -367,6 +367,7 @@ public final class I18n {
         put("串流与网络性能", "Streaming & Network", "串流與網路效能", "配信とネットワーク");
         put("交互与影音体验", "Interaction & Audio", "互動與影音體驗", "操作とオーディオ");
         put("异地弱网低延迟保护", "WAN Low-Latency Protection", "異地弱網低延遲保護", "リモート低遅延保護");
+        put("实时屏幕墙 (30fps)", "Live Screen Wall (30fps)", "即時螢幕牆 (30fps)", "ライブスクリーンウォール (30fps)");
         put("HEVC 硬解优先", "Prefer HEVC Hardware Decode", "HEVC 硬解優先", "HEVCハードウェア復号優先");
         put("断线自动重连", "Auto-Reconnect", "斷線自動重連", "自動再接続");
         put("远程高保真音频", "48kHz Hi-Fi Audio", "遠端高保真音訊", "高音質リモート音声");

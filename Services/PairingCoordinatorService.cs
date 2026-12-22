@@ -33,6 +33,9 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private string _cachedCoverKey = "";
     private byte[] _cachedCoverJpeg = Array.Empty<byte>();
 
+    // Demand-driven 30fps Live Screen Wall capture service (0% CPU when idle)
+    private readonly ScreenWallCaptureService _screenWall = new();
+
     public string CurrentQrToken => EnsurePersistedQrToken();
     public event Action? DevicesUpdated;
     public event Action? PasscodeAutoRotated;
@@ -105,6 +108,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         {
             byte[] jpeg = GetStaticCoverPreviewJpeg();
             if (jpeg.Length == 0) return JsonResp(503, new { ok = false, error = "封面暂不可用" });
+            return (200, "image/jpeg", jpeg);
+        }
+
+        if (routeOnly == "/api/v1/screen-wall/frame")
+        {
+            byte[] jpeg = await _screenWall.GetSingleFrameAsync().ConfigureAwait(false);
+            if (jpeg.Length == 0) return JsonResp(503, new { ok = false, error = "屏幕画面暂不可用" });
             return (200, "image/jpeg", jpeg);
         }
 
@@ -409,6 +419,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     {
         CancelPendingVddAutoClose();
         CancelVddOrphanWatch();
+        try { _screenWall.Dispose(); } catch { }
     }
 
     private void OnSunshineClientDisconnected()
@@ -603,6 +614,91 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 return Results.StatusCode(503);
             }
             ctx.Response.Headers["Cache-Control"] = "private, max-age=10";
+            return Results.Bytes(jpeg, "image/jpeg");
+        });
+
+        // === Live 30fps Screen Wall MJPEG Stream (/api/v1/screen-wall/stream) ===
+        _app.MapGet("/api/v1/screen-wall/stream", async (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
+                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                ctx.Response.StatusCode = 401;
+                await ctx.Response.WriteAsync("{\"ok\":false,\"error\":\"Unauthorized\"}", ctx.RequestAborted);
+                return;
+            }
+            if (!_settings.Current.AllowIncomingRemote)
+            {
+                ctx.Response.StatusCode = 403;
+                return;
+            }
+
+            int reqFps = 30;
+            if (int.TryParse(ctx.Request.Query["fps"].FirstOrDefault(), out int parsedFps))
+                reqFps = Math.Max(1, Math.Min(30, parsedFps));
+            long minIntervalMs = Math.Max(16, 1000 / reqFps);
+
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "multipart/x-mixed-replace; boundary=novalinkframe";
+            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+            ctx.Response.Headers["Pragma"] = "no-cache";
+            ctx.Response.Headers["X-Accel-Buffering"] = "no";
+
+            _screenWall.AddViewer();
+            try
+            {
+                var ct = ctx.RequestAborted;
+                long lastSeq = 0;
+                long lastSendMs = 0;
+                while (!ct.IsCancellationRequested)
+                {
+                    var (seq, jpeg) = await _screenWall.WaitForFrameAsync(lastSeq, 1000, ct).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested) break;
+                    if (jpeg.Length == 0) continue;
+
+                    long nowMs = Environment.TickCount64;
+                    if (seq == lastSeq && (nowMs - lastSendMs) < 500) continue;
+                    if (lastSendMs > 0 && (nowMs - lastSendMs) < (minIntervalMs - 4))
+                    {
+                        await Task.Delay((int)(minIntervalMs - (nowMs - lastSendMs)), ct).ConfigureAwait(false);
+                    }
+
+                    lastSeq = seq;
+                    lastSendMs = Environment.TickCount64;
+
+                    byte[] header = Encoding.ASCII.GetBytes(
+                        $"--novalinkframe\r\nContent-Type: image/jpeg\r\nContent-Length: {jpeg.Length}\r\n\r\n");
+                    await ctx.Response.Body.WriteAsync(header, ct).ConfigureAwait(false);
+                    await ctx.Response.Body.WriteAsync(jpeg, ct).ConfigureAwait(false);
+                    await ctx.Response.Body.WriteAsync("\r\n"u8.ToArray(), ct).ConfigureAwait(false);
+                    await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+            finally
+            {
+                _screenWall.RemoveViewer();
+            }
+        });
+
+        // === Live Screen Wall Single JPEG Frame (/api/v1/screen-wall/frame) ===
+        _app.MapGet("/api/v1/screen-wall/frame", async (HttpContext ctx) =>
+        {
+            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
+                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
+            {
+                return Results.Json(new { ok = false, error = "Unauthorized" }, statusCode: 401);
+            }
+            if (!_settings.Current.AllowIncomingRemote)
+            {
+                return Results.StatusCode(403);
+            }
+            byte[] jpeg = await _screenWall.GetSingleFrameAsync(ctx.RequestAborted);
+            if (jpeg.Length == 0) return Results.StatusCode(503);
+            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache";
             return Results.Bytes(jpeg, "image/jpeg");
         });
 
@@ -1545,6 +1641,7 @@ async function submitPin() {
         _sunshine.ClientDisconnected -= OnSunshineClientDisconnected;
         CancelPendingVddAutoClose();
         CancelVddOrphanWatch();
+        try { _screenWall.Dispose(); } catch { }
 
         var app = Interlocked.Exchange(ref _app, null);
         if (app != null)

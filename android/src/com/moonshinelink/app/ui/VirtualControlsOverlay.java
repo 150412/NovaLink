@@ -309,6 +309,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         manualHideAll = false;
         autoHiddenByCursor = false;
         activeScheme = scheme;
+        activeScheme.official = false;
         currentProfile = VirtualButtonConfig.PROFILE_CUSTOM;
         items = VirtualButtonConfig.deepCopyList(scheme.items);
         if (scheme.cam3d != null) {
@@ -318,7 +319,8 @@ public class VirtualControlsOverlay extends FrameLayout {
             VirtualButtonConfig.saveCameraSensitivity(getContext(), cameraSensitivity);
             if (stateListener != null) stateListener.onCam3dConfigChanged(cam3dConfig);
         }
-        VirtualButtonConfig.saveActiveSchemeId(getContext(), scheme.id);
+        VirtualButtonConfig.upsertUserScheme(getContext(), activeScheme);
+        VirtualButtonConfig.saveActiveSchemeId(getContext(), activeScheme.id);
         if (hasGamepadControl() && streamActive) ensureGamepadArrival();
         selectedItem = null;
         rebuildViews();
@@ -342,10 +344,17 @@ public class VirtualControlsOverlay extends FrameLayout {
             items = new ArrayList<>();
             setEditMode(false);
         } else {
-            // If user had an active UU scheme and turned keymap back ON via PROFILE_CUSTOM, restore it!
+            // If user had an active UU scheme and turned keymap back ON via PROFILE_CUSTOM, restore it durably!
             String savedSchemeId = VirtualButtonConfig.loadActiveSchemeId(getContext());
             KeymapScheme saved = (currentProfile == VirtualButtonConfig.PROFILE_CUSTOM && !savedSchemeId.isEmpty())
                     ? VirtualButtonConfig.findSchemeById(getContext(), savedSchemeId) : null;
+            if (saved == null && currentProfile == VirtualButtonConfig.PROFILE_CUSTOM) {
+                List<KeymapScheme> mine = VirtualButtonConfig.loadUserSchemes(getContext());
+                if (!mine.isEmpty()) {
+                    saved = mine.get(0);
+                    VirtualButtonConfig.saveActiveSchemeId(getContext(), saved.id);
+                }
+            }
             if (saved != null) {
                 activeScheme = saved;
                 items = VirtualButtonConfig.deepCopyList(saved.items);
@@ -517,23 +526,34 @@ public class VirtualControlsOverlay extends FrameLayout {
         activeListFolderId = null;
     }
 
-    private void persistCurrentLayout() {
+    public void persistCurrentLayout() {
         if (activeScheme != null) {
             activeScheme.items = VirtualButtonConfig.deepCopyList(items);
             if (cam3dConfig != null) activeScheme.cam3d = cam3dConfig.copy();
             VirtualButtonConfig.upsertUserScheme(getContext(), activeScheme);
+            VirtualButtonConfig.saveActiveSchemeId(getContext(), activeScheme.id);
         } else if (currentProfile != VirtualButtonConfig.PROFILE_OFF) {
             VirtualButtonConfig.saveProfile(getContext(), currentProfile, items);
         }
     }
 
+    public void refreshLayoutPositions() {
+        post(this::repositionViewsInPlace);
+    }
+
     public void setEditMode(boolean editing) {
         if (editing && currentProfile == VirtualButtonConfig.PROFILE_OFF) {
-            List<KeymapScheme> mine = VirtualButtonConfig.loadUserSchemes(getContext());
-            if (!mine.isEmpty()) {
-                applyScheme(mine.get(0));
+            String savedId = VirtualButtonConfig.loadActiveSchemeId(getContext());
+            KeymapScheme saved = !savedId.isEmpty() ? VirtualButtonConfig.findSchemeById(getContext(), savedId) : null;
+            if (saved != null) {
+                applyScheme(saved);
             } else {
-                setProfile(VirtualButtonConfig.PROFILE_FPS);
+                List<KeymapScheme> mine = VirtualButtonConfig.loadUserSchemes(getContext());
+                if (!mine.isEmpty()) {
+                    applyScheme(mine.get(0));
+                } else {
+                    setProfile(VirtualButtonConfig.PROFILE_FPS);
+                }
             }
         }
         dismissStudioModal();
@@ -1553,6 +1573,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                     .setPositiveButton("清空", (d, w) -> {
                         items.clear();
                         selectedItem = null;
+                        persistCurrentLayout();
                         rebuildViews();
                         updateEditorLabels();
                     })
@@ -1633,6 +1654,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         }
         items.add(item);
         selectedItem = item;
+        persistCurrentLayout();
         dismissStudioModal();
         rebuildViews();
         updateEditorLabels();
@@ -1691,6 +1713,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                 getContext(),
                 item,
                 () -> {
+                    persistCurrentLayout();
                     rebuildViews();
                     updateEditorLabels();
                 },

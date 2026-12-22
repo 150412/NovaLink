@@ -27,6 +27,15 @@ public sealed class WolDeviceItem
     public string Note { get; set; } = "";
 }
 
+public sealed class ScreenWallHostItem
+{
+    public string Name { get; set; } = "";
+    public string Host { get; set; } = ""; // LAN IP or Public IPv6 of another PC
+    public int CoordPort { get; set; } = 47991;
+    public string DeviceId { get; set; } = "";
+    public string Auth { get; set; } = "";
+}
+
 public sealed class QuickLaunchAppItem
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
@@ -135,6 +144,9 @@ public sealed class AppSettings
 
     // Saved Wake-on-LAN targets (远程开机)
     public List<WolDeviceItem> SavedWolDevices { get; set; } = new();
+
+    // Saved remote PCs for PC Screen Wall (屏幕墙 - excludes local PC)
+    public List<ScreenWallHostItem> ScreenWallHosts { get; set; } = new();
 
     // Port forwarding rules (端口映射)
     public List<PortForwardRule> PortForwardRules { get; set; } = new();

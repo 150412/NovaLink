@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -347,15 +348,21 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         Activate();
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
+        if (_currentPage == 8) RebuildPcScreenWall();
     }
 
     private WindowState _prevWindowState = WindowState.Normal;
 
     private void MainWindow_StateChanged(object? sender, EventArgs e)
     {
-        if (_prevWindowState == WindowState.Minimized && WindowState != WindowState.Minimized)
+        if (WindowState == WindowState.Minimized)
+        {
+            StopAllPcScreenWallStreams();
+        }
+        else if (_prevWindowState == WindowState.Minimized && WindowState != WindowState.Minimized)
         {
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(PlayWindowOpenAnimation));
+            if (_currentPage == 8) RebuildPcScreenWall();
         }
         _prevWindowState = WindowState;
     }
@@ -747,7 +754,7 @@ public partial class MainWindow : Window
     {
         bool changed = !_initializing && idx != _currentPage;
         _currentPage = idx;
-        UIElement[] pages = { PageHome, PageDevices, PageAssist, PageTransfer, PageVirtualDisplay, PageWol, PageTerminal, PageSettings };
+        UIElement[] pages = { PageHome, PageDevices, PageAssist, PageTransfer, PageVirtualDisplay, PageWol, PageTerminal, PageSettings, PageScreenWall };
         for (int i = 0; i < pages.Length; i++)
         {
             pages[i].Visibility = i == idx ? Visibility.Visible : Visibility.Collapsed;
@@ -764,6 +771,14 @@ public partial class MainWindow : Window
         if (idx == 4 || idx == 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
         if (idx == 5) RenderWolDevicesUi();
+        if (idx == 8)
+        {
+            _ = RefreshScreenWallAsync();
+        }
+        else
+        {
+            StopAllPcScreenWallStreams();
+        }
     }
 
     private void HighlightRailButtons()
@@ -783,6 +798,7 @@ public partial class MainWindow : Window
         }
 
         StyleNav(RailBtn1, AccentBarDevices, _currentPage == 1);
+        StyleNav(RailBtn8, AccentBarScreenWall, _currentPage == 8);
         StyleNav(RailBtn2, AccentBarAssist, _currentPage == 2);
         StyleNav(RailBtn3, AccentBarTransfer, _currentPage == 3);
         StyleNav(RailBtn4, AccentBarVdd, _currentPage == 4);
@@ -3104,6 +3120,7 @@ public partial class MainWindow : Window
     {
         if (_settings.Current.MinimizeToTrayOnClose)
         {
+            StopAllPcScreenWallStreams();
             PlayMinimizeToTrayAnimation(() =>
             {
                 Hide();
@@ -3139,6 +3156,7 @@ public partial class MainWindow : Window
 
     private void FinishForceExit()
     {
+        StopAllPcScreenWallStreams();
         try { Hide(); } catch { }
         try { _statusTimer.Stop(); } catch { }
         try { _p2pPollTimer.Stop(); } catch { }
@@ -3163,6 +3181,7 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.Current.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
+            StopAllPcScreenWallStreams();
             PlayMinimizeToTrayAnimation(() =>
             {
                 Hide();
@@ -3172,6 +3191,520 @@ public partial class MainWindow : Window
             });
             return;
         }
+        StopAllPcScreenWallStreams();
         base.OnClosing(e);
+    }
+
+    // ==================== PC SCREEN WALL (OTHER PCs ONLY, 30FPS LIVE, EXCLUDES LOCAL PC) ====================
+
+    private readonly List<CancellationTokenSource> _wallTileCts = new();
+    private int _screenWallCols = 2;
+
+    private static HashSet<string> CollectLocalHostAddresses()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "127.0.0.1", "::1", "localhost", "0.0.0.0"
+        };
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address != null)
+                    {
+                        string ip = ua.Address.ToString();
+                        int pct = ip.IndexOf('%');
+                        if (pct > 0) ip = ip[..pct];
+                        set.Add(ip);
+                    }
+                }
+            }
+        }
+        catch { }
+        return set;
+    }
+
+    private bool IsLocalMachineTarget(string? hostIp, string? deviceId, HashSet<string> localIps)
+    {
+        string cleanId = new string((deviceId ?? "").Where(char.IsDigit).ToArray());
+        string myId = new string((_settings.Current.DeviceId ?? "").Where(char.IsDigit).ToArray());
+        if (!string.IsNullOrEmpty(cleanId) && !string.IsNullOrEmpty(myId)
+            && string.Equals(cleanId, myId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+        string cleanHost = (hostIp ?? "").Trim().Trim('[', ']');
+        int pct = cleanHost.IndexOf('%');
+        if (pct > 0) cleanHost = cleanHost[..pct];
+        if (string.IsNullOrEmpty(cleanHost)) return false;
+        if (localIps.Contains(cleanHost)) return true;
+        if (System.Net.IPAddress.TryParse(cleanHost, out var ip) && System.Net.IPAddress.IsLoopback(ip))
+            return true;
+        return false;
+    }
+
+    private void StopAllPcScreenWallStreams()
+    {
+        foreach (var cts in _wallTileCts)
+        {
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+        }
+        _wallTileCts.Clear();
+    }
+
+    private async Task RefreshScreenWallAsync()
+    {
+        try { await RefreshAllDevicesAsync(); } catch { }
+        if (_currentPage == 8 && IsVisible && WindowState != WindowState.Minimized)
+        {
+            RebuildPcScreenWall();
+        }
+    }
+
+    private void RefreshScreenWall_Click(object sender, RoutedEventArgs e)
+    {
+        _ = RefreshScreenWallAsync();
+    }
+
+    private void ScreenWallCols_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && int.TryParse(b.Tag?.ToString(), out int cols))
+        {
+            _screenWallCols = Math.Max(2, Math.Min(3, cols));
+            if (ScreenWallGrid != null) ScreenWallGrid.Columns = _screenWallCols;
+            StylePillGroup(new[] { BtnWallCols2, BtnWallCols3 }, btn => btn.Tag?.ToString() == _screenWallCols.ToString());
+        }
+    }
+
+    private void AddScreenWallHost_Click(object sender, RoutedEventArgs e)
+    {
+        string rawHost = (TxtWallHostIp?.Text ?? "").Trim();
+        string rawName = (TxtWallHostName?.Text ?? "").Trim();
+        string rawAuth = (TxtWallHostAuth?.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(rawHost))
+        {
+            System.Windows.MessageBox.Show(AppI18n.T("请先输入对方电脑 IP 或 9 位识别码"), "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        string hostPart = rawHost;
+        int port = 47991;
+        // Handle host:port for IPv4 or [ipv6]:port
+        if (hostPart.StartsWith('['))
+        {
+            int endB = hostPart.IndexOf(']');
+            if (endB > 1)
+            {
+                string after = hostPart[(endB + 1)..];
+                hostPart = hostPart[1..endB];
+                if (after.StartsWith(':') && int.TryParse(after[1..], out int p) && p > 0 && p <= 65535) port = p;
+            }
+        }
+        else if (hostPart.Count(c => c == ':') == 1)
+        {
+            int cIdx = hostPart.IndexOf(':');
+            if (int.TryParse(hostPart[(cIdx + 1)..], out int p) && p > 0 && p <= 65535)
+            {
+                port = p;
+                hostPart = hostPart[..cIdx];
+            }
+        }
+
+        var localIps = CollectLocalHostAddresses();
+        if (IsLocalMachineTarget(hostPart, null, localIps))
+        {
+            System.Windows.MessageBox.Show(AppI18n.T("屏幕墙仅显示其他电脑，不显示本机屏幕"), "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var list = _settings.Current.ScreenWallHosts;
+        var existing = list.FirstOrDefault(x => string.Equals(x.Host, hostPart, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            if (!string.IsNullOrEmpty(rawName)) existing.Name = rawName;
+            existing.CoordPort = port;
+            if (!string.IsNullOrEmpty(rawAuth)) existing.Auth = rawAuth;
+        }
+        else
+        {
+            list.Add(new ScreenWallHostItem
+            {
+                Name = string.IsNullOrEmpty(rawName) ? hostPart : rawName,
+                Host = hostPart,
+                CoordPort = port,
+                Auth = rawAuth
+            });
+        }
+        _settings.Save();
+        if (TxtWallHostIp != null) TxtWallHostIp.Text = "";
+        if (TxtWallHostName != null) TxtWallHostName.Text = "";
+        if (TxtWallHostAuth != null) TxtWallHostAuth.Text = "";
+        RebuildPcScreenWall();
+    }
+
+    private void RebuildPcScreenWall()
+    {
+        if (ScreenWallGrid == null || ScreenWallEmptyCard == null) return;
+        StopAllPcScreenWallStreams();
+        ScreenWallGrid.Children.Clear();
+        ScreenWallGrid.Columns = _screenWallCols;
+        StylePillGroup(new[] { BtnWallCols2, BtnWallCols3 }, btn => btn.Tag?.ToString() == _screenWallCols.ToString());
+
+        var localIps = CollectLocalHostAddresses();
+        var targets = new List<(string Name, string Host, int Port, string DeviceId, string Auth, bool Removable)>();
+        var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Auto-discovered LAN PCs (strictly excluding this local PC!)
+        foreach (var lan in _lanHosts)
+        {
+            if (lan.IsSelf || IsLocalMachineTarget(lan.LanIp, lan.DeviceId, localIps)) continue;
+            if (string.IsNullOrWhiteSpace(lan.LanIp) || !seenHosts.Add(lan.LanIp)) continue;
+            string savedPwd = "";
+            if (!string.IsNullOrWhiteSpace(lan.DeviceId) && _settings.Current.RememberedPasswords.TryGetValue(lan.DeviceId, out var p1)) savedPwd = p1;
+            else if (_settings.Current.RememberedPasswords.TryGetValue(lan.LanIp, out var p2)) savedPwd = p2;
+            targets.Add((
+                string.IsNullOrWhiteSpace(lan.HostName) ? lan.LanIp : lan.HostName,
+                lan.LanIp,
+                lan.CoordPort > 0 ? lan.CoordPort : 47991,
+                lan.DeviceId ?? "",
+                savedPwd,
+                false
+            ));
+        }
+
+        // 2. User-added remote PCs for Screen Wall (strictly excluding this local PC!)
+        foreach (var item in _settings.Current.ScreenWallHosts)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.Host)) continue;
+            if (IsLocalMachineTarget(item.Host, item.DeviceId, localIps)) continue;
+            if (!seenHosts.Add(item.Host)) continue;
+            targets.Add((
+                string.IsNullOrWhiteSpace(item.Name) ? item.Host : item.Name,
+                item.Host.Trim(),
+                item.CoordPort > 0 ? item.CoordPort : 47991,
+                item.DeviceId ?? "",
+                item.Auth ?? "",
+                true
+            ));
+        }
+
+        if (LblScreenWallCount != null)
+        {
+            LblScreenWallCount.Text = AppI18n.ActiveLang switch
+            {
+                AppI18n.LangEn => $"{targets.Count} Remote PCs",
+                AppI18n.LangZhTw => $"{targets.Count} 台其他電腦",
+                AppI18n.LangJa => $"他PC {targets.Count}台",
+                _ => $"{targets.Count} 台其他电脑"
+            };
+        }
+
+        ScreenWallEmptyCard.Visibility = targets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (targets.Count == 0) return;
+
+        foreach (var t in targets)
+        {
+            var cts = new CancellationTokenSource();
+            _wallTileCts.Add(cts);
+            var (tile, img, dot, statusTxt) = BuildPcScreenWallTile(t.Name, t.Host, t.Port, t.DeviceId, t.Auth, t.Removable);
+            ScreenWallGrid.Children.Add(tile);
+            _ = RunPcScreenWallTileStreamAsync(t.Host, t.Port, t.Auth, img, dot, statusTxt, cts.Token);
+        }
+    }
+
+    private (Border Tile, System.Windows.Controls.Image Img, System.Windows.Shapes.Ellipse Dot, TextBlock StatusTxt) BuildPcScreenWallTile(
+        string name, string host, int port, string deviceId, string auth, bool removable)
+    {
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Background = (System.Windows.Media.Brush)Resources["BgCardBrush"],
+            BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 12, 12),
+            ClipToBounds = true
+        };
+
+        var rootGrid = new Grid();
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(210) });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // Top 16:9 Live Preview Canvas
+        var previewWrap = new Grid
+        {
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 15, 28)),
+            ClipToBounds = true,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        var img = new System.Windows.Controls.Image
+        {
+            Stretch = Stretch.UniformToFill
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);
+        previewWrap.Children.Add(img);
+
+        // Top-left Live FPS Pill
+        var pill = new Border
+        {
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(196, 8, 13, 24)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(60, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(9, 4, 10, 4),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(10, 10, 0, 0)
+        };
+        var pillRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 7,
+            Height = 7,
+            Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        var statusTxt = new TextBlock
+        {
+            Text = AppI18n.T("连接画面中..."),
+            Foreground = System.Windows.Media.Brushes.White,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        pillRow.Children.Add(dot);
+        pillRow.Children.Add(statusTxt);
+        pill.Child = pillRow;
+        previewWrap.Children.Add(pill);
+
+        previewWrap.MouseLeftButtonDown += async (_, _) =>
+        {
+            await StartDesktopStreamAsync(host, string.IsNullOrWhiteSpace(deviceId) ? null : deviceId, auth);
+        };
+        Grid.SetRow(previewWrap, 0);
+        rootGrid.Children.Add(previewWrap);
+
+        // Bottom Info + Quick Connect Footer
+        var footer = new Grid { Margin = new Thickness(12, 10, 12, 10) };
+        var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        infoStack.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontSize = 14,
+            FontWeight = FontWeights.Bold,
+            Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        infoStack.Children.Add(new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host} · ID {deviceId}",
+            FontSize = 11.5,
+            Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        footer.Children.Add(infoStack);
+
+        var actions = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var btnConn = new System.Windows.Controls.Button
+        {
+            Content = AppI18n.T("⚡ 发起远控"),
+            Style = (Style)Resources["GtPrimaryBtn"],
+            Padding = new Thickness(12, 5, 12, 5),
+            FontSize = 12
+        };
+        btnConn.Click += async (_, _) =>
+        {
+            await StartDesktopStreamAsync(host, string.IsNullOrWhiteSpace(deviceId) ? null : deviceId, auth);
+        };
+        actions.Children.Add(btnConn);
+
+        if (removable)
+        {
+            var btnDel = new System.Windows.Controls.Button
+            {
+                Content = "🗑",
+                Style = (Style)Resources["GtGhostBtn"],
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(6, 0, 0, 0),
+                FontSize = 12
+            };
+            btnDel.Click += (_, _) =>
+            {
+                _settings.Current.ScreenWallHosts.RemoveAll(x => string.Equals(x.Host, host, StringComparison.OrdinalIgnoreCase));
+                _settings.Save();
+                RebuildPcScreenWall();
+            };
+            actions.Children.Add(btnDel);
+        }
+
+        footer.Children.Add(actions);
+        Grid.SetRow(footer, 1);
+        rootGrid.Children.Add(footer);
+
+        card.Child = rootGrid;
+        return (card, img, dot, statusTxt);
+    }
+
+    private async Task RunPcScreenWallTileStreamAsync(
+        string host, int port, string auth,
+        System.Windows.Controls.Image imgControl,
+        System.Windows.Shapes.Ellipse dot,
+        TextBlock statusTxt,
+        CancellationToken ct)
+    {
+        string urlHost = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
+        string url = $"http://{urlHost}:{port}/api/v1/screen-wall/stream?fps=30";
+        if (!string.IsNullOrWhiteSpace(auth))
+            url += "&auth=" + Uri.EscapeDataString(auth);
+
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        int uiBusy = 0;
+
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                reqCts.CancelAfter(4000);
+                using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, reqCts.Token).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+                        statusTxt.Text = AppI18n.T("画面离线 / 需授权");
+                    });
+                    await Task.Delay(3000, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                using var reader = new BufferedStream(stream, 65536);
+                byte[] frameBuf = new byte[128 * 1024];
+                var swFps = Stopwatch.StartNew();
+                int fpsCount = 0;
+                int liveFps = 30;
+                bool markedLive = false;
+
+                while (!ct.IsCancellationRequested)
+                {
+                    int contentLen = await ReadMjpegPartLengthAsync(reader, ct).ConfigureAwait(false);
+                    if (contentLen < 0) break;
+                    if (contentLen == 0 || contentLen > 2 * 1024 * 1024) continue;
+                    if (frameBuf.Length < contentLen) frameBuf = new byte[Math.Max(contentLen, frameBuf.Length * 2)];
+                    if (!await ReadExactBytesAsync(reader, frameBuf, contentLen, ct).ConfigureAwait(false)) break;
+
+                    // Decode JPEG off UI thread into frozen BitmapImage for 30fps butter-smooth WPF rendering
+                    BitmapImage? bmp = null;
+                    try
+                    {
+                        using var ms = new MemoryStream(frameBuf, 0, contentLen, writable: false);
+                        var bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.StreamSource = ms;
+                        bi.EndInit();
+                        bi.Freeze();
+                        bmp = bi;
+                    }
+                    catch { continue; }
+
+                    fpsCount++;
+                    if (swFps.ElapsedMilliseconds >= 1000)
+                    {
+                        liveFps = Math.Clamp((int)Math.Round(fpsCount * 1000.0 / swFps.ElapsedMilliseconds), 1, 30);
+                        fpsCount = 0;
+                        swFps.Restart();
+                    }
+
+                    if (Interlocked.CompareExchange(ref uiBusy, 1, 0) == 0 && bmp != null)
+                    {
+                        var frameToShow = bmp;
+                        int showFps = liveFps;
+                        bool firstLive = !markedLive;
+                        markedLive = true;
+                        _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                        {
+                            try
+                            {
+                                imgControl.Source = frameToShow;
+                                if (firstLive) dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(16, 185, 129));
+                                statusTxt.Text = $"LIVE {showFps} FPS";
+                            }
+                            finally
+                            {
+                                Volatile.Write(ref uiBusy, 0);
+                            }
+                        });
+                    }
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch
+            {
+                if (ct.IsCancellationRequested) break;
+                try
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        dot.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+                        statusTxt.Text = AppI18n.T("画面离线 / 需授权");
+                    });
+                    await Task.Delay(2500, ct).ConfigureAwait(false);
+                }
+                catch { break; }
+            }
+        }
+    }
+
+    private static async Task<int> ReadMjpegPartLengthAsync(Stream s, CancellationToken ct)
+    {
+        int contentLength = 0;
+        bool sawHeader = false;
+        var lineBytes = new List<byte>(96);
+        byte[] one = new byte[1];
+        while (true)
+        {
+            lineBytes.Clear();
+            while (true)
+            {
+                int r = await s.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
+                if (r <= 0) return -1;
+                byte b = one[0];
+                if (b == (byte)'\n') break;
+                if (b != (byte)'\r') lineBytes.Add(b);
+            }
+            if (lineBytes.Count == 0)
+            {
+                if (sawHeader && contentLength > 0) return contentLength;
+                continue;
+            }
+            sawHeader = true;
+            string line = Encoding.ASCII.GetString(lineBytes.ToArray()).Trim();
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+            {
+                int.TryParse(line[15..].Trim(), out contentLength);
+            }
+        }
+    }
+
+    private static async Task<bool> ReadExactBytesAsync(Stream s, byte[] buf, int count, CancellationToken ct)
+    {
+        int off = 0;
+        while (off < count)
+        {
+            int r = await s.ReadAsync(buf.AsMemory(off, count - off), ct).ConfigureAwait(false);
+            if (r <= 0) return false;
+            off += r;
+        }
+        return true;
     }
 }

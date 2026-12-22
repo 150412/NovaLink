@@ -159,13 +159,18 @@ public class VirtualButtonConfig {
             return c;
         }
 
+        private static float safeFloat(float v, float fallback, float min, float max) {
+            if (Float.isNaN(v) || Float.isInfinite(v)) return fallback;
+            return Math.max(min, Math.min(max, v));
+        }
+
         public JSONObject toJson() throws Exception {
             JSONObject o = new JSONObject();
             o.put("enabled", enabled);
             o.put("triggerMode", triggerMode);
             o.put("region", region);
-            o.put("sensX", sensX);
-            o.put("sensY", sensY);
+            o.put("sensX", safeFloat(sensX, 1.0f, 0.2f, 3.5f));
+            o.put("sensY", safeFloat(sensY, 1.0f, 0.2f, 3.5f));
             o.put("autoHideKeys", autoHideKeys);
             o.put("disableBgClick", disableBgClick);
             return o;
@@ -204,11 +209,11 @@ public class VirtualButtonConfig {
                 .putBoolean("cam3d_enabled", c.enabled)
                 .putInt("cam3d_trigger", c.triggerMode)
                 .putInt("cam3d_region", c.region)
-                .putFloat("cam3d_sens_x", c.sensX)
-                .putFloat("cam3d_sens_y", c.sensY)
+                .putFloat("cam3d_sens_x", Float.isNaN(c.sensX) || Float.isInfinite(c.sensX) ? 1.0f : c.sensX)
+                .putFloat("cam3d_sens_y", Float.isNaN(c.sensY) || Float.isInfinite(c.sensY) ? 1.0f : c.sensY)
                 .putBoolean("cam3d_auto_hide", c.autoHideKeys)
                 .putBoolean("cam3d_disable_bg_click", c.disableBgClick)
-                .apply();
+                .commit();
     }
 
     // ==================== MACRO STEP & FOLDER SUB-ITEM ====================
@@ -404,18 +409,23 @@ public class VirtualButtonConfig {
             }
         }
 
+        private static float cleanFloat(float v, float def, float min, float max) {
+            if (Float.isNaN(v) || Float.isInfinite(v)) return def;
+            return Math.max(min, Math.min(max, v));
+        }
+
         public JSONObject toJson() throws Exception {
             JSONObject o = new JSONObject();
-            o.put("id", id);
-            o.put("type", type);
-            o.put("label", label);
-            o.put("action", action);
-            o.put("xPct", xPct);
-            o.put("yPct", yPct);
-            o.put("widthDp", widthDp);
-            o.put("heightDp", heightDp);
-            o.put("scale", scale);
-            o.put("opacity", opacity);
+            o.put("id", id != null ? id : UUID.randomUUID().toString().substring(0, 8));
+            o.put("type", type != null ? type : TYPE_KEY);
+            o.put("label", label != null ? label : "Key");
+            o.put("action", action != null ? action : "");
+            o.put("xPct", cleanFloat(xPct, 0.5f, 0.0f, 1.0f));
+            o.put("yPct", cleanFloat(yPct, 0.5f, 0.0f, 1.0f));
+            o.put("widthDp", cleanFloat(widthDp, 54f, 20f, 500f));
+            o.put("heightDp", cleanFloat(heightDp, 44f, 20f, 500f));
+            o.put("scale", cleanFloat(scale, 1.0f, 0.50f, 2.20f));
+            o.put("opacity", cleanFloat(opacity, 1.0f, 0.0f, 1.0f));
             o.put("color", color);
             o.put("round", round);
             o.put("toggleMode", toggleMode);
@@ -424,7 +434,7 @@ public class VirtualButtonConfig {
             o.put("aimOnDrag", aimOnDrag);
             o.put("sprintLock", sprintLock);
             o.put("dynamicStick", dynamicStick);
-            o.put("sensitivity", sensitivity);
+            o.put("sensitivity", cleanFloat(sensitivity, 1.2f, 0.2f, 4.0f));
             o.put("macroLoopMode", macroLoopMode);
             if (macroSteps != null && !macroSteps.isEmpty()) {
                 JSONArray arr = new JSONArray();
@@ -587,7 +597,7 @@ public class VirtualButtonConfig {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit()
                     .putString(KEY_SCHEMES_JSON, arr.toString())
-                    .apply();
+                    .commit();
         } catch (Exception ignored) {}
     }
 
@@ -621,7 +631,7 @@ public class VirtualButtonConfig {
     public static void saveActiveSchemeId(Context ctx, String schemeId) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_ACTIVE_SCHEME_ID, schemeId == null ? "" : schemeId)
-                .apply();
+                .commit();
     }
 
     public static KeymapScheme findSchemeById(Context ctx, String id) {
@@ -923,7 +933,7 @@ public class VirtualButtonConfig {
                 for (int i = 0; i < arr.length(); i++) {
                     list.add(ControlItem.fromJson(arr.getJSONObject(i)));
                 }
-                if (!list.isEmpty()) return list;
+                return list;
             } catch (Exception ignored) {}
         }
         return buildDefaultProfile(profile);
@@ -939,7 +949,7 @@ public class VirtualButtonConfig {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit()
                     .putString("profile_" + profile, arr.toString())
-                    .apply();
+                    .commit();
         } catch (Exception ignored) {}
     }
 

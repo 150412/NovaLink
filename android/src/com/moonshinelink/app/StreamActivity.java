@@ -458,7 +458,13 @@ public class StreamActivity extends Activity {
         muteHostDuringStream = sp.getBoolean("mute_host_during_stream", false);
         restoreHostAudioOnExit = sp.getBoolean("restore_host_audio_on_exit", true);
         toolbarHideMode = sp.getInt("toolbar_hide_mode", HIDE_FADE_3S);
-        lastNonOffProfile = sp.getInt("last_non_off_profile", VirtualButtonConfig.PROFILE_FPS);
+        String savedActiveSchemeId = VirtualButtonConfig.loadActiveSchemeId(this);
+        int defaultLastNonOff = !savedActiveSchemeId.isEmpty()
+                ? VirtualButtonConfig.PROFILE_CUSTOM : VirtualButtonConfig.PROFILE_FPS;
+        lastNonOffProfile = sp.getInt("last_non_off_profile", defaultLastNonOff);
+        if (lastNonOffProfile <= VirtualButtonConfig.PROFILE_OFF || lastNonOffProfile >= VirtualButtonConfig.PROFILE_COUNT) {
+            lastNonOffProfile = defaultLastNonOff;
+        }
         trackpadConfig = WindowsTrackpadEngine.TrackpadConfig.load(sp);
         initTrackpadEngine();
 
@@ -481,6 +487,10 @@ public class StreamActivity extends Activity {
             lastNonOffProfile = savedProfile;
             restoringProfile = true;
             virtualControls.setProfile(savedProfile);
+            virtualControls.refreshLayoutPositions();
+            if (virtualControls.getCam3dConfig() != null) {
+                cam3dConfig = virtualControls.getCam3dConfig().copy();
+            }
             restoringProfile = false;
         }
 
@@ -571,7 +581,14 @@ public class StreamActivity extends Activity {
     }
 
     private void persistStreamPreferences() {
+        persistStreamPreferences(false);
+    }
+
+    private void persistStreamPreferences(boolean syncCommit) {
         try {
+            if (virtualControls != null && virtualControls.getProfile() > VirtualButtonConfig.PROFILE_OFF) {
+                lastNonOffProfile = virtualControls.getProfile();
+            }
             SharedPreferences.Editor ed = getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE).edit();
             ed.putInt("input_mode", inputMode);
             ed.putInt("scale_mode", scaleMode);
@@ -593,7 +610,7 @@ public class StreamActivity extends Activity {
             if (virtualControls != null) {
                 ed.putInt(KEY_LAST_VCONTROL_PROFILE, virtualControls.getProfile());
             }
-            ed.apply();
+            if (syncCommit) ed.commit(); else ed.apply();
             if (trackpadConfig != null) {
                 trackpadConfig.save(getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE));
             }
@@ -645,7 +662,8 @@ public class StreamActivity extends Activity {
         if (exitingStream) return;
         exitingStream = true;
         isSwitchingStream = false;
-        persistStreamPreferences();
+        if (virtualControls != null) virtualControls.persistCurrentLayout();
+        persistStreamPreferences(true);
         if (!activeResolvedHost.isEmpty()) {
             if (streamStarted.get()) {
                 if (muteHostDuringStream && restoreHostAudioOnExit) {
@@ -726,7 +744,8 @@ public class StreamActivity extends Activity {
     @Override
     protected void onPause() {
         if (trackpadEngine != null) trackpadEngine.reset(true);
-        persistStreamPreferences();
+        if (virtualControls != null) virtualControls.persistCurrentLayout();
+        persistStreamPreferences(true);
         super.onPause();
     }
 
@@ -947,7 +966,7 @@ public class StreamActivity extends Activity {
                 }
                 sync3dCursorProbeState();
                 if (!restoringProfile) {
-                    persistStreamPreferences();
+                    persistStreamPreferences(true);
                 }
                 refreshAllPanelWidgets();
             }
@@ -1013,10 +1032,14 @@ public class StreamActivity extends Activity {
 
             @Override
             public void onSchemeChanged(VirtualButtonConfig.KeymapScheme scheme) {
-                if (scheme != null && scheme.cam3d != null) {
-                    cam3dConfig = scheme.cam3d.copy();
+                if (scheme != null) {
+                    lastNonOffProfile = VirtualButtonConfig.PROFILE_CUSTOM;
+                    if (scheme.cam3d != null) {
+                        cam3dConfig = scheme.cam3d.copy();
+                    }
                 }
                 sync3dCursorProbeState();
+                persistStreamPreferences(true);
                 refreshAllPanelWidgets();
             }
         });
@@ -3974,6 +3997,8 @@ public class StreamActivity extends Activity {
     // ==================== PARALLEL MULTI-ROUTE RACING & CONNECTION WORKER ====================
 
     private void restartStreamNow() {
+        if (virtualControls != null) virtualControls.persistCurrentLayout();
+        persistStreamPreferences(true);
         isSwitchingStream = true;
         releaseDisplaySent.set(false);
         streamStarted.set(false);
@@ -4413,7 +4438,8 @@ public class StreamActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        persistStreamPreferences();
+        if (virtualControls != null) virtualControls.persistCurrentLayout();
+        persistStreamPreferences(true);
         destroyed.set(true);
         streamStarted.set(false);
         mainHandler.removeCallbacks(autoFadeDockRunnable);

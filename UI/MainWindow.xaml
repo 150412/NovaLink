@@ -840,6 +840,20 @@
                                         </StackPanel>
                                     </Button>
                                 </Grid>
+
+                                <!-- 屏幕墙 (其他电脑 30fps 实时预览，不含本机) -->
+                                <Grid Margin="0,1.5">
+                                    <Border x:Name="AccentBarScreenWall" Width="3" Height="18" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-10,0,0,0" Visibility="Collapsed"/>
+                                    <Button x:Name="RailBtn8" Style="{StaticResource UuNavBtn}" Click="NavRail_Click" Tag="8">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M1.5,2 L7.5,2 L7.5,6.8 L1.5,6.8 Z M9.5,2 L15.5,2 L15.5,6.8 L9.5,6.8 Z M1.5,8.8 L7.5,8.8 L7.5,13.6 L1.5,13.6 Z M9.5,8.8 L15.5,8.8 L15.5,13.6 L9.5,13.6 Z"
+                                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.45" StrokeLineJoin="Round"
+                                                  Width="15" Height="13.5" Stretch="Uniform" Margin="0,0,9.5,0"/>
+                                            <TextBlock Text="屏幕墙" FontSize="13"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                             </StackPanel>
 
                             <!-- GROUP 2: 云与虚拟屏 -->
@@ -2283,6 +2297,104 @@
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- ==================== PAGE 8: 屏幕墙 (其他电脑 30fps 实时预览，不显示本机) ==================== -->
+                        <ScrollViewer x:Name="PageScreenWall" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="30,22,30,26">
+                                <Grid Margin="0,0,0,14">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="屏幕墙" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="9,3" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="LblScreenWallCount" Text="0 台其他电脑" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftTextBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="实时监控其他电脑的桌面状态（30fps · 仅显示其他电脑，不显示本机屏幕）"
+                                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="BtnWallCols2" Content="2 列" Style="{StaticResource GtChoicePill}" Click="ScreenWallCols_Click" Tag="2"/>
+                                        <Button x:Name="BtnWallCols3" Content="3 列" Style="{StaticResource GtChoicePill}" Click="ScreenWallCols_Click" Tag="3"/>
+                                        <Button Content="↻ 刷新" Style="{StaticResource GtGhostBtn}" Margin="8,0,0,0" Click="RefreshScreenWall_Click"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Quick Add Other Remote PC to Screen Wall -->
+                                <Border Style="{StaticResource GtCard}" Padding="14,12" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.4*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="1*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="1*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtWallHostIp" Grid.Column="0" Style="{StaticResource GtInput}" ToolTip="其他电脑 IP / IPv6（不含本机）" Text=""/>
+                                        <TextBlock Grid.Column="0" Text="其他电脑 IP / IPv6（不含本机）" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                                                   VerticalAlignment="Center" Margin="12,0" IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=TxtWallHostIp}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <TextBox x:Name="TxtWallHostName" Grid.Column="2" Style="{StaticResource GtInput}" ToolTip="备注名称（可选）" Text=""/>
+                                        <TextBlock Grid.Column="2" Text="备注名称（可选）" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                                                   VerticalAlignment="Center" Margin="12,0" IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=TxtWallHostName}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <TextBox x:Name="TxtWallHostAuth" Grid.Column="4" Style="{StaticResource GtInput}" ToolTip="访问密码（局域网免密可留空）" Text=""/>
+                                        <TextBlock Grid.Column="4" Text="访问密码（局域网免密可留空）" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                                                   VerticalAlignment="Center" Margin="12,0" IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=TxtWallHostAuth}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <Button Grid.Column="6" Content="+ 添加其他电脑" Style="{StaticResource GtPrimaryBtn}" Click="AddScreenWallHost_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Empty State Card -->
+                                <Border x:Name="ScreenWallEmptyCard" Style="{StaticResource GtCard}" Padding="32,48" Visibility="Collapsed">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="📺" FontSize="34" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="当前未检测到其他在线电脑" FontSize="15.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   HorizontalAlignment="Center" Margin="0,10,0,6"/>
+                                        <TextBlock Text="屏幕墙仅实时展示局域网或手动添加的其他电脑画面（30fps），本机屏幕不在此显示。请在其他电脑启动 NovaLink 后点击刷新，或在上方手动添加 IP。"
+                                                   FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Responsive Multi-PC 30fps Live Grid -->
+                                <UniformGrid x:Name="ScreenWallGrid" Columns="2"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
