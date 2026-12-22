@@ -147,6 +147,10 @@ public final class WanDirectClient {
     }
 
     public static UltraLinkSession connectToHost(HostEndpoint ep, String customRelayOverride, StatusCallback cb) throws Exception {
+        return connectToHost(ep, customRelayOverride, cb, null);
+    }
+
+    public static UltraLinkSession connectToHost(HostEndpoint ep, String customRelayOverride, StatusCallback cb, AtomicBoolean cancelFlag) throws Exception {
         List<DatagramSocket> owned = new ArrayList<>();
         DatagramSocket udp4 = new DatagramSocket(new InetSocketAddress(InetAddress.getByName("0.0.0.0"), 0));
         try { udp4.setReceiveBufferSize(4 * 1024 * 1024); udp4.setSendBufferSize(2 * 1024 * 1024); udp4.setTrafficClass(0x88); } catch (Throwable ignored) {}
@@ -173,22 +177,29 @@ public final class WanDirectClient {
         int targetPort = ep.udpPort > 0 ? ep.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT;
 
         try {
-            // 1. Instant LAN UDP fast-path (unless user forced WAN test)
-            if (!ep.isP2p && ep.lanIp != null && !ep.lanIp.trim().isEmpty()) {
+            if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
+
+            // 1. Instant LAN UDP fast-path (ALWAYS probe when lanIp exists so 5G -> Wi-Fi handover upgrades straight to 1ms LAN!)
+            //    Exits in <5ms on cellular ENETUNREACH or <=220ms on non-matching LAN.
+            if (ep.lanIp != null && !ep.lanIp.trim().isEmpty()) {
                 if (cb != null) cb.onStatus("正在检测局域网极速 UDP 直连 (" + ep.lanIp.trim() + ")...");
-                InetSocketAddress lanAddr = new InetSocketAddress(InetAddress.getByName(ep.lanIp.trim()), targetPort);
-                int rtt = tryDirectPunch(udp4, lanAddr, nonce, null, 320);
-                if (rtt > 0) {
-                    return new UltraLinkSession(udp4, lanAddr, null, false, "⚡ LAN UDP", "局域网极速直连", rtt, owned);
-                }
+                try {
+                    InetSocketAddress lanAddr = new InetSocketAddress(InetAddress.getByName(ep.lanIp.trim()), targetPort);
+                    int rtt = tryDirectPunch(udp4, lanAddr, nonce, null, 240, cancelFlag);
+                    if (rtt > 0) {
+                        return new UltraLinkSession(udp4, lanAddr, null, false, "⚡ LAN UDP", "局域网极速直连", rtt, owned);
+                    }
+                } catch (Throwable ignored) {}
             }
+
+            if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
 
             // 2. Direct saved Public IPv6 fast-path (0 signaling wait if router permits inbound IPv6!)
             if (udp6 != null && ep.publicIpv6 != null && !ep.publicIpv6.trim().isEmpty()) {
                 if (cb != null) cb.onStatus("正在尝试 IPv6 直通连接...");
                 try {
                     InetSocketAddress v6Addr = new InetSocketAddress(InetAddress.getByName(ep.publicIpv6.trim()), targetPort);
-                    int rtt = tryDirectPunch(udp6, v6Addr, nonce, null, 380);
+                    int rtt = tryDirectPunch(udp6, v6Addr, nonce, null, 320, cancelFlag);
                     if (rtt > 0) {
                         return new UltraLinkSession(udp6, v6Addr, null, true, "⚡ IPv6 P2P", "IPv6 原生直通", rtt, owned);
                     }
@@ -231,6 +242,7 @@ public final class WanDirectClient {
             try {
                 long sigStart = System.currentTimeMillis();
                 while (!sig.isAnyConnected() && System.currentTimeMillis() - sigStart < 4500) {
+                    if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
                     Thread.sleep(80);
                 }
                 if (!sig.isAnyConnected()) {
@@ -474,17 +486,23 @@ public final class WanDirectClient {
         }, "MS7-PunchTx-" + host).start();
     }
 
-    private static int tryDirectPunch(DatagramSocket sock, InetSocketAddress target, long nonce, byte[] relayRoom, int timeoutMs) {
+    private static int tryDirectPunch(DatagramSocket sock, InetSocketAddress target, long nonce, byte[] relayRoom, int timeoutMs, AtomicBoolean cancelFlag) {
         long deadline = System.currentTimeMillis() + timeoutMs;
         byte[] buf = new byte[2048];
         DatagramPacket dp = new DatagramPacket(buf, buf.length);
         try {
-            sock.setSoTimeout(120);
+            sock.setSoTimeout(100);
             while (System.currentTimeMillis() < deadline) {
+                if (cancelFlag != null && cancelFlag.get()) return -1;
                 long now = System.currentTimeMillis();
                 byte[] pkt = UltraLinkProtocol.buildPunchPacket(false, nonce, now, 1);
                 byte[] wire = relayRoom != null ? UltraLinkProtocol.wrapRelayPacket(relayRoom, pkt, 0, pkt.length) : pkt;
-                sock.send(new DatagramPacket(wire, wire.length, target));
+                try {
+                    sock.send(new DatagramPacket(wire, wire.length, target));
+                } catch (java.io.IOException sendErr) {
+                    // Fail fast on ENETUNREACH / EHOSTUNREACH (e.g. probing LAN IP right after switching to 5G!)
+                    return -1;
+                }
                 try {
                     sock.receive(dp);
                     int off = 0, len = dp.getLength();

@@ -61,6 +61,7 @@ public final class NativeStreamClient {
     public interface Listener {
         void onStatus(String msg);
         void onConnected(int width, int height, int fps, String codec, String encoder);
+        default void onAuthTokenReceived(String authToken) {}
         void onFrameDecoded();
         void onRttMeasured(long rttMs);
         default void onHostCursorVisibility(boolean visible) {}
@@ -339,6 +340,11 @@ public final class NativeStreamClient {
         int negFps = welcome.optInt("fps", fps);
         String negCodec = welcome.optString("codec", preferHevc ? "hevc" : "h264");
         String encoder = welcome.optString("encoder", "硬件编码");
+        String handoverToken = welcome.optString("authToken", "");
+        if (!handoverToken.isEmpty()) {
+            this.authToken = handoverToken;
+            if (listener != null) listener.onAuthTokenReceived(handoverToken);
+        }
 
         initVideoDecoder(negCodec, negW, negH, negFps, surface);
         if (audio) initAudioTrack();
@@ -795,9 +801,9 @@ public final class NativeStreamClient {
                 if (!pending.isEmpty()) {
                     drainPendingFrames(pending, awaitingKeyRef, nowMs);
                 }
-                if (connected.get() && (nowMs - lastRxMs) > 12000) {
+                if (connected.get() && (nowMs - lastRxMs) > 6500) {
                     if (!closed.get() && listener != null) {
-                        listener.onDisconnected(1, "远端主机心跳超时");
+                        listener.onDisconnected(1, "网络中断或切换，心跳超时");
                     }
                     break;
                 }

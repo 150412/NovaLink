@@ -763,6 +763,8 @@ public sealed class NativeStreamHost : IDisposable
                 _activeSession = session;
             }
             prev?.Close("新设备接入替换");
+            // Wait briefly for previous DXGI duplication to unwind so Wi-Fi <-> 5G handover binds cleanly with zero access conflict
+            prev?.WaitStopped(350);
 
             ActiveClientLabel = $"{clientName} ({state.Peer.RouteTag})";
             _log($"[UltraLink v7 串流] 客户端直连接入: {ActiveClientLabel} · {reqW}×{reqH} @{reqFps}Hz · {reqBitrateKbps / 1000}Mbps · {(preferHevc ? "HEVC" : "H.264")} · FEC={(isWanClient ? "开" : "关")}");
@@ -790,6 +792,7 @@ public sealed class NativeStreamHost : IDisposable
             session?.Dispose();
             if (wasCurrent)
             {
+                try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
                 _input.ReleaseAll();
                 ActiveClientLabel = "";
                 _log("[UltraLink v7 串流] 远程客户端已断开连接");
@@ -887,6 +890,7 @@ public sealed class NativeStreamHost : IDisposable
             session?.Dispose();
             if (wasCurrent)
             {
+                try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
                 _input.ReleaseAll();
                 ActiveClientLabel = "";
                 _log("[内置串流] 远程客户端已断开连接");
@@ -954,6 +958,7 @@ public sealed class NativeStreamHost : IDisposable
         private readonly NetworkStream? _stream;
         private readonly SemaphoreSlim _tcpWriteLock = new(1, 1);
         private readonly CancellationTokenSource _cts = new();
+        private readonly ManualResetEventSlim _stoppedEvent = new(false);
         private readonly ConcurrentQueue<QueuedVideoFrame> _videoTxQueue = new();
         private readonly AutoResetEvent _videoTxSignal = new(false);
         private int _videoTxQueuedCount;
@@ -1242,9 +1247,13 @@ public sealed class NativeStreamHost : IDisposable
         {
             if (IsClosed) return;
             IsClosed = true;
-            try { PrivacyCurtainOverlay.SetEnabled(false); } catch { }
             try { _cts.Cancel(); } catch { }
             try { _tcp?.Close(); } catch { }
+        }
+
+        public void WaitStopped(int timeoutMs)
+        {
+            try { _stoppedEvent.Wait(timeoutMs); } catch { }
         }
 
         public async Task RunUdpAsync(CancellationToken hostCt)
@@ -1279,6 +1288,7 @@ public sealed class NativeStreamHost : IDisposable
                     ok = true,
                     connId = ConnId,
                     sessionToken = SessionToken,
+                    authToken = _host._settings.Current.QrAuthToken,
                     width = _width,
                     height = _height,
                     fps = _fps,
@@ -1327,6 +1337,7 @@ public sealed class NativeStreamHost : IDisposable
             {
                 timeEndPeriod(1);
                 IsClosed = true;
+                try { _stoppedEvent.Set(); } catch { }
             }
         }
 
@@ -1431,6 +1442,7 @@ public sealed class NativeStreamHost : IDisposable
             {
                 timeEndPeriod(1);
                 IsClosed = true;
+                try { _stoppedEvent.Set(); } catch { }
             }
         }
 
@@ -3148,6 +3160,7 @@ public sealed class NativeStreamHost : IDisposable
                 _nackRingOrder.Clear();
             }
             try { _cts.Dispose(); } catch { }
+            try { _stoppedEvent.Dispose(); } catch { }
             try { _tcp?.Dispose(); } catch { }
             try { _tcpWriteLock.Dispose(); } catch { }
             try { _videoTxSignal.Dispose(); } catch { }

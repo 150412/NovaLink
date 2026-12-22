@@ -619,5 +619,10 @@ public static class AppI18n
         ["NovaLink · 自定义虚拟按键悬浮盘"] = ("NovaLink · Virtual Keypad Overlay", "NovaLink · 自訂虛擬按鍵懸浮盤", "NovaLink · 仮想キーパッド"),
         ["切换深色 / 浅色外观"] = ("Toggle Dark / Light Glass", "切換深色 / 淺色外觀", "ダーク / ライト切替"),
         ["点击预览画面即可一键发起 2K 120Hz 远控"] = ("Click preview for 1-click 2K 120Hz remote control", "點擊預覽畫面即可一鍵發起 2K 120Hz 遠控", "クリックで2K 120Hzリモート接続"),
+        ["🔒 隐私屏防窥保护中"] = ("🔒 Hardware Privacy Screen Active", "🔒 隱私屏防窺保護中", "🔒 プライバシー保護画面 有効"),
+        ["NovaLink 正在远程操作本机 · 本地物理屏幕已防窥遮蔽"] = (
+            "NovaLink remote session active · Physical display shielded from onlookers",
+            "NovaLink 正在遠端操作本機 · 本地實體螢幕已防窺遮蔽",
+            "NovaLink リモート操作中 · ローカル物理画面をプライバシー遮蔽中"),
     };
 }

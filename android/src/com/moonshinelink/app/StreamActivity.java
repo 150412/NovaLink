@@ -352,7 +352,14 @@ public class StreamActivity extends Activity {
     private final AtomicBoolean destroyed = new AtomicBoolean(false);
     private final AtomicBoolean streamStarted = new AtomicBoolean(false);
     private final AtomicBoolean releaseDisplaySent = new AtomicBoolean(false);
+    private final AtomicInteger connectionGen = new AtomicInteger(0);
+    private volatile AtomicBoolean activeConnectCancel = new AtomicBoolean(false);
     private volatile boolean isSwitchingStream = false;
+    private volatile boolean displayPreparedOnce = false;
+    private volatile android.net.ConnectivityManager.NetworkCallback networkHandoverCallback = null;
+    private volatile String activeNetworkSignature = null;
+    private volatile boolean networkCallbackPrimed = false;
+    private Runnable pendingHandoverRunnable = null;
     private volatile GameStreamHttp activeHttpClient = null;
     private volatile NativeStreamClient nativeClient = null;
     private volatile WanDirectClient.UltraLinkSession activeUdpSession = null;
@@ -771,10 +778,115 @@ public class StreamActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
+    private void registerLiveNetworkHandoverCallback() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null || networkHandoverCallback != null) return;
+            activeNetworkSignature = buildNetworkSignature(cm, cm.getActiveNetwork());
+            networkCallbackPrimed = false;
+
+            android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(android.net.Network network) {
+                    handleDefaultNetworkChange(cm, network, true);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(android.net.Network network, android.net.NetworkCapabilities caps) {
+                    handleDefaultNetworkChange(cm, network, false);
+                }
+
+                @Override
+                public void onLost(android.net.Network network) {
+                    if (destroyed.get()) return;
+                    mainHandler.post(() -> {
+                        if (destroyed.get()) return;
+                        android.net.Network cur = cm.getActiveNetwork();
+                        if (cur == null) {
+                            setStatus("网络已断开，等待 Wi-Fi / 移动网络恢复后自动重连...");
+                        } else {
+                            handleDefaultNetworkChange(cm, cur, true);
+                        }
+                    });
+                }
+            };
+            networkHandoverCallback = cb;
+            cm.registerDefaultNetworkCallback(cb);
+        } catch (Throwable ignored) {}
+    }
+
+    private void unregisterLiveNetworkHandoverCallback() {
+        try {
+            if (pendingHandoverRunnable != null) {
+                mainHandler.removeCallbacks(pendingHandoverRunnable);
+                pendingHandoverRunnable = null;
+            }
+            android.net.ConnectivityManager.NetworkCallback cb = networkHandoverCallback;
+            networkHandoverCallback = null;
+            if (cb != null) {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(cb);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static String buildNetworkSignature(android.net.ConnectivityManager cm, android.net.Network net) {
+        if (cm == null || net == null) return "none";
+        try {
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+            String transport = "other";
+            if (caps != null) {
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) transport = "wifi";
+                else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) transport = "cell";
+                else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) transport = "eth";
+            }
+            return net.getNetworkHandle() + ":" + transport;
+        } catch (Throwable ignored) {
+            return String.valueOf(net.hashCode());
+        }
+    }
+
+    private void handleDefaultNetworkChange(android.net.ConnectivityManager cm, android.net.Network net, boolean forceCheck) {
+        if (destroyed.get() || net == null) return;
+        final String newSig = buildNetworkSignature(cm, net);
+        if (!networkCallbackPrimed) {
+            networkCallbackPrimed = true;
+            if (activeNetworkSignature == null || "none".equals(activeNetworkSignature)) {
+                activeNetworkSignature = newSig;
+            }
+            if (newSig.equals(activeNetworkSignature)) return;
+        }
+        if (newSig.equals(activeNetworkSignature) && !forceCheck) return;
+        if (newSig.equals(activeNetworkSignature) && streamStarted.get()) return;
+
+        activeNetworkSignature = newSig;
+        final boolean toWifi = newSig.endsWith(":wifi");
+        final boolean toCell = newSig.endsWith(":cell");
+        final String netName = toWifi ? "Wi-Fi" : (toCell ? "移动网络" : "新网络");
+
+        mainHandler.post(() -> {
+            if (destroyed.get()) return;
+            if (pendingHandoverRunnable != null) {
+                mainHandler.removeCallbacks(pendingHandoverRunnable);
+            }
+            setStatus("检测到切换至 " + netName + "，正在无缝迁移串流...");
+            pendingHandoverRunnable = () -> {
+                pendingHandoverRunnable = null;
+                if (!destroyed.get()) {
+                    reconnectAttempts = 0;
+                    restartStreamNow(true, "已切换至 " + netName + "，正在无缝重连...");
+                }
+            };
+            // Brief 450ms settle window so Android finishes updating default route / IPv4 / IPv6 addresses
+            mainHandler.postDelayed(pendingHandoverRunnable, 450);
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         acquireLowLatencyWifiLock();
+        registerLiveNetworkHandoverCallback();
         DisplayScaleHelper.sanitizeActivityMetrics(this);
         applyTrueFullscreen();
     }
@@ -4035,15 +4147,26 @@ public class StreamActivity extends Activity {
     // ==================== PARALLEL MULTI-ROUTE RACING & CONNECTION WORKER ====================
 
     private void restartStreamNow() {
+        restartStreamNow(false, "正在按新参数重新建立串流...");
+    }
+
+    private void restartStreamNow(final boolean isNetworkHandover, final String bannerMsg) {
         if (virtualControls != null) virtualControls.persistCurrentLayout();
         persistStreamPreferences(true);
         isSwitchingStream = true;
         releaseDisplaySent.set(false);
         streamStarted.set(false);
+        // Cancel any in-flight older connect/punch worker immediately!
+        final int myGen = connectionGen.incrementAndGet();
+        final AtomicBoolean prevCancel = activeConnectCancel;
+        if (prevCancel != null) prevCancel.set(true);
+        final AtomicBoolean myCancel = new AtomicBoolean(false);
+        activeConnectCancel = myCancel;
+
         mainHandler.post(() -> {
             errorActionsRow.setVisibility(View.GONE);
             statusBox.setVisibility(View.VISIBLE);
-            statusOverlay.setText("正在按新参数重新建立串流...");
+            statusOverlay.setText(bannerMsg != null ? bannerMsg : "正在重新建立串流...");
         });
         new Thread(() -> {
             NativeStreamClient oldNc = nativeClient;
@@ -4052,12 +4175,13 @@ public class StreamActivity extends Activity {
             if (oldNc != null) {
                 try { oldNc.stop(); } catch (Throwable ignored) {}
             }
+            if (destroyed.get() || myGen != connectionGen.get()) return;
             width = requestedWidth;
             height = requestedHeight;
             fps = requestedFps;
             bitrateKbps = requestedBitrateKbps;
             mainHandler.post(() -> requestDisplayRefreshRate(fps));
-            startConnectionWorker();
+            startConnectionWorker(myGen, myCancel, isNetworkHandover);
         }, "MoonShine-Restart").start();
     }
 
@@ -4142,15 +4266,56 @@ public class StreamActivity extends Activity {
     }
 
     private void startConnectionWorker() {
+        final int myGen = connectionGen.incrementAndGet();
+        final AtomicBoolean prevCancel = activeConnectCancel;
+        if (prevCancel != null) prevCancel.set(true);
+        final AtomicBoolean myCancel = new AtomicBoolean(false);
+        activeConnectCancel = myCancel;
+        startConnectionWorker(myGen, myCancel, false);
+    }
+
+    private void startConnectionWorker(final int myGen, final AtomicBoolean myCancel, final boolean isNetworkHandover) {
         new Thread(() -> {
             try {
                 isSwitchingStream = false;
                 releaseDisplaySent.set(false);
                 SharedPreferences sp = getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE);
                 String customRelay = sp.getString("custom_udp_relay", "").trim();
+                // Always hydrate latest saved auth token for this PC so LAN -> 5G handover NEVER fails auth!
+                if ((endpoint.auth == null || endpoint.auth.isEmpty()) && endpoint.deviceId != null && !endpoint.deviceId.isEmpty()) {
+                    String savedAuth = sp.getString("auth_" + endpoint.deviceId, "");
+                    if (!savedAuth.isEmpty()) endpoint.auth = savedAuth;
+                }
 
-                WanDirectClient.UltraLinkSession sess = WanDirectClient.connectToHost(endpoint, customRelay, this::setStatus);
-                if (destroyed.get()) {
+                // Multi-attempt resilient handover loop: handles 1-4s Android Wi-Fi <-> 5G interface bringup seamlessly!
+                WanDirectClient.UltraLinkSession sess = null;
+                Exception lastErr = null;
+                int maxTries = isNetworkHandover ? 5 : 2;
+                for (int attempt = 0; attempt < maxTries; attempt++) {
+                    if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
+                    if (attempt > 0) {
+                        int waitMs = Math.min(2400, 700 + attempt * 450);
+                        setStatus("正在等待新网络就绪并自动重试 (" + (attempt + 1) + "/" + maxTries + ")...");
+                        long until = System.currentTimeMillis() + waitMs;
+                        while (System.currentTimeMillis() < until) {
+                            if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
+                            try { Thread.sleep(100); } catch (InterruptedException ignored) { return; }
+                        }
+                    }
+                    try {
+                        sess = WanDirectClient.connectToHost(endpoint, customRelay, this::setStatus, myCancel);
+                        if (sess != null) break;
+                    } catch (Exception ex) {
+                        lastErr = ex;
+                        if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
+                        LimeLog.warning("Connect attempt " + (attempt + 1) + " failed: " + ex.getMessage());
+                    }
+                }
+                if (sess == null) {
+                    if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
+                    throw (lastErr != null ? lastErr : new java.io.IOException("无法建立网络连接"));
+                }
+                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
                     sess.close();
                     return;
                 }
@@ -4181,13 +4346,22 @@ public class StreamActivity extends Activity {
                 StreamInputRouter.activeNative = nc;
                 nc.attachSession(sess, endpoint.auth);
 
-                // Auto-create PC virtual display & match exact phone fullscreen resolution via UltraLink v7 RPC!
-                preparePcVirtualDisplayForPhone(nc, activeResolvedHost, width, height, fps);
-                if (destroyed.get()) return;
+                // During live Wi-Fi <-> 5G handover, PC virtual display is ALREADY configured: skip redundant 1-3s display reset!
+                if (!isNetworkHandover || !displayPreparedOnce) {
+                    preparePcVirtualDisplayForPhone(nc, activeResolvedHost, width, height, fps);
+                    displayPreparedOnce = true;
+                }
+                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
+                    nc.stop();
+                    return;
+                }
 
                 setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」(" + width + "×" + height + " @" + fps + "Hz)...");
                 surfaceReadyLatch.await(3, TimeUnit.SECONDS);
-                if (destroyed.get()) return;
+                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
+                    nc.stop();
+                    return;
+                }
 
                 nc.startStream(
                         clientName,
@@ -4199,8 +4373,19 @@ public class StreamActivity extends Activity {
                         audioEnabled,
                         surfaceView.getHolder().getSurface(),
                         new NativeStreamClient.Listener() {
-                            @Override public void onStatus(String msg) { setStatus(msg); }
+                            @Override public void onStatus(String msg) {
+                                if (myGen == connectionGen.get()) setStatus(msg);
+                            }
+                            @Override public void onAuthTokenReceived(String token) {
+                                if (token == null || token.isEmpty()) return;
+                                endpoint.auth = token;
+                                if (endpoint.deviceId != null && !endpoint.deviceId.isEmpty()) {
+                                    getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE)
+                                            .edit().putString("auth_" + endpoint.deviceId, token).apply();
+                                }
+                            }
                             @Override public void onConnected(int w, int h, int negotiatedFps, String codec, String encoder) {
+                                if (myGen != connectionGen.get()) return;
                                 width = w;
                                 height = h;
                                 fps = negotiatedFps;
@@ -4231,6 +4416,9 @@ public class StreamActivity extends Activity {
                                     if (virtualControls != null) virtualControls.setStreamActive(true);
                                     sync3dCursorProbeState();
                                     scheduleDockAutoHide();
+                                    if (isNetworkHandover) {
+                                        Toast.makeText(StreamActivity.this, "已无缝切换至 " + activeRouteTag, Toast.LENGTH_SHORT).show();
+                                    }
                                 });
                             }
                             @Override public void onFrameDecoded() {
@@ -4282,9 +4470,11 @@ public class StreamActivity extends Activity {
                                 });
                             }
                             @Override public void onDisconnected(int errorCode, String reason) {
+                                if (myGen != connectionGen.get()) return;
                                 streamStarted.set(false);
                                 lastHostCursorVisState = -1;
                                 mainHandler.post(() -> {
+                                    if (myGen != connectionGen.get()) return;
                                     if (virtualControls != null) {
                                         virtualControls.setStreamActive(false);
                                         virtualControls.releaseAll();
@@ -4292,12 +4482,14 @@ public class StreamActivity extends Activity {
                                     if (!destroyed.get() && !isSwitchingStream) {
                                         if (errorCode == 0) {
                                             exitStreamGracefully(false);
-                                        } else if (autoReconnect && reconnectAttempts < 2) {
+                                        } else if (autoReconnect && reconnectAttempts < 5) {
                                             reconnectAttempts++;
-                                            setStatus("网络波动断开，正在自动重连 (" + reconnectAttempts + "/2)...");
+                                            setStatus("网络切换或波动，正在自动重连 (" + reconnectAttempts + "/5)...");
                                             mainHandler.postDelayed(() -> {
-                                                if (!destroyed.get()) restartStreamNow();
-                                            }, 1200);
+                                                if (!destroyed.get() && myGen == connectionGen.get()) {
+                                                    restartStreamNow(true, "正在自动重连 (" + reconnectAttempts + "/5)...");
+                                                }
+                                            }, 900);
                                         } else {
                                             showFatalError("串流已断开：" + reason);
                                         }
@@ -4307,8 +4499,19 @@ public class StreamActivity extends Activity {
                         }
                 );
             } catch (Exception e) {
+                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
                 LimeLog.severe("Stream connection failed: " + e.getMessage());
-                showFatalError("连接失败：" + e.getMessage());
+                if (autoReconnect && reconnectAttempts < 4) {
+                    reconnectAttempts++;
+                    setStatus("连接暂未就绪，正在自动重试 (" + reconnectAttempts + "/4)...");
+                    mainHandler.postDelayed(() -> {
+                        if (!destroyed.get() && myGen == connectionGen.get()) {
+                            restartStreamNow(isNetworkHandover, "正在自动重试 (" + reconnectAttempts + "/4)...");
+                        }
+                    }, 1300);
+                } else {
+                    showFatalError("连接失败：" + e.getMessage());
+                }
             }
         }, "MoonShine-Connect").start();
     }
@@ -4480,6 +4683,9 @@ public class StreamActivity extends Activity {
         persistStreamPreferences(true);
         destroyed.set(true);
         streamStarted.set(false);
+        connectionGen.incrementAndGet();
+        if (activeConnectCancel != null) activeConnectCancel.set(true);
+        unregisterLiveNetworkHandoverCallback();
         releaseLowLatencyWifiLock();
         try { clipExec.shutdownNow(); } catch (Throwable ignored) {}
         mainHandler.removeCallbacks(autoFadeDockRunnable);
