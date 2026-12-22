@@ -23,9 +23,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private CancellationTokenSource? _vddOrphanWatchCts;
     private volatile bool _vddOpenedForRemoteSession;
 
-    // Two-way clipboard sync state (STA-marshaled)
+    // Two-way clipboard sync state (lock-free Win32 sequence fast-path; zero UI-thread stall while gaming!)
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
     private readonly object _clipLock = new();
     private long _clipSeq = 0;
+    private uint _lastWin32ClipSeq = uint.MaxValue;
     private string _lastClipSnapshot = "";
 
     // Cached static cover JPEG (replaces live screen-wall polling while keeping /api/v1/screen/preview valid)
@@ -1475,6 +1479,18 @@ async function submitPin() {
 
     private (string Text, long Seq) GetClipboardTextSafe()
     {
+        // Fast-path: 50ns Win32 kernel integer read! Avoids waking WPF UI thread or calling OpenClipboard
+        // while a fullscreen game is running unless the PC clipboard actually changed.
+        uint curWinSeq = 0;
+        try { curWinSeq = GetClipboardSequenceNumber(); } catch { }
+        lock (_clipLock)
+        {
+            if (curWinSeq != 0 && curWinSeq == _lastWin32ClipSeq)
+            {
+                return (_lastClipSnapshot, _clipSeq);
+            }
+        }
+
         string text = "";
         try
         {
@@ -1507,6 +1523,7 @@ async function submitPin() {
         if (text.Length > 65536) text = text[..65536];
         lock (_clipLock)
         {
+            if (curWinSeq != 0) _lastWin32ClipSeq = curWinSeq;
             if (!string.Equals(text, _lastClipSnapshot, StringComparison.Ordinal))
             {
                 _lastClipSnapshot = text;
@@ -1543,8 +1560,11 @@ async function submitPin() {
         }
         catch { }
 
+        uint afterSeq = 0;
+        try { afterSeq = GetClipboardSequenceNumber(); } catch { }
         lock (_clipLock)
         {
+            if (afterSeq != 0) _lastWin32ClipSeq = afterSeq;
             _lastClipSnapshot = text;
             _clipSeq++;
             return _clipSeq;

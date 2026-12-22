@@ -246,14 +246,24 @@ public class StreamActivity extends Activity {
     private volatile String lastSyncedClipText = "";
     private volatile boolean isApplyingRemoteClip = false;
     private ClipboardManager.OnPrimaryClipChangedListener clipChangedListener;
+    private android.net.wifi.WifiManager.WifiLock lowLatencyWifiLock;
+    private final java.util.concurrent.ExecutorService clipExec = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "NovaLink-ClipSync");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
     private final Runnable clipPollRunnable = new Runnable() {
         @Override
         public void run() {
             if (destroyed.get()) return;
-            if (streamStarted.get() && clipboardSyncEnabled) {
+            // Skip periodic background clipboard RPC while actively playing in 3D/keymap game mode
+            // so reliable game inputs and Wi-Fi latency NEVER contend with background polling!
+            boolean gamingActive = virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+            if (streamStarted.get() && clipboardSyncEnabled && !gamingActive) {
                 pullClipboardFromPc(false);
             }
-            mainHandler.postDelayed(this, 4000);
+            mainHandler.postDelayed(this, 12000);
         }
     };
     private Runnable pendingMouseUpRunnable = null;
@@ -735,15 +745,43 @@ public class StreamActivity extends Activity {
         return (clamped / 8) * 8;
     }
 
+    private void acquireLowLatencyWifiLock() {
+        try {
+            if (lowLatencyWifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int mode = (Build.VERSION.SDK_INT >= 29)
+                            ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    lowLatencyWifiLock = wm.createWifiLock(mode, "NovaLink:LowLatencyStream");
+                    lowLatencyWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (lowLatencyWifiLock != null && !lowLatencyWifiLock.isHeld()) {
+                lowLatencyWifiLock.acquire();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseLowLatencyWifiLock() {
+        try {
+            if (lowLatencyWifiLock != null && lowLatencyWifiLock.isHeld()) {
+                lowLatencyWifiLock.release();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        acquireLowLatencyWifiLock();
         DisplayScaleHelper.sanitizeActivityMetrics(this);
         applyTrueFullscreen();
     }
 
     @Override
     protected void onPause() {
+        releaseLowLatencyWifiLock();
         if (trackpadEngine != null) trackpadEngine.reset(true);
         if (virtualControls != null) virtualControls.persistCurrentLayout();
         persistStreamPreferences(true);
@@ -3468,7 +3506,7 @@ public class StreamActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         mainHandler.removeCallbacks(clipPollRunnable);
-        mainHandler.postDelayed(clipPollRunnable, 4000);
+        mainHandler.postDelayed(clipPollRunnable, 12000);
     }
 
     private void toggleClipboardAutoSync() {
@@ -3485,7 +3523,7 @@ public class StreamActivity extends Activity {
         final String text = rawText.length() > 32768 ? rawText.substring(0, 32768) : rawText;
         lastSyncedClipText = text;
         final NativeStreamClient ncRef = nativeClient;
-        new Thread(() -> {
+        clipExec.execute(() -> {
             try {
                 if (ncRef != null) {
                     JSONObject body = new JSONObject();
@@ -3515,7 +3553,7 @@ public class StreamActivity extends Activity {
                     runOnUiThread(() -> Toast.makeText(this, "剪贴板同步失败: " + t.getMessage(), Toast.LENGTH_SHORT).show());
                 }
             }
-        }, "NovaLink-ClipPush").start();
+        });
     }
 
     private void pullClipboardFromPc(final boolean manual) {
@@ -3524,7 +3562,7 @@ public class StreamActivity extends Activity {
             if (manual) Toast.makeText(this, "尚未建立串流连接", Toast.LENGTH_SHORT).show();
             return;
         }
-        new Thread(() -> {
+        clipExec.execute(() -> {
             try {
                 NativeStreamClient.RpcResult r = ncRef.callRpc("/api/v1/clipboard", new JSONObject(), 2000);
                 if (r == null || r.status != 200 || r.body == null) {
@@ -3558,7 +3596,7 @@ public class StreamActivity extends Activity {
                     }
                 });
             } catch (Throwable ignored) {}
-        }, "NovaLink-ClipPull").start();
+        });
     }
 
     // ==================== INPUT HANDLING (DIRECT MOUSE / TRACKPAD / NATIVE TOUCH) ====================
@@ -4442,6 +4480,8 @@ public class StreamActivity extends Activity {
         persistStreamPreferences(true);
         destroyed.set(true);
         streamStarted.set(false);
+        releaseLowLatencyWifiLock();
+        try { clipExec.shutdownNow(); } catch (Throwable ignored) {}
         mainHandler.removeCallbacks(autoFadeDockRunnable);
         mainHandler.removeCallbacks(clipPollRunnable);
         if (clipChangedListener != null) {

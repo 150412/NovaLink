@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,6 +81,7 @@ public final class NativeStreamClient {
         int pktTotal;
         int fecGroup;
         byte[][] chunks;
+        int[] chunkLens;
         int gotCount;
         int maxPktIdx = -1;
         final Map<Integer, FecEntry> fecMap = new HashMap<>();
@@ -92,13 +94,15 @@ public final class NativeStreamClient {
         final long ptsUs;
         final boolean isKey;
         final byte[][] chunks;
+        final int[] chunkLens;
         final int pktTotal;
         final int totalBytes;
-        ReadyFrame(long frameId, long ptsUs, boolean isKey, byte[][] chunks, int pktTotal, int totalBytes) {
+        ReadyFrame(long frameId, long ptsUs, boolean isKey, byte[][] chunks, int[] chunkLens, int pktTotal, int totalBytes) {
             this.frameId = frameId;
             this.ptsUs = ptsUs;
             this.isKey = isKey;
             this.chunks = chunks;
+            this.chunkLens = chunkLens;
             this.pktTotal = pktTotal;
             this.totalBytes = totalBytes;
         }
@@ -146,8 +150,60 @@ public final class NativeStreamClient {
     private AudioTrack audioTrack;
     private final Object audioLock = new Object();
     private final TreeMap<Long, byte[]> audioJitterQueue = new TreeMap<>();
-    private final ArrayBlockingQueue<ReadyFrame> decodeQueue = new ArrayBlockingQueue<>(6);
+    // Zero-GC packet chunk pool (eliminates ~5,000 byte[] allocations/sec & periodic ART GC game stutters!)
+    private static final int VIDEO_CHUNK_CAP = UltraLinkProtocol.MAX_VIDEO_PAYLOAD;
+    private static final int MAX_POOLED_VIDEO_CHUNKS = 512;
+    private final ConcurrentLinkedQueue<byte[]> videoChunkPool = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger videoChunkPoolCount = new AtomicInteger(0);
+    private final ArrayBlockingQueue<ReadyFrame> decodeQueue = new ArrayBlockingQueue<>(18);
     private Thread audioOutThread;
+
+    private byte[] acquireVideoChunk(int minLen) {
+        if (minLen <= VIDEO_CHUNK_CAP) {
+            byte[] buf = videoChunkPool.poll();
+            if (buf != null) {
+                videoChunkPoolCount.decrementAndGet();
+                return buf;
+            }
+            return new byte[VIDEO_CHUNK_CAP];
+        }
+        return new byte[minLen];
+    }
+
+    private void releaseVideoChunk(byte[] buf) {
+        if (buf != null && buf.length == VIDEO_CHUNK_CAP && videoChunkPoolCount.get() < MAX_POOLED_VIDEO_CHUNKS) {
+            if (videoChunkPool.offer(buf)) {
+                videoChunkPoolCount.incrementAndGet();
+            }
+        }
+    }
+
+    private void recycleAssembly(FrameAssembly fa) {
+        if (fa == null || fa.chunks == null) return;
+        for (int i = 0; i < fa.chunks.length; i++) {
+            if (fa.chunks[i] != null) {
+                releaseVideoChunk(fa.chunks[i]);
+                fa.chunks[i] = null;
+            }
+        }
+    }
+
+    private void recycleReadyFrame(ReadyFrame rf) {
+        if (rf == null || rf.chunks == null) return;
+        for (int i = 0; i < rf.pktTotal; i++) {
+            if (rf.chunks[i] != null) {
+                releaseVideoChunk(rf.chunks[i]);
+                rf.chunks[i] = null;
+            }
+        }
+    }
+
+    private void clearDecodeQueueAndRecycle() {
+        ReadyFrame old;
+        while ((old = decodeQueue.poll()) != null) {
+            recycleReadyFrame(old);
+        }
+    }
     private Thread udpReadThread;
     private Thread pumpThread;
     private Thread decoderInputThread;
@@ -530,37 +586,44 @@ public final class NativeStreamClient {
             } catch (InterruptedException e) {
                 break;
             }
-            if (closed.get() || rf == null || rf.totalBytes <= 0) continue;
-            synchronized (feedLock) {
-                if (!gotFirstKeyFrame) {
-                    if (!rf.isKey) {
-                        requestFastIdrThrottled();
-                        continue;
-                    }
-                    gotFirstKeyFrame = true;
-                }
-                MediaCodec dec;
-                synchronized (codecLock) { dec = this.videoDecoder; }
-                if (dec == null) continue;
-                try {
-                    int inIdx = dec.dequeueInputBuffer(8000);
-                    if (inIdx >= 0) {
-                        ByteBuffer buf = dec.getInputBuffer(inIdx);
-                        if (buf != null) {
-                            buf.clear();
-                            if (buf.capacity() < rf.totalBytes) {
-                                dec.queueInputBuffer(inIdx, 0, 0, rf.ptsUs, 0);
-                                requestFastIdrThrottled();
-                                continue;
-                            }
-                            for (int i = 0; i < rf.pktTotal; i++) {
-                                buf.put(rf.chunks[i]);
-                            }
-                            int codecFlags = rf.isKey ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                            dec.queueInputBuffer(inIdx, 0, rf.totalBytes, rf.ptsUs, codecFlags);
+            if (closed.get() || rf == null || rf.totalBytes <= 0) {
+                recycleReadyFrame(rf);
+                continue;
+            }
+            try {
+                synchronized (feedLock) {
+                    if (!gotFirstKeyFrame) {
+                        if (!rf.isKey) {
+                            requestFastIdrThrottled();
+                            continue;
                         }
+                        gotFirstKeyFrame = true;
                     }
-                } catch (Throwable ignored) {}
+                    MediaCodec dec;
+                    synchronized (codecLock) { dec = this.videoDecoder; }
+                    if (dec == null) continue;
+                    try {
+                        int inIdx = dec.dequeueInputBuffer(8000);
+                        if (inIdx >= 0) {
+                            ByteBuffer buf = dec.getInputBuffer(inIdx);
+                            if (buf != null) {
+                                buf.clear();
+                                if (buf.capacity() < rf.totalBytes) {
+                                    dec.queueInputBuffer(inIdx, 0, 0, rf.ptsUs, 0);
+                                    requestFastIdrThrottled();
+                                    continue;
+                                }
+                                for (int i = 0; i < rf.pktTotal; i++) {
+                                    buf.put(rf.chunks[i], 0, rf.chunkLens[i]);
+                                }
+                                int codecFlags = rf.isKey ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                                dec.queueInputBuffer(inIdx, 0, rf.totalBytes, rf.ptsUs, codecFlags);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            } finally {
+                recycleReadyFrame(rf);
             }
         }
     }
@@ -679,22 +742,24 @@ public final class NativeStreamClient {
                                 fa.pktTotal = pktTotal;
                                 fa.fecGroup = fecGroup;
                                 fa.chunks = new byte[pktTotal][];
+                                fa.chunkLens = new int[pktTotal];
                                 fa.firstSeenMs = nowMs;
                                 pending.put(fid, fa);
                             }
 
                             if (fa.chunks[pktIdx] == null) {
-                                byte[] slice = new byte[pLen];
+                                byte[] slice = acquireVideoChunk(pLen);
                                 System.arraycopy(rx, off + 29, slice, 0, pLen);
                                 fa.chunks[pktIdx] = slice;
+                                fa.chunkLens[pktIdx] = pLen;
                                 fa.gotCount++;
                                 if (pktIdx > fa.maxPktIdx) fa.maxPktIdx = pktIdx;
 
                                 if (!fa.fecMap.isEmpty()) tryFecRecover(fa);
 
-                                long graceMs = fa.fecGroup > 0 ? 5L : 0L;
+                                long graceMs = fa.fecGroup > 0 ? 4L : 0L;
                                 if (fa.gotCount < fa.pktTotal && (nowMs - fa.firstSeenMs) >= graceMs) {
-                                    long nackInterval = (lastRttMs <= 12L) ? Math.max(4L, lastRttMs + 2L) : Math.max(12L, lastRttMs / 2L);
+                                    long nackInterval = (lastRttMs <= 12L) ? Math.max(5L, lastRttMs + 2L) : Math.max(12L, lastRttMs / 2L);
                                     int missGap = fa.maxPktIdx + 1 - fa.gotCount;
                                     boolean gap = fa.fecGroup == 0 ? (missGap >= 1) : (missGap >= 2);
                                     boolean atEnd = pktIdx == fa.pktTotal - 1;
@@ -756,12 +821,16 @@ public final class NativeStreamClient {
             }
         }
         if (bestKey != null && bestKeyFid != null) {
-            Iterator<Long> it = pending.keySet().iterator();
+            Iterator<Map.Entry<Long, FrameAssembly>> it = pending.entrySet().iterator();
             while (it.hasNext()) {
-                if (it.next() <= bestKeyFid) it.remove();
+                Map.Entry<Long, FrameAssembly> e = it.next();
+                if (e.getKey() <= bestKeyFid) {
+                    if (e.getValue() != bestKey) recycleAssembly(e.getValue());
+                    it.remove();
+                }
             }
             awaitingKeyRef[0] = false;
-            deliverCompletedFrame(bestKey);
+            deliverCompletedFrame(bestKey, awaitingKeyRef);
         }
 
         // 2. Strictly ordered delivery of consecutive completed frames (zero reference corruption!)
@@ -774,15 +843,16 @@ public final class NativeStreamClient {
                 if (lastFedFrameId >= 0 && fid != lastFedFrameId + 1) break;
                 if (fa.gotCount != fa.pktTotal) break;
                 pending.pollFirstEntry();
-                deliverCompletedFrame(fa);
+                deliverCompletedFrame(fa, awaitingKeyRef);
             }
         }
 
-        // 3. Bounded jitter budget: give 1-RTT NACK full time to complete at 120Hz before requesting IDR!
+        // 3. Generous Wi-Fi jitter / NACK recovery budget: prevents false IDR freezes on transient 30-50ms Wi-Fi spikes!
         if (!pending.isEmpty()) {
             Map.Entry<Long, FrameAssembly> oldest = pending.firstEntry();
-            long maxWaitMs = Math.min(72L, Math.max(28L, lastRttMs + 22L));
-            if (oldest != null && ((nowMs - oldest.getValue().firstSeenMs) > maxWaitMs || pending.size() > 14)) {
+            long maxWaitMs = Math.min(140L, Math.max(60L, lastRttMs * 2L + 45L));
+            if (oldest != null && ((nowMs - oldest.getValue().firstSeenMs) > maxWaitMs || pending.size() > 30)) {
+                for (FrameAssembly staleFa : pending.values()) recycleAssembly(staleFa);
                 pending.clear();
                 awaitingKeyRef[0] = true;
                 requestFastIdrThrottled();
@@ -804,31 +874,44 @@ public final class NativeStreamClient {
             }
             if (missCount == 1 && missing >= 0) {
                 byte[][] slice = new byte[gCount][];
-                for (int k = 0; k < gCount; k++) slice[k] = fa.chunks[gStart + k];
-                byte[] rec = UltraLinkProtocol.XorFecCodec.recoverMissing(slice, e.getValue().parity);
-                if (rec != null) {
-                    fa.chunks[missing] = rec;
+                int[] sliceLens = new int[gCount];
+                for (int k = 0; k < gCount; k++) {
+                    slice[k] = fa.chunks[gStart + k];
+                    sliceLens[k] = fa.chunkLens[gStart + k];
+                }
+                byte[] dst = acquireVideoChunk(VIDEO_CHUNK_CAP);
+                int recLen = UltraLinkProtocol.XorFecCodec.recoverMissingInto(slice, sliceLens, e.getValue().parity, dst);
+                if (recLen >= 0) {
+                    fa.chunks[missing] = dst;
+                    fa.chunkLens[missing] = recLen;
                     fa.gotCount++;
                     fecRecoveredCounter.incrementAndGet();
+                } else {
+                    releaseVideoChunk(dst);
                 }
             }
         }
     }
 
-    private void deliverCompletedFrame(FrameAssembly fa) {
+    private void deliverCompletedFrame(FrameAssembly fa, boolean[] awaitingKeyRef) {
         if (fa.isKey || fa.frameId > lastFedFrameId) {
             lastFedFrameId = fa.frameId;
         }
         int total = 0;
-        for (int i = 0; i < fa.pktTotal; i++) total += fa.chunks[i].length;
-        if (total <= 0) return;
-        ReadyFrame rf = new ReadyFrame(fa.frameId, fa.ptsUs, fa.isKey, fa.chunks, fa.pktTotal, total);
+        for (int i = 0; i < fa.pktTotal; i++) total += fa.chunkLens[i];
+        if (total <= 0) {
+            recycleAssembly(fa);
+            return;
+        }
+        ReadyFrame rf = new ReadyFrame(fa.frameId, fa.ptsUs, fa.isKey, fa.chunks, fa.chunkLens, fa.pktTotal, total);
         if (!decodeQueue.offer(rf)) {
+            clearDecodeQueueAndRecycle();
             if (rf.isKey) {
-                decodeQueue.clear();
-                decodeQueue.offer(rf);
+                if (!decodeQueue.offer(rf)) recycleReadyFrame(rf);
             } else {
-                decodeQueue.clear();
+                recycleReadyFrame(rf);
+                // Mark awaiting clean IDR so we NEVER feed orphaned P-frames with broken reference frames to MediaCodec!
+                if (awaitingKeyRef != null) awaitingKeyRef[0] = true;
                 requestFastIdrThrottled();
             }
         }
@@ -1013,7 +1096,9 @@ public final class NativeStreamClient {
             if (relChannel != null) relChannel.sendMessage(UltraLinkProtocol.MSG_CLOSE, new byte[0]);
         } catch (Throwable ignored) {}
         try { inputExec.shutdownNow(); } catch (Throwable ignored) {}
-        decodeQueue.clear();
+        clearDecodeQueueAndRecycle();
+        videoChunkPool.clear();
+        videoChunkPoolCount.set(0);
         if (decoderInputThread != null) {
             try { decoderInputThread.interrupt(); } catch (Throwable ignored) {}
         }

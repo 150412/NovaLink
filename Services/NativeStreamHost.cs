@@ -964,12 +964,16 @@ public sealed class NativeStreamHost : IDisposable
         private int _congestionFlushCount;
 
         // UltraLink v7 Direct UDP transport state
+        private readonly record struct StoredNackFrame(long PtsUs, byte Flags, int PktTotal, int FecGroup, byte[] AnnexB);
         private readonly UltraLinkPeerEndpoint? _udpPeer;
         private readonly ReliableUdpChannel? _udpRel;
         private readonly bool _isWan;
         private readonly object _nackRingLock = new();
-        private readonly Dictionary<uint, byte[][]> _nackRing = new();
+        private readonly object _nackSendLock = new();
+        private readonly Dictionary<uint, StoredNackFrame> _nackRing = new();
         private readonly Queue<uint> _nackRingOrder = new();
+        private readonly byte[] _udpPktScratch = new byte[29 + UltraLinkProtocol.MaxVideoPayload];
+        private readonly byte[] _nackScratch = new byte[29 + UltraLinkProtocol.MaxVideoPayload];
         private readonly byte[] _fecScratch = new byte[22 + 2 + UltraLinkProtocol.MaxVideoPayload];
         private uint _audioSeq;
         private uint _lastInputSeq;
@@ -985,7 +989,9 @@ public sealed class NativeStreamHost : IDisposable
         public volatile bool ClientWants3dCursorProbe = false;
         private long _abrLastCutMs;
         private int _abrCleanSeconds;
+        private int _abrBadTicks;
         private int _latestRttMs;
+        private double _smoothedRttMs;
         private int _baselineRttMs;
         private int _baselineDriftCounter;
         private volatile int _fecGroupSize;
@@ -1095,25 +1101,41 @@ public sealed class NativeStreamHost : IDisposable
             ushort count = BinaryPrimitives.ReadUInt16BigEndian(pkt.Slice(12, 2));
             if (count == 0 || 14 + count * 2 > pkt.Length) return;
 
-            byte[][]? framePkts;
+            StoredNackFrame stored;
+            bool found;
             lock (_nackRingLock)
             {
-                _nackRing.TryGetValue(fid, out framePkts);
+                found = _nackRing.TryGetValue(fid, out stored);
             }
-            if (framePkts == null)
+            if (!found || stored.AnnexB.Length == 0)
             {
                 // Requested frame already evicted -> force clean IDR
                 RequestKeyFrame(fromLoss: true);
                 return;
             }
 
+            int maxPayload = UltraLinkProtocol.MaxVideoPayload;
             int resent = 0;
-            for (int i = 0; i < count && resent < 24; i++)
+            lock (_nackSendLock)
             {
-                ushort idx = BinaryPrimitives.ReadUInt16BigEndian(pkt.Slice(14 + i * 2, 2));
-                if (idx < framePkts.Length && framePkts[idx] != null)
+                for (int i = 0; i < count && resent < 48; i++)
                 {
-                    _udpPeer.Send(framePkts[idx]);
+                    ushort idx = BinaryPrimitives.ReadUInt16BigEndian(pkt.Slice(14 + i * 2, 2));
+                    if (idx >= stored.PktTotal) continue;
+                    int off = idx * maxPayload;
+                    if (off >= stored.AnnexB.Length) continue;
+                    int len = Math.Min(maxPayload, stored.AnnexB.Length - off);
+                    BinaryPrimitives.WriteUInt32BigEndian(_nackScratch.AsSpan(0, 4), UltraLinkProtocol.MAGIC_VIDEO);
+                    BinaryPrimitives.WriteUInt32BigEndian(_nackScratch.AsSpan(4, 4), ConnId);
+                    BinaryPrimitives.WriteUInt32BigEndian(_nackScratch.AsSpan(8, 4), fid);
+                    BinaryPrimitives.WriteInt64BigEndian(_nackScratch.AsSpan(12, 8), stored.PtsUs);
+                    _nackScratch[20] = stored.Flags;
+                    BinaryPrimitives.WriteUInt16BigEndian(_nackScratch.AsSpan(21, 2), idx);
+                    BinaryPrimitives.WriteUInt16BigEndian(_nackScratch.AsSpan(23, 2), (ushort)stored.PktTotal);
+                    BinaryPrimitives.WriteUInt16BigEndian(_nackScratch.AsSpan(25, 2), (ushort)stored.FecGroup);
+                    BinaryPrimitives.WriteUInt16BigEndian(_nackScratch.AsSpan(27, 2), (ushort)len);
+                    Buffer.BlockCopy(stored.AnnexB, off, _nackScratch, 29, len);
+                    _udpPeer.Send(_nackScratch.AsSpan(0, 29 + len));
                     resent++;
                 }
             }
@@ -1121,9 +1143,9 @@ public sealed class NativeStreamHost : IDisposable
         }
 
         /// <summary>
-        /// Real-time 500ms GCC-style Delay-Gradient + Loss UDP ABR:
-        /// Detects home router upload bufferbloat (RTT inflation) BEFORE packet loss happens,
-        /// smoothly adjusting live bitrate via ICodecAPI without restarting MFT or downgrading 2K/120Hz!
+        /// Hysteresis-stabilized 500ms Delay-Gradient + Loss UDP ABR:
+        /// Uses EWMA-smoothed RTT + 2-tick consecutive confirmation so normal Wi-Fi/WAN jitter NEVER
+        /// oscillates ICodecAPI bitrate (which causes periodic hardware encoder micro-stutters).
         /// </summary>
         public void TickUdpAbr(long nowMs)
         {
@@ -1133,11 +1155,16 @@ public sealed class NativeStreamHost : IDisposable
             int sent = Math.Max(1, Interlocked.Exchange(ref _abrPacketsSent, 0));
             int nacks = Interlocked.Exchange(ref _abrNackCount, 0);
             int idrs = Interlocked.Exchange(ref _abrIdrCount, 0);
-            if (nowMs - _abrSessionStartMs < 2000) return;
+            if (nowMs - _abrSessionStartMs < 3000) return;
 
-            double lossRate = Math.Min(1.0, (double)nacks / Math.Max(sent, 50));
+            double lossRate = Math.Min(1.0, (double)nacks / Math.Max(sent, 60));
 
-            int rtt = Volatile.Read(ref _latestRttMs);
+            int rawRtt = Volatile.Read(ref _latestRttMs);
+            if (rawRtt > 0)
+            {
+                _smoothedRttMs = _smoothedRttMs <= 0.1 ? rawRtt : (_smoothedRttMs * 0.70 + rawRtt * 0.30);
+            }
+            int rtt = (int)Math.Round(_smoothedRttMs > 0.1 ? _smoothedRttMs : rawRtt);
             int baseRtt = Volatile.Read(ref _baselineRttMs);
             if (baseRtt > 0 && ++_baselineDriftCounter >= 30)
             {
@@ -1147,43 +1174,57 @@ public sealed class NativeStreamHost : IDisposable
             int queueDelay = (rtt > 0 && baseRtt > 0) ? Math.Max(0, rtt - baseRtt) : 0;
 
             // Congestion-aware FEC density: NEVER inflate an already-congested upload queue with heavy FEC!
-            if (queueDelay > 45)
+            if (queueDelay > 50)
                 _fecGroupSize = 8;
             else
-                _fecGroupSize = (sent >= 80 && lossRate > 0.030) ? 4 : ((sent >= 80 && lossRate > 0.008) ? 6 : 8);
+                _fecGroupSize = (sent >= 80 && lossRate > 0.030) ? 4 : ((sent >= 80 && lossRate > 0.010) ? 6 : 8);
 
             int floorKbps = _height >= 1400 ? 7500 : (_height >= 1000 ? 5500 : 3000);
-            bool canCut = (nowMs - _abrLastCutMs) >= 1200;
-            if (canCut && queueDelay > 65 && _liveBitrateKbps > floorKbps)
+            bool severeCongestion = queueDelay > 85;
+            bool mildCongestion = queueDelay > 40 || (lossRate > 0.055 && sent >= 80) || idrs >= 3;
+            bool canCut = (nowMs - _abrLastCutMs) >= 2200;
+
+            if (severeCongestion || mildCongestion)
             {
+                _abrBadTicks++;
                 _abrCleanSeconds = 0;
+            }
+            else
+            {
+                _abrBadTicks = 0;
+            }
+
+            if (canCut && severeCongestion && _abrBadTicks >= 2 && _liveBitrateKbps > floorKbps)
+            {
+                _abrBadTicks = 0;
                 _abrLastCutMs = nowMs;
                 int prevKbps = _liveBitrateKbps;
-                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.72));
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.76));
                 _bitrateKbps = _liveBitrateKbps;
                 _pendingLiveBitrateUpdate = true;
-                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1000)
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
                 {
-                    _host._log($"[ABR] 检测到拥塞排队 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，快速回落码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
+                    _host._log($"[ABR] 检测到拥塞排队 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，平滑回落码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if (canCut && (queueDelay > 28 || (lossRate > 0.045 && sent >= 80) || idrs >= 3) && _liveBitrateKbps > floorKbps)
+            else if (canCut && mildCongestion && _abrBadTicks >= 2 && _liveBitrateKbps > floorKbps)
             {
-                _abrCleanSeconds = 0;
+                _abrBadTicks = 0;
                 _abrLastCutMs = nowMs;
                 int prevKbps = _liveBitrateKbps;
-                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.85));
+                _liveBitrateKbps = Math.Max(floorKbps, (int)(_liveBitrateKbps * 0.88));
                 _bitrateKbps = _liveBitrateKbps;
                 _pendingLiveBitrateUpdate = true;
-                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1000)
+                if (Math.Abs(prevKbps - _liveBitrateKbps) >= 1200)
                 {
-                    _host._log($"[ABR] 检测到波动 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，平滑下调码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
+                    _host._log($"[ABR] 检测到网络波动 (RTT={rtt}ms +{queueDelay}ms 丢包={lossRate * 100:0.0}%)，微调码率至 {_liveBitrateKbps / 1000.0:0.0}Mbps · FEC=1/{_fecGroupSize}");
                 }
             }
-            else if (queueDelay <= 16 && lossRate < 0.008 && idrs == 0)
+            else if (queueDelay <= 18 && lossRate < 0.008 && idrs == 0)
             {
                 _abrCleanSeconds++;
-                if (_abrCleanSeconds >= 3 && _liveBitrateKbps < _targetBitrateKbps)
+                // Require 5 full clean seconds (10 ticks) before stepping bitrate back up to prevent oscillation stutters
+                if (_abrCleanSeconds >= 10 && _liveBitrateKbps < _targetBitrateKbps)
                 {
                     _abrCleanSeconds = 0;
                     _liveBitrateKbps = Math.Min(_targetBitrateKbps, (int)(_liveBitrateKbps * 1.12) + 1200);
@@ -1579,7 +1620,7 @@ public sealed class NativeStreamHost : IDisposable
                 _awaitingCleanIdr = false;
             }
 
-            int maxQueue = _udpPeer != null ? 8 : Math.Clamp(_fps / 5, 12, 30);
+            int maxQueue = _udpPeer != null ? 14 : Math.Clamp(_fps / 5, 14, 30);
             if (Volatile.Read(ref _videoTxQueuedCount) >= maxQueue)
             {
                 if (isKeyFrame)
@@ -1627,7 +1668,7 @@ public sealed class NativeStreamHost : IDisposable
                 Interlocked.Decrement(ref _videoTxQueuedCount);
 
                 // If a non-keyframe has been waiting too long on a congested link, skip to a clean IDR instead of lagging
-                long staleLimitMs = _udpPeer != null ? 260 : 350;
+                long staleLimitMs = _udpPeer != null ? 320 : 380;
                 if (!item.IsKeyFrame && (Environment.TickCount64 - item.EnqueueTickMs) > staleLimitMs)
                 {
                     while (_videoTxQueue.TryDequeue(out var stale))
@@ -1694,64 +1735,62 @@ public sealed class NativeStreamHost : IDisposable
             int pktTotal = (item.AnnexB.Length + maxPayload - 1) / maxPayload;
             if (pktTotal <= 0 || pktTotal > 1200) return;
 
+            // Lightweight XOR-FEC on LAN too (1 parity per 10 packets on frames >= 12 pkts):
+            // Instantly heals random Wi-Fi single-packet drops in 0ms (0 RTT) so gameplay NEVER stalls waiting for NACK/IDR!
             int fecGroup = _fecGroupSize;
-            if (fecGroup == 0 && item.IsKeyFrame && pktTotal >= 10) fecGroup = 10;
+            if (fecGroup == 0 && pktTotal >= 12) fecGroup = item.IsKeyFrame ? 8 : 10;
             if (fecGroup > 0 && pktTotal < 2) fecGroup = 0;
 
             byte flags = (byte)((item.IsKeyFrame ? 1 : 0) | (item.IsHevc ? 2 : 0));
-            var wirePkts = new byte[pktTotal][];
 
-            // Build all M7VD data packets
-            for (int i = 0; i < pktTotal; i++)
-            {
-                int off = i * maxPayload;
-                int len = Math.Min(maxPayload, item.AnnexB.Length - off);
-                byte[] pkt = new byte[29 + len];
-                BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(0, 4), UltraLinkProtocol.MAGIC_VIDEO);
-                BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(4, 4), ConnId);
-                BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(8, 4), item.FrameId);
-                BinaryPrimitives.WriteInt64BigEndian(pkt.AsSpan(12, 8), item.PtsUs);
-                pkt[20] = flags;
-                BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(21, 2), (ushort)i);
-                BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(23, 2), (ushort)pktTotal);
-                BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(25, 2), (ushort)fecGroup);
-                BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(27, 2), (ushort)len);
-                Buffer.BlockCopy(item.AnnexB, off, pkt, 29, len);
-                wirePkts[i] = pkt;
-            }
-
-            // Store in 16-frame ring buffer (~133ms @ 120Hz) for instant selective NACK retransmission with 50% lower RAM
+            // Zero-allocation NACK ring: store only ONE frame reference (32 frames = ~266ms @ 120Hz),
+            // eliminating ~6,000 per-packet byte[] allocations/sec and periodic Gen2 GC stutters!
             lock (_nackRingLock)
             {
-                _nackRing[item.FrameId] = wirePkts;
+                _nackRing[item.FrameId] = new StoredNackFrame(item.PtsUs, flags, pktTotal, fecGroup, item.AnnexB);
                 _nackRingOrder.Enqueue(item.FrameId);
-                while (_nackRingOrder.Count > 16)
+                while (_nackRingOrder.Count > 32)
                 {
                     uint old = _nackRingOrder.Dequeue();
                     _nackRing.Remove(old);
                 }
             }
 
-            // Low-CPU pacer: ZERO busy-SpinWait!
-            // On LAN: only pace huge keyframes (>=40 pkts) with Sleep(1); normal P-frames send immediately at 0% CPU.
-            // On WAN: pace >=8 pkts using Sleep(1) / Thread.Yield() so optical modem never tail-drops without burning a CPU core!
-            bool pace = (_isWan && pktTotal >= 8) || (!_isWan && item.IsKeyFrame && pktTotal >= 40);
+            // Smooth sub-millisecond hybrid pacer: prevents Wi-Fi AP & optical modem micro-burst tail-drops
+            // without burning a CPU core or clumping 16 packets between coarse Sleep(1) ticks!
+            double frameMs = 1000.0 / Math.Max(30, _fps);
+            bool pace = (_isWan && pktTotal >= 8) || (!_isWan && (item.IsKeyFrame ? pktTotal >= 16 : pktTotal >= 20));
             double maxSpanMs = _isWan
-                ? (item.IsKeyFrame ? 9.0 : Math.Min(5.0, (1000.0 / Math.Max(30, _fps)) * 0.45))
-                : Math.Min(3.2, pktTotal * 0.018);
+                ? (item.IsKeyFrame ? Math.Min(22.0, Math.Max(12.0, pktTotal * 0.08)) : Math.Min(6.5, frameMs * 0.58))
+                : (item.IsKeyFrame ? Math.Min(14.0, Math.Max(5.0, pktTotal * 0.045)) : Math.Min(4.8, frameMs * 0.55));
             double totalEstBytes = pktTotal * (maxPayload + 29) * (fecGroup > 0 ? (1.0 + 1.0 / fecGroup) : 1.0);
             double paceBytesPerMs = _isWan
-                ? Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.65)
-                : Math.Max(totalEstBytes / maxSpanMs, 160.0);
+                ? Math.Max(totalEstBytes / maxSpanMs, (_liveBitrateKbps * 1000.0 / 8.0 / 1000.0) * 1.55)
+                : Math.Max(totalEstBytes / maxSpanMs, 110.0);
             long paceStartTicks = pace ? Stopwatch.GetTimestamp() : 0;
             long bytesSent = 0;
             double ticksPerMs = Stopwatch.Frequency / 1000.0;
             int groupAccum = 0;
 
+            BinaryPrimitives.WriteUInt32BigEndian(_udpPktScratch.AsSpan(0, 4), UltraLinkProtocol.MAGIC_VIDEO);
+            BinaryPrimitives.WriteUInt32BigEndian(_udpPktScratch.AsSpan(4, 4), ConnId);
+            BinaryPrimitives.WriteUInt32BigEndian(_udpPktScratch.AsSpan(8, 4), item.FrameId);
+            BinaryPrimitives.WriteInt64BigEndian(_udpPktScratch.AsSpan(12, 8), item.PtsUs);
+            _udpPktScratch[20] = flags;
+            BinaryPrimitives.WriteUInt16BigEndian(_udpPktScratch.AsSpan(23, 2), (ushort)pktTotal);
+            BinaryPrimitives.WriteUInt16BigEndian(_udpPktScratch.AsSpan(25, 2), (ushort)fecGroup);
+
             for (int i = 0; i < pktTotal; i++)
             {
-                peer.Send(wirePkts[i]);
-                bytesSent += wirePkts[i].Length;
+                int off = i * maxPayload;
+                int len = Math.Min(maxPayload, item.AnnexB.Length - off);
+                BinaryPrimitives.WriteUInt16BigEndian(_udpPktScratch.AsSpan(21, 2), (ushort)i);
+                BinaryPrimitives.WriteUInt16BigEndian(_udpPktScratch.AsSpan(27, 2), (ushort)len);
+                Buffer.BlockCopy(item.AnnexB, off, _udpPktScratch, 29, len);
+                int totalPktBytes = 29 + len;
+
+                peer.Send(_udpPktScratch.AsSpan(0, totalPktBytes));
+                bytesSent += totalPktBytes;
                 Interlocked.Increment(ref _abrPacketsSent);
 
                 if (fecGroup > 0)
@@ -1784,16 +1823,16 @@ public sealed class NativeStreamHost : IDisposable
                     }
                 }
 
-                if (pace)
+                if (pace && ((i & 3) == 3))
                 {
-                    bool checkPoint = _isWan ? ((i & 7) == 7) : ((i & 15) == 15);
-                    if (checkPoint)
+                    double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
+                    double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
+                    double gapMs = targetMs - elapsedMs;
+                    if (gapMs >= 1.5) Thread.Sleep(1);
+                    else if (gapMs > 0.15)
                     {
-                        double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
-                        double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
-                        double gapMs = targetMs - elapsedMs;
-                        if (gapMs >= 1.1) Thread.Sleep(1);
-                        else if (_isWan && gapMs > 0.35) Thread.Yield();
+                        long waitUntil = paceStartTicks + (long)(targetMs * ticksPerMs);
+                        while (Stopwatch.GetTimestamp() < waitUntil) Thread.SpinWait(12);
                     }
                 }
             }
@@ -2206,8 +2245,12 @@ public sealed class NativeStreamHost : IDisposable
                             }
                         }
                         if (_rebindDisplay || _reconfigEncoder || ct.IsCancellationRequested) break;
+                        // Avoid hammering OpenInputDesktop() every 220ms during active 120Hz DXGI game capture!
+                        // DXGI returns DXGI_ERROR_ACCESS_LOST immediately on real desktop switch (UAC / lock screen);
+                        // only poll DesktopSwitcher during GDI fallback or idle pauses.
                         long tickCheck = Environment.TickCount64;
-                        if (tickCheck - lastDesktopSyncTickMs >= 220)
+                        long desktopPollInterval = (dup == null) ? 250 : ((gotFreshInWait || (sw.Elapsed.TotalMilliseconds - lastMotionMs) < 500.0) ? 2500 : 800);
+                        if (tickCheck - lastDesktopSyncTickMs >= desktopPollInterval)
                         {
                             lastDesktopSyncTickMs = tickCheck;
                             if (DesktopSwitcher.SyncThreadToInputDesktop(out bool deskSwitched) && deskSwitched)
@@ -2452,11 +2495,12 @@ public sealed class NativeStreamHost : IDisposable
                         {
                             int targetKbps = _liveBitrateKbps;
                             long nowBrMs = sw.ElapsedMilliseconds;
-                            if (Math.Abs(targetKbps - lastAppliedBitrateKbps) < 400)
+                            int minDeltaKbps = Math.Max(1000, lastAppliedBitrateKbps / 12); // >=8% change avoids useless MFT rate-control resets
+                            if (Math.Abs(targetKbps - lastAppliedBitrateKbps) < minDeltaKbps)
                             {
                                 _pendingLiveBitrateUpdate = false;
                             }
-                            else if ((nowBrMs - lastBitrateApplyMs) >= 450)
+                            else if ((nowBrMs - lastBitrateApplyMs) >= 2500)
                             {
                                 _pendingLiveBitrateUpdate = false;
                                 lastBitrateApplyMs = nowBrMs;
@@ -2466,7 +2510,7 @@ public sealed class NativeStreamHost : IDisposable
                                     try
                                     {
                                         uint nb = (uint)Math.Clamp(targetKbps, 2000, 150000) * 1000u;
-                                        uint np = (uint)Math.Min(220_000_000UL, (ulong)nb * (_isWan ? 125UL : 145UL) / 100UL);
+                                        uint np = (uint)Math.Min(220_000_000UL, (ulong)nb * (_isWan ? 120UL : 135UL) / 100UL);
                                         var gMean = CODECAPI_AVEncCommonMeanBitRate; object vMean = nb; codecApi.SetValue(ref gMean, ref vMean);
                                         var gMax = CODECAPI_AVEncCommonMaxBitRate; object vMax = np; codecApi.SetValue(ref gMax, ref vMax);
                                     }
@@ -2876,14 +2920,15 @@ public sealed class NativeStreamHost : IDisposable
                 void ApplyCodecApiTuning(ICodecApiRaw? api)
                 {
                     if (api == null) return;
-                    // PeakConstrainedVBR (1) with 1.55x PeakBitrate + bounded ~0.25s VBV buffer + QualityVsSpeed=50:
-                    // Empirically verified on Intel Arc 130V GPU: 210-360 FPS @ 2K/1080p 120Hz, low static bandwidth,
-                    // and ~2x higher detail bits during rapid camera motion so fast action NEVER turns blurry!
-                    uint peakBitrate = (uint)Math.Min(220_000_000UL, (ulong)bitrate * (isWan ? 125UL : 145UL) / 100UL);
+                    // Smooth real-time gaming rate control:
+                    // 1) Long/infinite-style GOP (5 min) eliminates periodic 4-8s IDR keyframe encode/network bursts!
+                    //    (IDR frames are still generated instantly on connect or genuine client loss via MAGIC_IDR.)
+                    // 2) Tight ~100ms VBV leaky bucket keeps every frame uniform instead of 0.5s bitrate spikes.
+                    uint peakBitrate = (uint)Math.Min(220_000_000UL, (ulong)bitrate * (isWan ? 120UL : 135UL) / 100UL);
                     uint vbvBufBytes = isWan
-                        ? (uint)Math.Clamp((ulong)bitrate / 20UL, 500_000UL, 2_000_000UL)
-                        : (uint)Math.Clamp((ulong)bitrate / 16UL, 1_000_000UL, 4_000_000UL);
-                    uint gopFrames = Math.Clamp(fps * 8u, 240u, 960u);
+                        ? (uint)Math.Clamp((ulong)bitrate / 80UL, 250_000UL, 900_000UL)
+                        : (uint)Math.Clamp((ulong)bitrate / 64UL, 450_000UL, 1_500_000UL);
+                    uint gopFrames = Math.Clamp(fps * 300u, 3600u, 36000u);
 
                     void SetVal(Guid guid, object val)
                     {

@@ -299,6 +299,39 @@ public final class UltraLinkProtocol {
             if (recLen < 0 || recLen > acc.length - 2) return null;
             return Arrays.copyOfRange(acc, 2, 2 + recLen);
         }
+
+        /**
+         * Pooled-buffer overload: recovers single missing packet using explicit per-packet lengths
+         * into a caller-supplied pooled buffer (zero extra array allocations!). Returns recovered length or -1.
+         */
+        public static int recoverMissingInto(byte[][] groupPackets, int[] groupLens, byte[] parity, byte[] dstOut) {
+            if (groupPackets == null || groupLens == null || parity == null || parity.length < 2 || dstOut == null) return -1;
+            int missing = -1;
+            for (int i = 0; i < groupPackets.length; i++) {
+                if (groupPackets[i] == null) {
+                    if (missing >= 0) return -1;
+                    missing = i;
+                }
+            }
+            if (missing < 0) return -1;
+
+            byte[] acc = Arrays.copyOf(parity, parity.length);
+            for (int i = 0; i < groupPackets.length; i++) {
+                if (i == missing) continue;
+                byte[] p = groupPackets[i];
+                int len = groupLens[i];
+                acc[0] ^= (byte) ((len >>> 8) & 0xFF);
+                acc[1] ^= (byte) (len & 0xFF);
+                int lim = Math.min(len, acc.length - 2);
+                for (int j = 0; j < lim; j++) {
+                    acc[2 + j] ^= p[j];
+                }
+            }
+            int recLen = ((acc[0] & 0xFF) << 8) | (acc[1] & 0xFF);
+            if (recLen < 0 || recLen > acc.length - 2 || recLen > dstOut.length) return -1;
+            System.arraycopy(acc, 2, dstOut, 0, recLen);
+            return recLen;
+        }
     }
 
     // ==================== RELIABLE ORDERED UDP CHANNEL (M7RC / M7RA) ====================

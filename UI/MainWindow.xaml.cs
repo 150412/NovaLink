@@ -139,7 +139,11 @@ public partial class MainWindow : Window
         _statusTimer.Start();
 
         _p2pPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
-        _p2pPollTimer.Tick += async (_, _) => await PollWanStatusAsync();
+        _p2pPollTimer.Tick += async (_, _) =>
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized || _sunshine.IsClientStreaming) return;
+            await PollWanStatusAsync();
+        };
         _p2pPollTimer.Start();
 
         UpdateStatusPills();
