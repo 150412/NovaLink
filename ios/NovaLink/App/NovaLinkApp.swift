@@ -34,6 +34,7 @@ public final class AppStore: ObservableObject {
     @Published public var vddLockMode: Int { didSet { UserDefaults.standard.set(vddLockMode, forKey: "nl_vdd_lock_mode") } } // 0=自动等比4K, 1=手机原生, 2=自定义
     @Published public var customVddWidth: Int { didSet { UserDefaults.standard.set(customVddWidth, forKey: "nl_custom_vdd_w") } }
     @Published public var customVddHeight: Int { didSet { UserDefaults.standard.set(customVddHeight, forKey: "nl_custom_vdd_h") } }
+    @Published public var preferredHostDpiScale: Int { didSet { UserDefaults.standard.set(preferredHostDpiScale, forKey: "nl_pref_host_dpi") } } // 0=自动, 100..250=用户指定缩放
     @Published public var inputMode: TouchControlMode { didSet { UserDefaults.standard.set(inputMode.rawValue, forKey: "nl_input_mode") } }
     @Published public var scaleMode: VideoScaleMode { didSet { UserDefaults.standard.set(scaleMode.rawValue, forKey: "nl_scale_mode") } }
     @Published public var avoidCutout: Bool { didSet { UserDefaults.standard.set(avoidCutout, forKey: "nl_avoid_cutout") } }
@@ -109,6 +110,8 @@ public final class AppStore: ObservableObject {
         self.vddLockMode = max(0, min(2, ud.object(forKey: "nl_vdd_lock_mode") as? Int ?? 0))
         self.customVddWidth = AppConstants.align8Width(ud.object(forKey: "nl_custom_vdd_w") as? Int ?? def4k.width)
         self.customVddHeight = AppConstants.align8Height(ud.object(forKey: "nl_custom_vdd_h") as? Int ?? def4k.height)
+        let savedDpi = ud.object(forKey: "nl_pref_host_dpi") as? Int ?? 0
+        self.preferredHostDpiScale = (savedDpi >= 100 && savedDpi <= 250) ? savedDpi : 0
         self.inputMode = TouchControlMode(rawValue: ud.object(forKey: "nl_input_mode") as? Int ?? 1) ?? .trackpad
         self.scaleMode = VideoScaleMode(rawValue: ud.object(forKey: "nl_scale_mode") as? Int ?? 0) ?? .stretchFill
         self.avoidCutout = ud.object(forKey: "nl_avoid_cutout") as? Bool ?? false

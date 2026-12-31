@@ -530,7 +530,8 @@ public static class VirtualDisplayManager
         int phoneNativeH,
         Action<string> log,
         CancellationToken ct = default,
-        bool enableHdr = false)
+        bool enableHdr = false,
+        int preferredDpiPercent = 0)
     {
         await AutoVddLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -559,6 +560,23 @@ public static class VirtualDisplayManager
                 (baseW, baseH, 120)
             };
 
+            async Task<int> ApplyTargetDpiAsync(string devName, bool waitSettle)
+            {
+                int targetDpi = (preferredDpiPercent >= 100 && preferredDpiPercent <= 250)
+                    ? preferredDpiPercent
+                    : ComputeRecommendedVirtualDpiPercent(targetW, targetH, baseW, baseH);
+                TrySetDisplayDpiScale(devName, targetDpi, out int appliedPct, log);
+                if (waitSettle)
+                {
+                    try { await Task.Delay(260, ct).ConfigureAwait(false); } catch { }
+                    if (!TryGetDisplayDpiScale(devName, out int verifiedPct) || Math.Abs(verifiedPct - appliedPct) > 5)
+                    {
+                        TrySetDisplayDpiScale(devName, targetDpi, out appliedPct, log);
+                    }
+                }
+                return appliedPct;
+            }
+
             var status = InspectStatus();
             if (status.HasActiveMttVdd && !string.IsNullOrEmpty(status.ActiveVirtualDisplayName))
             {
@@ -567,10 +585,9 @@ public static class VirtualDisplayManager
                 {
                     bool applied = ApplyDisplayMode(dev, targetW, targetH, targetHz)
                                    || ApplyDisplayMode(dev, targetW, targetH, 60);
-                    int recDpi = ComputeRecommendedVirtualDpiPercent(targetW, targetH, baseW, baseH);
-                    TrySetDisplayDpiScale(dev, recDpi, log);
+                    int appliedDpi = await ApplyTargetDpiAsync(dev, waitSettle: false).ConfigureAwait(false);
                     if (enableHdr) TrySetDisplayHdrState(dev, true, log);
-                    log($"[自动虚拟屏] 已瞬时锁定虚拟屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, DPI={recDpi}%, HDR={enableHdr}, applied={applied})");
+                    log($"[自动虚拟屏] 已瞬时锁定虚拟屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, DPI={appliedDpi}%, HDR={enableHdr}, applied={applied})");
                     return (true, false, dev);
                 }
 
@@ -584,8 +601,7 @@ public static class VirtualDisplayManager
                     var after = InspectStatus();
                     if (after.HasActiveMttVdd)
                     {
-                        int recDpi = ComputeRecommendedVirtualDpiPercent(targetW, targetH, baseW, baseH);
-                        TrySetDisplayDpiScale(after.ActiveVirtualDisplayName, recDpi, log);
+                        await ApplyTargetDpiAsync(after.ActiveVirtualDisplayName, waitSettle: true).ConfigureAwait(false);
                         if (enableHdr) TrySetDisplayHdrState(after.ActiveVirtualDisplayName, true, log);
                     }
                     return (after.HasActiveMttVdd, true, after.ActiveVirtualDisplayName);
@@ -604,10 +620,9 @@ public static class VirtualDisplayManager
                 var after = InspectStatus();
                 if (after.HasActiveMttVdd)
                 {
-                    int recDpi = ComputeRecommendedVirtualDpiPercent(targetW, targetH, baseW, baseH);
-                    TrySetDisplayDpiScale(after.ActiveVirtualDisplayName, recDpi, log);
+                    int appliedDpi = await ApplyTargetDpiAsync(after.ActiveVirtualDisplayName, waitSettle: true).ConfigureAwait(false);
                     if (enableHdr) TrySetDisplayHdrState(after.ActiveVirtualDisplayName, true, log);
-                    log($"[自动虚拟屏] 虚拟屏开启成功并已锁定分辨率: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode}, DPI={recDpi}%)");
+                    log($"[自动虚拟屏] 虚拟屏开启成功并已锁定分辨率: {after.ActiveVirtualDisplayName} ({after.ActiveVirtualMode}, DPI={appliedDpi}%)");
                     return (true, true, after.ActiveVirtualDisplayName);
                 }
             }

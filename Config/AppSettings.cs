@@ -111,6 +111,9 @@ public sealed class AppSettings
     public string LockedVirtualDisplayPreset { get; set; } = "auto_4k"; // auto_4k | native | custom
     public int CustomVirtualWidth { get; set; } = 3840;
     public int CustomVirtualHeight { get; set; } = 2160;
+    public int PreferredVirtualDpiScale { get; set; } = 0; // 0 = auto Retina DPI, 100..250 = persisted host DPI scale
+    public int RemoteViewerPreferredDpiScale { get; set; } = 0; // 0 = auto, 100..250 = persisted PC-to-PC viewer DPI scale
+    public string RemoteViewerScaleMode { get; set; } = "fill"; // fill | crop | fit
     public bool UseVirtualDisplay { get; set; } = true;
     /// <summary>
     /// "virtual_active" (ensure_active — keeps physical screen lit, recommended!),

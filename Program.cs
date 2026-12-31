@@ -1612,7 +1612,7 @@ public static class Program
             }
         }
 
-        // CHECK 7G: Host DisplayConfig DPI Query verification (read-only, non-disruptive)
+        // CHECK 7G: Host DisplayConfig DPI Query + DPI Preference Persistence verification
         {
             var dispSt = VirtualDisplayManager.InspectStatus();
             var primary = dispSt.AllOutputs.FirstOrDefault(o => o.IsAttached && o.IsPrimary)
@@ -1622,7 +1622,16 @@ public static class Program
                 bool dpiOk = VirtualDisplayManager.TryGetDisplayDpiScale(primary.DeviceName, out int curDpi);
                 if (!dpiOk || curDpi < 100 || curDpi > 500)
                     throw new InvalidOperationException($"CHECK 7G FAIL: TryGetDisplayDpiScale({primary.DeviceName}) returned ok={dpiOk}, dpi={curDpi}");
-                Log($"CHECK 7G PASS: DisplayConfig live DPI query OK ({primary.DeviceName} = {curDpi}%)");
+                settings.Current.PreferredVirtualDpiScale = 175;
+                settings.Current.RemoteViewerPreferredDpiScale = 125;
+                settings.Current.RemoteViewerScaleMode = "crop";
+                settings.Save();
+                var reloadedStore = new SettingsStore(tempSettingsDir);
+                if (reloadedStore.Current.PreferredVirtualDpiScale != 175
+                    || reloadedStore.Current.RemoteViewerPreferredDpiScale != 125
+                    || reloadedStore.Current.RemoteViewerScaleMode != "crop")
+                    throw new InvalidOperationException("CHECK 7G FAIL: DPI/ScaleMode settings persistence round-trip failed!");
+                Log($"CHECK 7G PASS: DisplayConfig live DPI query ({primary.DeviceName}={curDpi}%) + DPI/ScaleMode persistence round-trip OK");
             }
         }
 

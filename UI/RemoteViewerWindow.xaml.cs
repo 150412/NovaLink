@@ -212,6 +212,7 @@ public partial class RemoteViewerWindow : Window
     private string _resMode = "auto";      // auto | 4k | 2k | 1080p | 720p
     private string _scaleMode = "fill";    // fill | crop | fit
     private int _hostDpiScale = 100;       // 100 | 125 | 150 | 175 | 200 | 250
+    private int _preferredDpiScale = 0;    // 0 = auto, 100..250 = persisted preference
     private bool _localAudioEnabled = true;
     private bool _hostMuted;
     private bool _privacyEnabled;
@@ -303,6 +304,15 @@ public partial class RemoteViewerWindow : Window
             _hdrEnabled = _settings.Current.EnableHdr;
             _chroma444Enabled = _settings.Current.EnableTrueColor444;
             _targetFps = Math.Clamp(_settings.Current.DefaultFps, 30, 120);
+            if (_settings.Current.RemoteViewerPreferredDpiScale >= 100 && _settings.Current.RemoteViewerPreferredDpiScale <= 250)
+            {
+                _preferredDpiScale = _settings.Current.RemoteViewerPreferredDpiScale;
+                _hostDpiScale = _preferredDpiScale;
+            }
+            if (_settings.Current.RemoteViewerScaleMode is "fill" or "crop" or "fit")
+            {
+                _scaleMode = _settings.Current.RemoteViewerScaleMode;
+            }
             TxtCustomVddW.Text = Math.Clamp(_settings.Current.CustomVirtualWidth, 640, 4096).ToString();
             TxtCustomVddH.Text = Math.Clamp(_settings.Current.CustomVirtualHeight, 360, 2160).ToString();
         }
@@ -699,6 +709,7 @@ public partial class RemoteViewerWindow : Window
                     phoneW = lockDispW,
                     phoneH = lockDispH,
                     hdr = _hdrEnabled,
+                    dpiScale = _preferredDpiScale,
                     clientName = $"PC-{Environment.MachineName}",
                     clientId = $"pc_{Environment.MachineName.ToLowerInvariant()}",
                     os = "Windows",
@@ -1218,6 +1229,11 @@ public partial class RemoteViewerWindow : Window
         if (sender is System.Windows.Controls.Button b && b.Tag is string tag)
         {
             ApplyScaleMode(tag, showToast: false);
+            if (_settings != null)
+            {
+                _settings.Current.RemoteViewerScaleMode = _scaleMode;
+                _settings.Save();
+            }
         }
     }
 
@@ -1279,6 +1295,12 @@ public partial class RemoteViewerWindow : Window
     {
         if (sender is not System.Windows.Controls.Button b || b.Tag is not string s || !int.TryParse(s, out int scale)) return;
         _hostDpiScale = Math.Clamp(scale, 100, 250);
+        _preferredDpiScale = _hostDpiScale;
+        if (_settings != null)
+        {
+            _settings.Current.RemoteViewerPreferredDpiScale = _preferredDpiScale;
+            _settings.Save();
+        }
         RefreshOptionChipVisuals();
         if (!_connected) return;
         _ = Task.Run(async () =>
@@ -1295,6 +1317,12 @@ public partial class RemoteViewerWindow : Window
                         _ = Dispatcher.BeginInvoke(() =>
                         {
                             _hostDpiScale = applied;
+                            _preferredDpiScale = applied;
+                            if (_settings != null)
+                            {
+                                _settings.Current.RemoteViewerPreferredDpiScale = applied;
+                                _settings.Save();
+                            }
                             RefreshOptionChipVisuals();
                         });
                     }
@@ -1435,6 +1463,7 @@ public partial class RemoteViewerWindow : Window
                 phoneW = dispW,
                 phoneH = dispH,
                 hdr = _hdrEnabled,
+                dpiScale = _preferredDpiScale,
                 clientName = $"PC-{Environment.MachineName}",
                 os = "Windows",
                 version = AppSettings.AppVersionString

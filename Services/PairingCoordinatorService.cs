@@ -25,6 +25,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
     private long _vddAutoCloseDeadlineTickMs;
     private CancellationTokenSource? _vddOrphanWatchCts;
     private volatile bool _vddOpenedForRemoteSession;
+    private long _dpiChangeGeneration;
 
     // Two-way clipboard sync state (lock-free Win32 sequence fast-path; zero UI-thread stall while gaming!)
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -253,7 +254,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             }
             CancelPendingVddAutoClose();
             CancelVddOrphanWatch();
-            int w = 2560, h = 1440, hz = 120, pw = 2560, ph = 1440;
+            int w = 2560, h = 1440, hz = 120, pw = 2560, ph = 1440, reqDpi = 0;
             bool enableHdr = false;
             string clientName = "Mobile";
             string clientId = "";
@@ -270,6 +271,8 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     if (r.TryGetProperty("fps", out var fEl) && fEl.GetInt32() >= 30) hz = Math.Clamp(fEl.GetInt32(), 30, 120);
                     if (r.TryGetProperty("phoneW", out var pwEl) && pwEl.GetInt32() >= 640) pw = pwEl.GetInt32(); else pw = w;
                     if (r.TryGetProperty("phoneH", out var phEl) && phEl.GetInt32() >= 360) ph = phEl.GetInt32(); else ph = h;
+                    if (r.TryGetProperty("dpiScale", out var dpiEl) && dpiEl.TryGetInt32(out int dv) && dv >= 100)
+                        reqDpi = Math.Clamp(dv, 100, 250);
                     bool autoAspect4k = r.TryGetProperty("autoAspect4k", out var a4El) && a4El.ValueKind == JsonValueKind.True;
                     if (autoAspect4k && pw >= 640 && ph >= 360)
                     {
@@ -285,10 +288,20 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             }
             catch { }
 
+            if (reqDpi >= 100 && _settings.Current.PreferredVirtualDpiScale != reqDpi)
+            {
+                _settings.Current.PreferredVirtualDpiScale = reqDpi;
+                _settings.Save();
+            }
+            int effDpi = reqDpi >= 100
+                ? reqDpi
+                : (_settings.Current.PreferredVirtualDpiScale >= 100 ? Math.Clamp(_settings.Current.PreferredVirtualDpiScale, 100, 250) : 0);
+            long dpiGen = Interlocked.Increment(ref _dpiChangeGeneration);
+
             _sunshine.ActiveClientLabel = clientName;
             RecordClientDevice(clientId, clientName, clientOs, clientVer, remoteIp);
             var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
-                _extractor.VddDir, w, h, hz, pw, ph, _log, default, enableHdr).ConfigureAwait(false);
+                _extractor.VddDir, w, h, hz, pw, ph, _log, default, enableHdr, effDpi).ConfigureAwait(false);
             if (active)
             {
                 _vddOpenedForRemoteSession = true;
@@ -299,10 +312,19 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     _settings.Save();
                     await _sunshine.RestartAsync().ConfigureAwait(false);
                 }
+                if (effDpi >= 100 && !string.IsNullOrEmpty(devName))
+                    SchedulePostSettleDpiGuard(devName, effDpi, dpiGen);
                 ArmVddOrphanWatch(TimeSpan.FromSeconds(50));
                 VirtualDisplayStateChanged?.Invoke();
             }
-            return JsonResp(200, new { ok = true, virtualDisplayActive = active, freshlyActivated, deviceName = devName, width = w, height = h, fps = hz });
+            else if (effDpi >= 100)
+            {
+                string physDev = ResolveTargetDpiDevice(VirtualDisplayManager.InspectStatus(), "");
+                if (!string.IsNullOrEmpty(physDev))
+                    VirtualDisplayManager.TrySetDisplayDpiScale(physDev, effDpi, _log);
+            }
+            int appliedDpi = (!string.IsNullOrEmpty(devName) && VirtualDisplayManager.TryGetDisplayDpiScale(devName, out int adp)) ? adp : (effDpi >= 100 ? effDpi : 100);
+            return JsonResp(200, new { ok = true, virtualDisplayActive = active, freshlyActivated, deviceName = devName, width = w, height = h, fps = hz, dpiScale = appliedDpi });
         }
 
         if (routeOnly == "/api/v1/release-display")
@@ -383,7 +405,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return JsonResp(404, new { ok = false, error = "未找到活动显示器" });
             }
+            Interlocked.Increment(ref _dpiChangeGeneration);
             bool ok = VirtualDisplayManager.TrySetDisplayDpiScale(targetDev, reqScale, out int appliedPct, _log);
+            if (ok)
+            {
+                _settings.Current.PreferredVirtualDpiScale = appliedPct;
+                _settings.Save();
+            }
             return JsonResp(ok ? 200 : 500, new { ok, scale = appliedPct, deviceName = targetDev });
         }
 
@@ -1358,11 +1386,21 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             int hz = req.Fps >= 30 ? req.Fps : 60;
             int pw = req.PhoneW >= 640 ? req.PhoneW : w;
             int ph = req.PhoneH >= 480 ? req.PhoneH : h;
+            int reqDpi = req.DpiScale >= 100 ? Math.Clamp(req.DpiScale, 100, 250) : 0;
+            if (reqDpi >= 100 && _settings.Current.PreferredVirtualDpiScale != reqDpi)
+            {
+                _settings.Current.PreferredVirtualDpiScale = reqDpi;
+                _settings.Save();
+            }
+            int effDpi = reqDpi >= 100
+                ? reqDpi
+                : (_settings.Current.PreferredVirtualDpiScale >= 100 ? Math.Clamp(_settings.Current.PreferredVirtualDpiScale, 100, 250) : 0);
+            long dpiGen = Interlocked.Increment(ref _dpiChangeGeneration);
 
-            _log($"[自动虚拟屏] 收到客户端 ({req.ClientName ?? "Mobile"} @ {ctx.Connection.RemoteIpAddress}) 虚拟屏锁定请求: {w}×{h}@{hz}Hz (HDR={req.Hdr})");
+            _log($"[自动虚拟屏] 收到客户端 ({req.ClientName ?? "Mobile"} @ {ctx.Connection.RemoteIpAddress}) 虚拟屏锁定请求: {w}×{h}@{hz}Hz (HDR={req.Hdr}, DPI={(effDpi >= 100 ? effDpi + "%" : "auto")})");
 
             var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
-                _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted, req.Hdr);
+                _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted, req.Hdr, effDpi);
 
             bool reloadedSunshine = false;
             if (active)
@@ -1385,10 +1423,19 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                     await _sunshine.RestartAsync(ctx.RequestAborted);
                     reloadedSunshine = true;
                 }
+                if (effDpi >= 100 && !string.IsNullOrEmpty(devName))
+                    SchedulePostSettleDpiGuard(devName, effDpi, dpiGen);
                 ArmVddOrphanWatch(TimeSpan.FromSeconds(50));
                 VirtualDisplayStateChanged?.Invoke();
             }
+            else if (effDpi >= 100)
+            {
+                string physDev = ResolveTargetDpiDevice(VirtualDisplayManager.InspectStatus(), "");
+                if (!string.IsNullOrEmpty(physDev))
+                    VirtualDisplayManager.TrySetDisplayDpiScale(physDev, effDpi, _log);
+            }
 
+            int appliedDpi = (!string.IsNullOrEmpty(devName) && VirtualDisplayManager.TryGetDisplayDpiScale(devName, out int adp)) ? adp : (effDpi >= 100 ? effDpi : 100);
             return Results.Json(new
             {
                 ok = true,
@@ -1398,7 +1445,8 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 deviceName = devName,
                 width = w,
                 height = h,
-                fps = hz
+                fps = hz,
+                dpiScale = appliedDpi
             });
         });
 
@@ -1512,7 +1560,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return Results.Json(new { ok = false, error = "未找到活动显示器" }, statusCode: 404);
             }
+            Interlocked.Increment(ref _dpiChangeGeneration);
             bool ok = VirtualDisplayManager.TrySetDisplayDpiScale(targetDev, reqScale, out int appliedPct, _log);
+            if (ok)
+            {
+                _settings.Current.PreferredVirtualDpiScale = appliedPct;
+                _settings.Save();
+            }
             return Results.Json(new { ok, scale = appliedPct, deviceName = targetDev }, statusCode: ok ? 200 : 500);
         });
 
@@ -2191,6 +2245,26 @@ h1 { font-size:22px; margin:0 0 6px; color:#0F172A; }
         return result;
     }
 
+    private void SchedulePostSettleDpiGuard(string devName, int targetDpi, long expectedGen)
+    {
+        _ = Task.Run(async () =>
+        {
+            foreach (int delayMs in new[] { 900, 1400 })
+            {
+                try { await Task.Delay(delayMs).ConfigureAwait(false); } catch { return; }
+                if (Volatile.Read(ref _dpiChangeGeneration) != expectedGen) return;
+                try
+                {
+                    if (VirtualDisplayManager.TryGetDisplayDpiScale(devName, out int curDpi) && Math.Abs(curDpi - targetDpi) > 5)
+                    {
+                        VirtualDisplayManager.TrySetDisplayDpiScale(devName, targetDpi, out _, _log);
+                    }
+                }
+                catch { }
+            }
+        });
+    }
+
     private string ResolveTargetDpiDevice(VirtualDisplayStatus vdd, string requestedDevice)
     {
         if (!string.IsNullOrWhiteSpace(requestedDevice))
@@ -2214,7 +2288,7 @@ h1 { font-size:22px; margin:0 0 6px; color:#0F172A; }
     private sealed record AutoPairRequest(string? Pin, string? ClientName, string? Auth, string? Os, string? Version);
     private sealed record DeviceHeartbeatRequest(string? DeviceId, string? Name, string? Os, string? Version, string? DeviceCode, string? Auth = null);
     private sealed record RemoteActionRequest(string? Action, string? Auth);
-    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null, string? ClientCertSha256 = null, string? ClientId = null, string? Os = null, string? Version = null, bool Hdr = false);
+    private sealed record PrepareDisplayRequest(int Width, int Height, int Fps, int PhoneW, int PhoneH, string? Auth, string? ClientName = null, string? ClientCertSha256 = null, string? ClientId = null, string? Os = null, string? Version = null, bool Hdr = false, int DpiScale = 0);
     private sealed record ReleaseDisplayRequest(string? Auth, string? Reason, string? ClientCertSha256 = null);
     private sealed record WolRequest(string? Mac, string? Auth);
     private sealed record TerminalExecRequest(string? Command, string? Auth);

@@ -201,6 +201,7 @@ public class StreamActivity extends Activity {
     private TextView lblCodecVal;
     private TextView lblDisplayDpiVal;
     private int hostDpiScale = 100;
+    private int preferredHostDpiScale = 0; // 0 = auto, 100..250 = persisted preference
     private boolean avoidCutout = false;
     private boolean lockHostOnExit = false;
     private boolean muteHostDuringStream = false;
@@ -497,8 +498,13 @@ public class StreamActivity extends Activity {
         applyQualityLevelParams(qualityLevel);
 
         useHevc = getIntent().getBooleanExtra(EXTRA_HEVC, sp.getBoolean("prefer_hevc", true));
-        // Always default to edge-to-edge fullscreen matching phone aspect ratio
-        scaleMode = SCALE_STRETCH_FILL;
+        scaleMode = Math.max(0, Math.min(2, sp.getInt("scale_mode", SCALE_STRETCH_FILL)));
+        preferredHostDpiScale = sp.getInt("preferred_host_dpi", 0);
+        if (preferredHostDpiScale >= 100 && preferredHostDpiScale <= 250) {
+            hostDpiScale = preferredHostDpiScale;
+        } else {
+            preferredHostDpiScale = 0;
+        }
         int rawInput = sp.getInt("input_mode", getIntent().getIntExtra(EXTRA_INPUT_MODE, INPUT_TRACKPAD));
         inputMode = (rawInput == INPUT_NATIVE_TOUCH) ? INPUT_NATIVE_TOUCH : INPUT_TRACKPAD;
         showHud = sp.getBoolean("show_hud", getIntent().getBooleanExtra(EXTRA_SHOW_HUD, true));
@@ -710,6 +716,7 @@ public class StreamActivity extends Activity {
             ed.putInt("vdd_lock_mode", vddLockMode);
             ed.putInt("custom_vdd_w", customVddWidth);
             ed.putInt("custom_vdd_h", customVddHeight);
+            ed.putInt("preferred_host_dpi", preferredHostDpiScale);
             ed.putBoolean("stream_hdr10", hdrEnabled);
             ed.putBoolean("stream_truecolor_444", trueColor444Enabled);
             ed.putString("stream_codec", preferredCodec);
@@ -3673,7 +3680,9 @@ public class StreamActivity extends Activity {
         }
         LiquidGlassDialog.showSingleChoice(this, true, "系统缩放", labels, checked, which -> {
             int targetScale = scales[which];
+            preferredHostDpiScale = targetScale;
             hostDpiScale = targetScale;
+            persistStreamPreferences(true);
             refreshAllPanelWidgets();
             applyHostDpiScaleAsync(targetScale);
         });
@@ -3702,7 +3711,9 @@ public class StreamActivity extends Activity {
                     int applied = obj.optInt("scale", scale);
                     if (applied >= 100 && applied <= 250) {
                         mainHandler.post(() -> {
+                            preferredHostDpiScale = applied;
                             hostDpiScale = applied;
+                            persistStreamPreferences();
                             refreshAllPanelWidgets();
                         });
                     }
@@ -4804,6 +4815,9 @@ public class StreamActivity extends Activity {
                 body.put("phoneW", phoneNativeW);
                 body.put("phoneH", phoneNativeH);
                 body.put("hdr", hdrEnabled);
+                if (preferredHostDpiScale >= 100 && preferredHostDpiScale <= 250) {
+                    body.put("dpiScale", preferredHostDpiScale);
+                }
                 String clientName = com.moonshinelink.app.net.ClientIdentity.getDeviceName();
                 String clientId = com.moonshinelink.app.net.ClientIdentity.getDeviceId(this);
                 body.put("clientName", clientName);

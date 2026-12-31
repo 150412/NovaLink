@@ -32,6 +32,7 @@ public final class NativeStreamClient {
         public var lockDisplayW: Int
         public var lockDisplayH: Int
         public var lockDisplayHz: Int
+        public var preferredHostDpiScale: Int
         public var preferHevc: Bool
         public var preferredCodec: String
         public var hdrEnabled: Bool
@@ -47,6 +48,7 @@ public final class NativeStreamClient {
             width: Int, height: Int, fps: Int, bitrateKbps: Int,
             phoneNativeW: Int, phoneNativeH: Int,
             lockDisplayW: Int = 0, lockDisplayH: Int = 0, lockDisplayHz: Int = 120,
+            preferredHostDpiScale: Int = 0,
             preferHevc: Bool, preferredCodec: String = "auto",
             hdrEnabled: Bool = false, chroma444Enabled: Bool = false,
             enableAudio: Bool, p2pSmartOpt: Bool,
@@ -62,6 +64,7 @@ public final class NativeStreamClient {
             self.lockDisplayW = lockDisplayW > 0 ? lockDisplayW : phoneNativeW
             self.lockDisplayH = lockDisplayH > 0 ? lockDisplayH : phoneNativeH
             self.lockDisplayHz = lockDisplayHz
+            self.preferredHostDpiScale = preferredHostDpiScale
             self.preferHevc = preferHevc
             self.preferredCodec = preferredCodec
             self.hdrEnabled = hdrEnabled
@@ -370,6 +373,7 @@ public final class NativeStreamClient {
                     "phoneW": options.phoneNativeW,
                     "phoneH": options.phoneNativeH,
                     "hdr": options.hdrEnabled,
+                    "dpiScale": options.preferredHostDpiScale,
                     "clientId": HostApiClient.clientDeviceId(),
                     "clientName": HostApiClient.clientDeviceName(),
                     "os": AppConstants.osName,

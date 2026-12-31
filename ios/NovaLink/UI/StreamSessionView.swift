@@ -1459,6 +1459,7 @@ public struct StreamSessionView: View {
                 "width": tw, "height": th, "fps": 120,
                 "phoneW": store.phoneNativeW, "phoneH": store.phoneNativeH,
                 "hdr": store.hdrEnabled,
+                "dpiScale": store.preferredHostDpiScale,
                 "clientName": HostApiClient.clientDeviceName(),
                 "os": AppConstants.osName, "version": AppConstants.appVersion
             ], timeoutMs: 8500)
@@ -1471,12 +1472,14 @@ public struct StreamSessionView: View {
     private func applyHostDpiScale(_ scale: Int) {
         let clamped = max(100, min(250, scale))
         hostDpiScale = clamped
+        store.preferredHostDpiScale = clamped
         Task {
             if let res = await client.callRpcAsync(path: "/api/v1/set-dpi", body: ["scale": clamped], timeoutMs: 4000),
                res.status == 200,
                let obj = try? JSONSerialization.jsonObject(with: res.body) as? [String: Any],
                let applied = obj["scale"] as? Int, applied >= 100 && applied <= 250 {
                 hostDpiScale = applied
+                store.preferredHostDpiScale = applied
             }
         }
     }
@@ -1505,11 +1508,15 @@ public struct StreamSessionView: View {
         let locked = store.resolvedLockedVirtualDisplay()
         let lockW = locked.width
         let lockH = locked.height
+        if store.preferredHostDpiScale >= 100 && store.preferredHostDpiScale <= 250 {
+            hostDpiScale = store.preferredHostDpiScale
+        }
 
         let opts = NativeStreamClient.StreamLaunchOptions(
             width: p.w, height: p.h, fps: p.fps, bitrateKbps: p.bitrateKbps,
             phoneNativeW: store.phoneNativeW, phoneNativeH: store.phoneNativeH,
             lockDisplayW: lockW, lockDisplayH: lockH, lockDisplayHz: 120,
+            preferredHostDpiScale: store.preferredHostDpiScale,
             preferHevc: store.preferHevc, preferredCodec: store.preferredCodec,
             hdrEnabled: store.hdrEnabled, chroma444Enabled: store.trueColor444Enabled,
             enableAudio: store.enableAudio,
