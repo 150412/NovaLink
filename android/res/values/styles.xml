@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="NovaWindowAnimations" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/page_slide_in_right</item>
+        <item name="android:activityOpenExitAnimation">@anim/page_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/page_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/page_slide_out_right</item>
+        <item name="android:taskOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:taskCloseExitAnimation">@anim/app_close_exit</item>
+    </style>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#06080E</item>
+        <item name="android:colorBackground">#06080E</item>
+        <item name="android:colorPrimary">#3B82F6</item>
+        <item name="android:colorPrimaryDark">#06080E</item>
+        <item name="android:colorAccent">#06B6D4</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/NovaWindowAnimations</item>
+    </style>
+
+    <style name="StreamTheme" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/NovaWindowAnimations</item>
+    </style>
+</resources>

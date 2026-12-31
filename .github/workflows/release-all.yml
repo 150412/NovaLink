@@ -1,0 +1,651 @@
+name: NovaLink Build & Release (Windows / Android / iOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（留空自动读取 MoonShineLink.csproj，如 2.2481.0086）'
+        required: false
+        default: ''
+        type: string
+      platforms:
+        description: '构建平台范围'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - windows-and-android
+          - android
+          - ios
+      publish_release:
+        description: '创建或更新 GitHub Release（推送 v* 标签时自动开启）'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'Release 标签名（留空默认 v<版本号>，如 v2.2481.0086）'
+        required: false
+        default: ''
+        type: string
+      update_release_notes:
+        description: '更新已有 Release 时，是否覆盖其 Release 说明为自动生成内容'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: '标记为预发布（Pre-release）'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: '新建 Release 时保存为草稿（Draft）'
+        required: false
+        default: false
+        type: boolean
+      macos_runner:
+        description: 'iOS 构建机标签（macos-26-intel 同样预装 Xcode 26.6 且避开 ARM64 排队拥堵）'
+        required: false
+        default: 'macos-26-intel'
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-latest
+          - macos-15-intel
+          - macos-15
+
+concurrency:
+  group: novalink-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve Version & Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_numeric: ${{ steps.meta.outputs.version_numeric }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+      build_android: ${{ steps.meta.outputs.build_android }}
+      build_windows: ${{ steps.meta.outputs.build_windows }}
+      build_ios: ${{ steps.meta.outputs.build_ios }}
+      macos_runner: ${{ steps.meta.outputs.macos_runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve build metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_MACOS_RUNNER: ${{ inputs.macos_runner }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          ref_type = os.environ.get("REF_TYPE", "")
+          ref_name = os.environ.get("REF_NAME", "")
+          input_version = os.environ.get("INPUT_VERSION", "").strip()
+          input_platforms = os.environ.get("INPUT_PLATFORMS", "all").strip() or "all"
+          input_publish = os.environ.get("INPUT_PUBLISH_RELEASE", "false").strip().lower() == "true"
+          input_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+          input_macos_runner = os.environ.get("INPUT_MACOS_RUNNER", "").strip() or "macos-26-intel"
+
+          allowed_macos_runners = {"macos-26-intel", "macos-latest", "macos-15-intel", "macos-15"}
+          if input_macos_runner not in allowed_macos_runners:
+              print(f"Unsupported macOS runner: {input_macos_runner!r}", file=sys.stderr)
+              sys.exit(1)
+
+          def detect_csproj_version():
+              tree = ET.parse("MoonShineLink.csproj")
+              root = tree.getroot()
+              for tag in ("InformationalVersion", "Version", "VersionPrefix"):
+                  elem = root.find(f".//{tag}")
+                  if elem is not None and elem.text and elem.text.strip():
+                      return elem.text.strip()
+              return ""
+
+          def detect_ios_version():
+              with open("ios/project.yml", "r", encoding="utf-8") as f:
+                  m = re.search(r'MARKETING_VERSION:\s*"?([^"\s]+)"?', f.read())
+                  return m.group(1).strip() if m else ""
+
+          if input_version:
+              version = input_version.lstrip("vV")
+          elif ref_type == "tag" and ref_name:
+              version = ref_name.lstrip("vV")
+          else:
+              version = detect_csproj_version() or detect_ios_version()
+
+          if not version or not re.fullmatch(r"[0-9A-Za-z._-]+", version):
+              print(f"Invalid resolved version: {version!r}", file=sys.stderr)
+              sys.exit(1)
+
+          nums = [min(int(x), 65535) for x in re.findall(r"\d+", version)[:4]]
+          while len(nums) < 4:
+              nums.append(0)
+          version_numeric = ".".join(str(x) for x in nums)
+
+          if ref_type == "tag" and ref_name:
+              release_tag = ref_name
+          elif input_tag:
+              release_tag = input_tag
+          else:
+              release_tag = f"v{version}"
+
+          if not re.fullmatch(r"[0-9A-Za-z._/+:-]+", release_tag):
+              print(f"Invalid release tag: {release_tag!r}", file=sys.stderr)
+              sys.exit(1)
+
+          should_release = (event_name == "push" and ref_type == "tag") or input_publish
+          platforms = "all" if (event_name == "push" and ref_type == "tag") else input_platforms
+
+          build_android = platforms in ("all", "windows-and-android", "android")
+          build_windows = platforms in ("all", "windows-and-android")
+          build_ios = platforms in ("all", "ios")
+
+          outputs = {
+              "version": version,
+              "version_numeric": version_numeric,
+              "release_tag": release_tag,
+              "should_release": "true" if should_release else "false",
+              "build_android": "true" if build_android else "false",
+              "build_windows": "true" if build_windows else "false",
+              "build_ios": "true" if build_ios else "false",
+              "macos_runner": input_macos_runner,
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              for k, v in outputs.items():
+                  fh.write(f"{k}={v}\n")
+
+          summary = [
+              f"### NovaLink Build Plan (`v{version}`)",
+              "",
+              f"- **Version**: `{version}` (numeric `{version_numeric}`)",
+              f"- **Platforms**: Windows=`{outputs['build_windows']}`, Android=`{outputs['build_android']}`, iOS=`{outputs['build_ios']}` (runner: `{input_macos_runner}`)",
+              f"- **Publish GitHub Release**: `{outputs['should_release']}` (tag: `{release_tag}`)",
+              "",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(summary))
+
+          for k, v in outputs.items():
+              print(f"{k}={v}")
+          PY
+
+  build-android:
+    name: Build Android APK
+    needs: [prepare]
+    if: needs.prepare.outputs.build_android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK Platform 35 & Build Tools 35.0.0
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+
+          NEED_INSTALL=()
+          if [ ! -f "$SDK_DIR/platforms/android-35/android.jar" ]; then
+            NEED_INSTALL+=("platforms;android-35")
+          fi
+          if [ ! -x "$SDK_DIR/build-tools/35.0.0/aapt2" ]; then
+            NEED_INSTALL+=("build-tools;35.0.0")
+          fi
+
+          if [ "${#NEED_INSTALL[@]}" -gt 0 ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -z "$SDKMANAGER" ]; then
+              echo "sdkmanager not found under $SDK_DIR/cmdline-tools" >&2
+              exit 1
+            fi
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "${NEED_INSTALL[@]}"
+          else
+            echo "Android SDK Platform 35 & Build Tools 35.0.0 already installed."
+          fi
+
+      - name: Build and Sign Android APK
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./android/build-apk.sh
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Using repository signing keystore from GitHub Secrets."
+            KEYSTORE_FILE="$RUNNER_TEMP/novalink-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
+              echo "ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS secrets are required when ANDROID_KEYSTORE_BASE64 is set." >&2
+              exit 1
+            fi
+            export ANDROID_KEYSTORE_PATH="$KEYSTORE_FILE"
+            export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          else
+            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not configured; signing APK with auto-generated debug keystore."
+            unset ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+          fi
+
+          ./android/build-apk.sh --version "$APP_VERSION"
+          ls -lh "dist/NovaLink-${APP_VERSION}.apk"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/novalink-release.keystore"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaLink-${{ needs.prepare.outputs.version }}-Android-APK
+          path: dist/NovaLink-${{ needs.prepare.outputs.version }}.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows Installer (x64)
+    needs: [prepare, build-android]
+    if: needs.prepare.outputs.build_windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Download Android APK for Embedding
+        uses: actions/download-artifact@v8
+        with:
+          name: NovaLink-${{ needs.prepare.outputs.version }}-Android-APK
+          path: artifact-android
+
+      - name: Cache Virtual Display Driver Payload
+        uses: actions/cache@v5
+        with:
+          path: .cache/vdd
+          key: vdd-win64-26.12.3
+
+      - name: Stage Embedded Payloads (APK + Virtual Display Driver)
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path 'payload', '.cache/vdd' -Force | Out-Null
+
+          $apkSrc = Join-Path 'artifact-android' "NovaLink-$env:APP_VERSION.apk"
+          if (-not (Test-Path $apkSrc)) {
+            throw "Embedded Android APK not found: $apkSrc"
+          }
+          Copy-Item -Path $apkSrc -Destination 'payload/MoonShineLink-Android.apk' -Force
+          $apkLen = (Get-Item 'payload/MoonShineLink-Android.apk').Length
+          if ($apkLen -lt 100000) {
+            throw "Embedded Android APK looks truncated ($apkLen bytes)"
+          }
+          Write-Host "Staged payload/MoonShineLink-Android.apk ($apkLen bytes)"
+
+          $vddCache = '.cache/vdd/VirtualDisplayDriver-26.12.3-x64.zip'
+          $vddUrl = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip'
+          if (-not (Test-Path $vddCache) -or ((Get-Item $vddCache).Length -lt 10000)) {
+            Write-Host "Downloading Virtual Display Driver from $vddUrl ..."
+            curl.exe -fsSL --retry 4 --retry-delay 3 -o $vddCache $vddUrl
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download Virtual Display Driver (exit $LASTEXITCODE)" }
+          } else {
+            Write-Host "Using cached Virtual Display Driver: $vddCache"
+          }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $vddCache).Path)
+          try {
+            $hasInf = $zip.Entries | Where-Object { $_.FullName -match 'MttVDD\.inf$' }
+            if (-not $hasInf) { throw 'Downloaded Virtual Display Driver zip does not contain MttVDD.inf' }
+          } finally {
+            $zip.Dispose()
+          }
+          Copy-Item -Path $vddCache -Destination 'payload/vdd-win64.zip' -Force
+          Write-Host "Staged payload/vdd-win64.zip ($((Get-Item 'payload/vdd-win64.zip').Length) bytes)"
+
+      - name: Ensure Inno Setup 6 (ISCC.exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          )
+          $found = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          if (-not $found) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $found = $cmd.Source }
+          }
+          if (-not $found) {
+            Write-Host 'Installing Inno Setup 6 via Chocolatey...'
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed with exit $LASTEXITCODE" }
+            $found = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+            if (-not $found) {
+              $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+              if ($cmd) { $found = $cmd.Source }
+            }
+          }
+          if (-not $found) { throw 'ISCC.exe still not found after installation.' }
+          Write-Host "Found ISCC: $found"
+
+      - name: Publish Windows App and Build Installer EXE
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_VERSION_NUMERIC: ${{ needs.prepare.outputs.version_numeric }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 `
+            -Version $env:APP_VERSION `
+            -NumericVersion $env:APP_VERSION_NUMERIC `
+            -SkipDesktopCopy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setupPath = "dist/NovaLink-$env:APP_VERSION-Setup.exe"
+          if (-not (Test-Path $setupPath)) {
+            throw "Expected installer missing: $setupPath"
+          }
+          Get-Item $setupPath | Format-Table Name, Length, LastWriteTime
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaLink-${{ needs.prepare.outputs.version }}-Windows-Setup
+          path: dist/NovaLink-${{ needs.prepare.outputs.version }}-Setup.exe
+          retention-days: 30
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS IPA (ARM64)
+    needs: [prepare]
+    if: needs.prepare.outputs.build_ios == 'true'
+    runs-on: ${{ needs.prepare.outputs.macos_runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build and Package iOS IPA
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          set -euo pipefail
+          cd ios
+          xcodebuild -version
+
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            mkdir -p /tmp/xg
+            if curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip" -o /tmp/xg/xcodegen.zip; then
+              unzip -qo /tmp/xg/xcodegen.zip -d /tmp/xg
+              XCODEGEN_BIN="$(find /tmp/xg -name xcodegen -type f | head -n 1 || true)"
+              if [ -n "$XCODEGEN_BIN" ]; then
+                chmod +x "$XCODEGEN_BIN"
+              fi
+            fi
+            if [ -z "${XCODEGEN_BIN:-}" ] || [ ! -x "${XCODEGEN_BIN:-}" ]; then
+              brew install xcodegen
+              XCODEGEN_BIN="$(command -v xcodegen)"
+            fi
+          else
+            XCODEGEN_BIN="$(command -v xcodegen)"
+          fi
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" NovaLink/Info.plist
+          "$XCODEGEN_BIN" generate --spec project.yml
+
+          xcodebuild \
+            -project NovaLink.xcodeproj \
+            -scheme NovaLink \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            MARKETING_VERSION="$APP_VERSION" \
+            build
+
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/NovaLink.app"
+          test -d "$APP_PATH"
+          codesign --force --deep --sign - "$APP_PATH"
+
+          IPA_NAME="NovaLink-iOS-v${APP_VERSION}.ipa"
+          rm -rf build/Payload "build/${IPA_NAME}"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry "${IPA_NAME}" Payload)
+          ls -lh "build/${IPA_NAME}"
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaLink-iOS-v${{ needs.prepare.outputs.version }}-IPA
+          path: ios/build/NovaLink-iOS-v${{ needs.prepare.outputs.version }}.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+  publish-release:
+    name: Checksums & GitHub Release
+    needs: [prepare, build-android, build-windows, build-ios]
+    if: >-
+      !failure() && !cancelled() &&
+      needs.prepare.result == 'success' &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
+      (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Compute Checksums & Build Release Notes
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          SHOULD_RELEASE: ${{ needs.prepare.outputs.should_release }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ls -la release-assets
+
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          assets_dir = Path("release-assets")
+          version = os.environ["APP_VERSION"]
+          release_tag = os.environ["RELEASE_TAG"]
+          should_release = os.environ["SHOULD_RELEASE"] == "true"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+
+          files = sorted(
+              [p for p in assets_dir.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"],
+              key=lambda p: (
+                  0 if p.suffix.lower() == ".exe" else
+                  1 if p.suffix.lower() == ".apk" else
+                  2 if p.suffix.lower() == ".ipa" else 3,
+                  p.name,
+              ),
+          )
+          if not files:
+              raise SystemExit("No release assets found to process.")
+
+          def platform_label(name: str) -> str:
+              low = name.lower()
+              if low.endswith(".exe"):
+                  return "**Windows (x64 Installer)**"
+              if low.endswith(".apk"):
+                  return "**Android (APK, SDK 26+)**"
+              if low.endswith(".ipa"):
+                  return "**iOS (ARM64 IPA, iOS 16+)**"
+              return name
+
+          checksum_lines = []
+          table_lines = [
+              "### Downloads / 安装包下载",
+              "| Platform | File | Size | SHA-256 |",
+              "| :--- | :--- | ---: | :--- |",
+          ]
+
+          for p in files:
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              digest = h.hexdigest()
+              size_mb = p.stat().st_size / (1024 * 1024)
+              checksum_lines.append(f"{digest}  {p.name}")
+              table_lines.append(
+                  f"| {platform_label(p.name)} | `{p.name}` | {size_mb:.2f} MB | `{digest}` |"
+              )
+
+          (assets_dir / "SHA256SUMS.txt").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+
+          auto_changelog = ""
+          if should_release:
+              proc = subprocess.run(
+                  [
+                      "gh", "api", f"repos/{repo}/releases/generate-notes",
+                      "-f", f"tag_name={release_tag}",
+                      "-f", f"target_commitish={sha}",
+                  ],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode == 0:
+                  try:
+                      auto_changelog = json.loads(proc.stdout).get("body", "").strip()
+                  except Exception:
+                      auto_changelog = ""
+
+          notes_parts = [f"## NovaLink {release_tag}", ""]
+          if auto_changelog:
+              notes_parts.extend([auto_changelog, ""])
+          notes_parts.extend(table_lines)
+          notes_parts.append("")
+          notes_text = "\n".join(notes_parts)
+
+          Path("release-notes.md").write_text(notes_text, encoding="utf-8")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(table_lines) + "\n\n")
+          PY
+
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Upload Checksums Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaLink-${{ needs.prepare.outputs.version }}-Checksums
+          path: release-assets/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Create or Update GitHub Release
+        if: needs.prepare.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          UPDATE_NOTES: ${{ inputs.update_release_notes }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+          IS_DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ASSETS=(release-assets/*)
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading/replacing assets with --clobber..."
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            if [ "${UPDATE_NOTES:-false}" = "true" ]; then
+              echo "Updating existing Release notes as requested..."
+              gh release edit "$RELEASE_TAG" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
+            else
+              echo "Preserved existing Release notes (enable update_release_notes to overwrite)."
+            fi
+            ACTION_LABEL="Updated existing Release"
+          else
+            echo "Creating new Release $RELEASE_TAG..."
+            CREATE_ARGS=(
+              release create "$RELEASE_TAG"
+              "${ASSETS[@]}"
+              --repo "$GITHUB_REPOSITORY"
+              --title "NovaLink ${RELEASE_TAG}"
+              --notes-file release-notes.md
+            )
+            if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+              CREATE_ARGS+=(--target "$GITHUB_SHA")
+            fi
+            if [ "${IS_PRERELEASE:-false}" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            if [ "${IS_DRAFT:-false}" = "true" ]; then
+              CREATE_ARGS+=(--draft)
+            fi
+            gh "${CREATE_ARGS[@]}"
+            ACTION_LABEL="Created new Release"
+          fi
+
+          RELEASE_URL="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
+          echo "${ACTION_LABEL}: ${RELEASE_URL}"
+          {
+            echo "### GitHub Release"
+            echo ""
+            echo "- **Status**: ${ACTION_LABEL}"
+            echo "- **URL**: ${RELEASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

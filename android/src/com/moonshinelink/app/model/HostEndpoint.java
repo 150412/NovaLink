@@ -1,0 +1,156 @@
+package com.moonshinelink.app.model;
+
+import android.net.Uri;
+
+import com.moonshinelink.app.net.UltraLinkProtocol;
+
+import org.json.JSONObject;
+
+import java.io.Serializable;
+
+public class HostEndpoint implements Serializable {
+    public String hostName = "Windows PC";
+    public String deviceId = "";
+    public String lanIp = "";
+    public String tunnelHost = "";
+    public String publicIpv6 = "";
+    public String stunIpv4 = "";
+    public String macAddress = "";
+    public int httpPort = 47989;
+    public int httpsPort = 47984;
+    public int coordPort = 47991;
+    public int rtspPort = 48010;
+    public int nativePort = 47995;
+    public int udpPort = UltraLinkProtocol.DEFAULT_UDP_PORT;
+    public String auth = "";
+    public String customRelays = "";
+    public String relayToken = "";
+    public boolean isP2p = false;
+    public boolean p2pEnabled = true;
+    public String liveRouteTag = "";
+    public int liveLatencyMs = -1;
+    public boolean sunshineReady = false;
+    public boolean pinned = false;
+    public long lastConnectedMs = 0L;
+
+    public String stableKey() {
+        if (deviceId != null && !deviceId.isEmpty()) return "id_" + deviceId;
+        if (publicIpv6 != null && !publicIpv6.isEmpty()) return "v6_" + publicIpv6;
+        if (lanIp != null && !lanIp.isEmpty()) return "ip_" + lanIp;
+        return "name_" + hostName;
+    }
+
+    public String preferredFileTransferHost() {
+        if (isP2p) {
+            if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
+            if (lanIp != null && !lanIp.isEmpty()) return lanIp;
+            return "";
+        }
+        if (lanIp != null && !lanIp.isEmpty()) return lanIp;
+        if (publicIpv6 != null && !publicIpv6.isEmpty()) return publicIpv6;
+        return "";
+    }
+
+    public String displayCode() {
+        if (deviceId == null || deviceId.length() != 9) return deviceId != null ? deviceId : "";
+        return deviceId.substring(0, 3) + " " + deviceId.substring(3, 6) + " " + deviceId.substring(6, 9);
+    }
+
+    public JSONObject toJson() throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("hostName", hostName != null ? hostName : "Windows PC");
+        o.put("deviceId", deviceId != null ? deviceId : "");
+        o.put("lanIp", lanIp != null ? lanIp : "");
+        o.put("tunnelHost", tunnelHost != null ? tunnelHost : "");
+        o.put("publicIpv6", publicIpv6 != null ? publicIpv6 : "");
+        o.put("stunIpv4", stunIpv4 != null ? stunIpv4 : "");
+        o.put("macAddress", macAddress != null ? macAddress : "");
+        o.put("httpPort", httpPort);
+        o.put("httpsPort", httpsPort);
+        o.put("coordPort", coordPort);
+        o.put("rtspPort", rtspPort);
+        o.put("nativePort", nativePort);
+        o.put("udpPort", udpPort);
+        o.put("auth", auth != null ? auth : "");
+        o.put("customRelays", customRelays != null ? customRelays : "");
+        o.put("relayToken", relayToken != null ? relayToken : "");
+        o.put("isP2p", isP2p);
+        o.put("p2pEnabled", p2pEnabled);
+        o.put("pinned", pinned);
+        o.put("lastConnectedMs", lastConnectedMs);
+        return o;
+    }
+
+    public static HostEndpoint fromJson(JSONObject o) {
+        HostEndpoint ep = new HostEndpoint();
+        ep.hostName = o.optString("hostName", "Windows PC");
+        ep.deviceId = o.optString("deviceId", "");
+        ep.lanIp = o.optString("lanIp", "");
+        ep.tunnelHost = o.optString("tunnelHost", "");
+        ep.publicIpv6 = o.optString("publicIpv6", "");
+        ep.stunIpv4 = o.optString("stunIpv4", "");
+        ep.macAddress = o.optString("macAddress", "");
+        ep.httpPort = o.optInt("httpPort", 47989);
+        ep.httpsPort = o.optInt("httpsPort", 47984);
+        ep.coordPort = o.optInt("coordPort", 47991);
+        ep.rtspPort = o.optInt("rtspPort", 48010);
+        ep.nativePort = o.optInt("nativePort", 47995);
+        ep.udpPort = o.optInt("udpPort", UltraLinkProtocol.DEFAULT_UDP_PORT);
+        ep.auth = o.optString("auth", "");
+        ep.customRelays = o.optString("customRelays", "");
+        ep.relayToken = o.optString("relayToken", "");
+        ep.isP2p = o.optBoolean("isP2p", false);
+        ep.p2pEnabled = o.optBoolean("p2pEnabled", true);
+        ep.pinned = o.optBoolean("pinned", false);
+        ep.lastConnectedMs = o.optLong("lastConnectedMs", 0L);
+        return ep;
+    }
+
+    public static HostEndpoint parseQrOrUrl(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+
+        if (text.startsWith("moonshine://") || text.startsWith("moonshinelink://")
+                || text.startsWith("http://") || text.startsWith("https://")) {
+            try {
+                Uri uri = Uri.parse(text);
+                HostEndpoint ep = new HostEndpoint();
+                String id = uri.getQueryParameter("id");
+                if (id != null) ep.deviceId = id.replaceAll("[^0-9]", "");
+                String ip = uri.getQueryParameter("ip");
+                if (ip != null && !ip.isEmpty()) ep.lanIp = ip;
+                else if (text.startsWith("http")) ep.lanIp = uri.getHost() != null ? uri.getHost() : "";
+                String v6 = uri.getQueryParameter("ipv6");
+                if (v6 != null && !v6.isEmpty()) ep.publicIpv6 = v6.trim().replace("[", "").replace("]", "");
+                String mac = uri.getQueryParameter("mac");
+                if (mac != null && !mac.isEmpty()) ep.macAddress = mac;
+                String r = uri.getQueryParameter("r");
+                if (r != null && !r.isEmpty()) ep.customRelays = r.trim();
+                String rt = uri.getQueryParameter("rt");
+                if (rt != null && !rt.isEmpty()) ep.relayToken = rt.trim();
+                String name = uri.getQueryParameter("name");
+                if (name != null && !name.isEmpty()) ep.hostName = name;
+                String auth = uri.getQueryParameter("auth");
+                if (auth != null) ep.auth = auth;
+                ep.httpPort = parseIntOr(uri.getQueryParameter("hp"), 47989);
+                ep.httpsPort = parseIntOr(uri.getQueryParameter("hsp"), 47984);
+                ep.coordPort = parseIntOr(uri.getQueryParameter("cp"), 47991);
+                ep.rtspPort = parseIntOr(uri.getQueryParameter("rp"), 48010);
+                ep.nativePort = parseIntOr(uri.getQueryParameter("np"), 47995);
+                ep.udpPort = parseIntOr(uri.getQueryParameter("up"), UltraLinkProtocol.DEFAULT_UDP_PORT);
+                ep.p2pEnabled = true;
+                ep.sunshineReady = true;
+                return ep;
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static int parseIntOr(String val, int defVal) {
+        if (val == null || val.isEmpty()) return defVal;
+        try { return Integer.parseInt(val); } catch (NumberFormatException e) { return defVal; }
+    }
+}

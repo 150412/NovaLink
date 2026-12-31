@@ -1,0 +1,89 @@
+name: NovaLink iOS IPA Build (ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build and Package IPA
+        id: build
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -euo pipefail
+          if [ -f "ios/project.yml" ]; then
+            cd ios
+          fi
+          xcodebuild -version
+
+          APP_VERSION="$(sed -En 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | head -n 1)"
+          if [ -z "$APP_VERSION" ]; then
+            APP_VERSION="0.0.0"
+          fi
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            mkdir -p /tmp/xg
+            if curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip" -o /tmp/xg/xcodegen.zip; then
+              unzip -qo /tmp/xg/xcodegen.zip -d /tmp/xg
+              XCODEGEN_BIN="$(find /tmp/xg -name xcodegen -type f | head -n 1 || true)"
+              if [ -n "$XCODEGEN_BIN" ]; then
+                chmod +x "$XCODEGEN_BIN"
+              fi
+            fi
+            if [ -z "${XCODEGEN_BIN:-}" ] || [ ! -x "${XCODEGEN_BIN:-}" ]; then
+              brew install xcodegen
+              XCODEGEN_BIN="$(command -v xcodegen)"
+            fi
+          else
+            XCODEGEN_BIN="$(command -v xcodegen)"
+          fi
+
+          "$XCODEGEN_BIN" generate --spec project.yml
+          xcodebuild \
+            -project NovaLink.xcodeproj \
+            -scheme NovaLink \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/NovaLink.app"
+          test -d "$APP_PATH"
+          codesign --force --deep --sign - "$APP_PATH"
+          IPA_NAME="NovaLink-iOS-v${APP_VERSION}.ipa"
+          rm -rf build/Payload "build/${IPA_NAME}"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry "${IPA_NAME}" Payload)
+          ls -lh "build/${IPA_NAME}"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaLink-iOS-v${{ steps.build.outputs.version }}-IPA
+          path: "**/build/NovaLink-iOS-v${{ steps.build.outputs.version }}.ipa"
+          retention-days: 30
