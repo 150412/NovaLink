@@ -120,12 +120,12 @@ public final class TrueColorGlRenderer {
             "    cr = decodeAuxYChroma(sampleAuxCoord(b + halfS + vec2(0.5), vs));\n" +
             "  } else if (rx < 0.5 && ry >= 0.5) {\n" +
             "    cb = decodeAuxYChroma(sampleAuxCoord(vec2(b.x + halfS.x + 0.5, b.y + 0.5), vs));\n" +
-            "    vec3 cRgb = sampleAuxCoord(b * 2.0 + vec2(1.0), vs);\n" +
+            "    vec3 cRgb = sampleAuxCoord(b * 2.0 + vec2(0.5), vs);\n" +
             "    float yC = dot(cRgb, vec3(0.2126, 0.7152, 0.0722));\n" +
             "    cr = clamp(((cRgb.b - yC) / 1.8556) / 0.29, -0.5, 0.5);\n" +
             "  } else {\n" +
             "    cb = decodeAuxYChroma(sampleAuxCoord(vec2(b.x + 0.5, b.y + halfS.y + 0.5), vs));\n" +
-            "    vec3 cRgb = sampleAuxCoord(b * 2.0 + vec2(1.0), vs);\n" +
+            "    vec3 cRgb = sampleAuxCoord(b * 2.0 + vec2(0.5), vs);\n" +
             "    float yC = dot(cRgb, vec3(0.2126, 0.7152, 0.0722));\n" +
             "    cr = clamp(((cRgb.r - yC) / 1.5748) / 0.34, -0.5, 0.5);\n" +
             "  }\n" +
@@ -243,6 +243,7 @@ public final class TrueColorGlRenderer {
 
     private volatile int videoW;
     private volatile int videoH;
+    private volatile boolean auxEnabled = false;
     private boolean mainFramePending = false;
     private boolean auxFramePending = false;
     private boolean hasMainFrame = false;
@@ -297,14 +298,35 @@ public final class TrueColorGlRenderer {
         return auxInputSurface;
     }
 
+    public void setAuxEnabled(boolean enabled) {
+        this.auxEnabled = enabled;
+        Handler lh = glHandler;
+        if (lh != null && !released.get()) {
+            lh.post(() -> {
+                if (!enabled) {
+                    hasAuxFrame = false;
+                    auxFramePending = false;
+                    if (hasMainFrame) {
+                        drawFrame(false);
+                    }
+                }
+            });
+        }
+    }
+
     public void updateStreamDimensions(int w, int h) {
         if (w >= 64 && h >= 64) {
+            boolean changed = (this.videoW != w || this.videoH != h);
             this.videoW = w;
             this.videoH = h;
             Handler lh = glHandler;
             if (lh != null && !released.get()) {
                 lh.post(() -> {
                     try {
+                        if (changed) {
+                            hasAuxFrame = false;
+                            auxFramePending = false;
+                        }
                         if (mainSurfaceTexture != null) mainSurfaceTexture.setDefaultBufferSize(w, h);
                         if (auxSurfaceTexture != null) auxSurfaceTexture.setDefaultBufferSize(w, h);
                     } catch (Throwable ignored) {}
@@ -319,6 +341,9 @@ public final class TrueColorGlRenderer {
             lh.post(() -> {
                 hasAuxFrame = false;
                 auxFramePending = false;
+                if (hasMainFrame) {
+                    drawFrame(false);
+                }
             });
         }
     }
@@ -338,13 +363,13 @@ public final class TrueColorGlRenderer {
             throw new IllegalStateException("eglCreateContext failed");
         }
 
-        // Retry eglCreateWindowSurface up to 3x (handles SurfaceFlinger producer release lag after mid-stream hot-toggle)
+        // Retry eglCreateWindowSurface up to 4x (handles SurfaceFlinger producer release lag after mid-stream HDR toggle)
         int[] surfAttribs = { EGL14.EGL_NONE };
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 4; attempt++) {
             eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, chosenConfig, outputSurface, surfAttribs, 0);
             if (eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) break;
-            if (attempt < 2) {
-                try { Thread.sleep(45); } catch (InterruptedException ignored) {}
+            if (attempt < 3) {
+                try { Thread.sleep(50); } catch (InterruptedException ignored) {}
             }
         }
         if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
@@ -408,6 +433,13 @@ public final class TrueColorGlRenderer {
         auxSurfaceTexture.setDefaultBufferSize(videoW, videoH);
         auxSurfaceTexture.setOnFrameAvailableListener(st -> {
             if (!released.get()) {
+                if (!auxEnabled) {
+                    try {
+                        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+                        auxSurfaceTexture.updateTexImage();
+                    } catch (Throwable ignored) {}
+                    return;
+                }
                 auxFramePending = true;
                 if (hasMainFrame) {
                     drawFrame(false);
@@ -492,8 +524,12 @@ public final class TrueColorGlRenderer {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
                 auxSurfaceTexture.updateTexImage();
                 auxSurfaceTexture.getTransformMatrix(auxTexMatrix);
-                hasAuxFrame = true;
-            } catch (Throwable ignored) {}
+                if (auxEnabled) {
+                    hasAuxFrame = true;
+                }
+            } catch (Throwable ignored) {
+                hasAuxFrame = false;
+            }
         }
         if (!hasMainFrame) return;
 
@@ -504,7 +540,7 @@ public final class TrueColorGlRenderer {
         int surfH = Math.max(1, surfDims[1]);
         GLES20.glViewport(0, 0, surfW, surfH);
 
-        boolean useAux = hasAuxFrame && videoW >= 64 && videoH >= 64;
+        boolean useAux = auxEnabled && hasAuxFrame && videoW >= 64 && videoH >= 64;
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(locMainTexMatrix, 1, false, mainTexMatrix, 0);
         GLES20.glUniformMatrix4fv(locAuxTexMatrix, 1, false, auxTexMatrix, 0);

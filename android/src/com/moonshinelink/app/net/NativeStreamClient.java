@@ -165,6 +165,8 @@ public final class NativeStreamClient {
     private volatile boolean gotFirstKeyFrame = false;
     private volatile boolean gotFirstAuxKeyFrame = false;
     private volatile boolean pendingResolutionReconfig = false;
+    private volatile boolean reconfigPendingFlush = false;
+    private volatile boolean reconfiguringCodecs = false;
     private volatile boolean chroma444FallbackDisabled = false;
     private final ArrayBlockingQueue<ReadyFrame> auxDecodeQueue = new ArrayBlockingQueue<>(8);
     private Thread auxInputThread;
@@ -458,6 +460,26 @@ public final class NativeStreamClient {
         return false;
     }
 
+    /**
+     * Resolves safe codec selection for Android hardware decoders.
+     * True Color 4:4:4 uses two concurrent MediaCodec pipelines with BT.709 Studio OES reconstruction;
+     * mobile AV1 HW decoders commonly allow only 1 HW instance (forcing Aux onto CPU dav1d -> 0fps)
+     * and mismatch BT.709/BT.601 OES matrices (neon purple/green tint), so HEVC is used for 4:4:4.
+     */
+    private static String resolveEffectiveCodec(String requestedCodec, boolean hwAv1, boolean chroma444) {
+        String eff = (requestedCodec != null && !requestedCodec.isEmpty()) ? requestedCodec : "auto";
+        if (chroma444) {
+            if ("av1".equalsIgnoreCase(eff) || "auto".equalsIgnoreCase(eff)) {
+                return "hevc";
+            }
+            return eff;
+        }
+        if ("av1".equalsIgnoreCase(eff) && !hwAv1) {
+            return "hevc";
+        }
+        return eff;
+    }
+
     public void startStream(
             String clientName,
             String clientId,
@@ -500,8 +522,8 @@ public final class NativeStreamClient {
         }
 
         boolean hwAv1 = supportsHardwareAv1Decoder();
-        String effCodec = (requestedCodec != null && !requestedCodec.isEmpty()) ? requestedCodec : "auto";
-        if ("av1".equalsIgnoreCase(effCodec) && !hwAv1) effCodec = "hevc";
+        boolean allowAv1 = hwAv1 && !enableTrueColor444;
+        String effCodec = resolveEffectiveCodec(requestedCodec, hwAv1, enableTrueColor444);
 
         JSONObject hello = new JSONObject();
         hello.put("auth", authToken);
@@ -514,7 +536,7 @@ public final class NativeStreamClient {
         hello.put("fps", fps);
         hello.put("bitrateKbps", bitrateKbps);
         hello.put("codec", effCodec);
-        hello.put("supportAv1", hwAv1);
+        hello.put("supportAv1", allowAv1);
         hello.put("hdr", enableHdr);
         hello.put("chroma444", enableTrueColor444);
         hello.put("support444", true);
@@ -572,13 +594,16 @@ public final class NativeStreamClient {
         UltraLinkProtocol.ReliableUdpChannel rel = this.relChannel;
         if (rel == null || closed.get()) return;
         try {
+            boolean hwAv1 = supportsHardwareAv1Decoder();
+            boolean allowAv1 = hwAv1 && !chroma444;
+            String effCodec = resolveEffectiveCodec(codec, hwAv1, chroma444);
             JSONObject j = new JSONObject();
             j.put("width", width);
             j.put("height", height);
             j.put("fps", fps);
             j.put("bitrateKbps", bitrateKbps);
-            if (codec != null && !codec.isEmpty()) j.put("codec", codec);
-            j.put("supportAv1", supportsHardwareAv1Decoder());
+            if (effCodec != null && !effCodec.isEmpty()) j.put("codec", effCodec);
+            j.put("supportAv1", allowAv1);
             j.put("hdr", hdr);
             j.put("chroma444", chroma444);
             j.put("support444", true);
@@ -608,19 +633,34 @@ public final class NativeStreamClient {
                 boolean r444 = j.optBoolean("chroma444", activeChroma444);
                 int prevW = activeStreamW;
                 int prevH = activeStreamH;
+                boolean resChanged = (rw != prevW || rh != prevH);
+                boolean mainModeChanged = resChanged
+                        || (rhdr != activeHdr10)
+                        || !rcodec.equalsIgnoreCase(activeCodecName);
                 activeStreamW = rw;
                 activeStreamH = rh;
                 activeStreamFps = rfps;
-                if (rw != prevW || rh != prevH) {
+
+                if (mainModeChanged) {
+                    clearDecodeQueueAndRecycle();
+                    clearAuxQueueAndRecycle();
+                    gotFirstKeyFrame = false;
+                    gotFirstAuxKeyFrame = false;
+                    reconfigPendingFlush = true;
+                    if (resChanged) {
+                        pendingResolutionReconfig = true;
+                    }
+                } else if (r444 != activeChroma444) {
                     clearAuxQueueAndRecycle();
                     gotFirstAuxKeyFrame = false;
-                    pendingResolutionReconfig = true;
                 }
+
                 TrueColorGlRenderer tc;
                 synchronized (codecLock) { tc = this.trueColorRenderer; }
                 if (tc != null) {
-                    if (rw != prevW || rh != prevH) tc.invalidateAux();
-                    tc.updateStreamDimensions(rw, rh);
+                    if (resChanged || !r444) tc.invalidateAux();
+                    tc.setAuxEnabled(r444 && !rhdr);
+                    if (resChanged) tc.updateStreamDimensions(rw, rh);
                 }
                 if (listener != null) {
                     listener.onReconfigApplied(rw, rh, rfps, rcodec, rhdr, r444);
@@ -648,11 +688,14 @@ public final class NativeStreamClient {
     private static MediaCodec createConfiguredDecoder(String codecName, int width, int height, int fps, boolean hdr10, Surface targetSurface) throws IOException {
         String mime = codecToMime(codecName);
         MediaCodec dec = MediaCodec.createDecoderByType(mime);
+        int maxInputBytes = Math.max(width * height * 2, 12 * 1024 * 1024);
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(fps, 60));
         fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
-        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height * 2, 6 * 1024 * 1024));
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInputBytes);
+        fmt.setInteger(MediaFormat.KEY_MAX_WIDTH, Math.max(width, 3840));
+        fmt.setInteger(MediaFormat.KEY_MAX_HEIGHT, Math.max(height, 2160));
         if (Build.VERSION.SDK_INT >= 30) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
@@ -678,8 +721,19 @@ public final class NativeStreamClient {
                 MediaFormat safeFmt = MediaFormat.createVideoFormat(mime, width, height);
                 safeFmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
                 safeFmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
-                safeFmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 4 * 1024 * 1024));
+                safeFmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height * 2, 8 * 1024 * 1024));
                 if (Build.VERSION.SDK_INT >= 30) safeFmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+                if (Build.VERSION.SDK_INT >= 24) {
+                    if (hdr10) {
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_ST2084);
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+                    } else {
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+                        safeFmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+                    }
+                }
                 dec.reset();
                 dec.configure(safeFmt, targetSurface, null, 0);
             }
@@ -697,9 +751,13 @@ public final class NativeStreamClient {
         try {
             return createConfiguredDecoder(codecName, width, height, Math.min(fps, 60), false, auxSurface);
         } catch (Throwable hwErr) {
-            LimeLog.warning("Hardware Aux surface decoder unavailable (" + hwErr.getMessage() + "), trying SW surface fallback");
+            LimeLog.warning("Hardware Aux surface decoder unavailable (" + hwErr.getMessage() + "), checking SW fallback");
         }
-        // 2. Fallback: software decoder -> auxSurfaceTexture (still zero-copy into the exact same Dual-OES GL shader!)
+        // Never fall back to CPU software decode for AV1 or >1080p Aux (starves Main stream & causes 0fps/color drift!)
+        if ("av1".equalsIgnoreCase(codecName) || width > 1920) {
+            throw new IOException("Skip heavy SW Aux fallback for " + codecName + " " + width + "x" + height);
+        }
+        // 2. Fallback: software decoder -> auxSurfaceTexture (only for <=1080p HEVC/H.264)
         String mime = codecToMime(codecName);
         String swName = null;
         try {
@@ -712,7 +770,7 @@ public final class NativeStreamClient {
                 }
                 if (!matches) continue;
                 String nl = info.getName().toLowerCase(java.util.Locale.US);
-                if (nl.contains("c2.android") || nl.contains("omx.google") || nl.contains("dav1d")) {
+                if (nl.contains("c2.android") || nl.contains("omx.google")) {
                     swName = info.getName();
                     break;
                 }
@@ -725,7 +783,7 @@ public final class NativeStreamClient {
         MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, Math.min(fps, 60));
         fmt.setInteger(MediaFormat.KEY_PRIORITY, 1);
-        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 4 * 1024 * 1024));
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height * 2, 6 * 1024 * 1024));
         if (Build.VERSION.SDK_INT >= 24) {
             fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
             fmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
@@ -741,75 +799,138 @@ public final class NativeStreamClient {
         }
     }
 
-    private void reconfigureDecodersHotLocked(String codecName, int width, int height, int fps, boolean hdr10, boolean chroma444) {
+    private void reconfigureDecodersHotLocked(String codecName, int width, int height, int fps, boolean hdr10, boolean chroma444, boolean forceMainRecreate) {
         Surface outSurf = this.displaySurface;
         if (outSurf == null || !outSurf.isValid() || closed.get()) return;
-        synchronized (codecLock) {
-            boolean hadDirectSurfaceCodec = (videoDecoder != null && trueColorRenderer == null);
-            if (videoDecoder != null) {
-                try { videoDecoder.stop(); } catch (Throwable ignored) {}
-                try { videoDecoder.release(); } catch (Throwable ignored) {}
-                videoDecoder = null;
-            }
-            if (auxChromaDecoder != null) {
-                try { auxChromaDecoder.stop(); } catch (Throwable ignored) {}
-                try { auxChromaDecoder.release(); } catch (Throwable ignored) {}
-                auxChromaDecoder = null;
-            }
-            if (trueColorRenderer != null) {
-                try { trueColorRenderer.release(); } catch (Throwable ignored) {}
-                trueColorRenderer = null;
-            }
-            // Brief settle pause when switching Surface producer API between MediaCodec <-> EGL in either direction
-            boolean wantGlPipeline = !hdr10 && !chroma444FallbackDisabled && (chroma444 || width > 2400);
-            if ((hadDirectSurfaceCodec && wantGlPipeline) || (!hadDirectSurfaceCodec && !wantGlPipeline)) {
-                try { Thread.sleep(50); } catch (InterruptedException ignored) {}
-            }
-            try {
-                activeCodecName = codecName;
-                activeHdr10 = hdr10;
-                activeChroma444 = chroma444 && !hdr10 && !chroma444FallbackDisabled;
-                activeStreamW = width;
-                activeStreamH = height;
-                activeStreamFps = fps;
-                gotFirstKeyFrame = false;
-                gotFirstAuxKeyFrame = false;
 
-                Surface mainSurf = outSurf;
-                if (wantGlPipeline) {
-                    try {
-                        trueColorRenderer = new TrueColorGlRenderer(outSurf, width, height, () -> {
-                            if (listener != null) listener.onFrameDecoded();
-                        });
-                        mainSurf = trueColorRenderer.getMainInputSurface();
-                    } catch (Throwable tcErr) {
-                        LimeLog.warning("Hot TrueColor/Retina GL fallback to direct Surface: " + tcErr.getMessage());
-                        if (trueColorRenderer != null) { try { trueColorRenderer.release(); } catch (Throwable ignored) {} trueColorRenderer = null; }
-                        activeChroma444 = false;
-                        chroma444FallbackDisabled = true;
-                        mainSurf = outSurf;
-                    }
-                }
-                videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, mainSurf);
-                // Start zero-copy Dual-SurfaceTexture Aux 4:4:4 decoder independently (NEVER breaks Main!)
-                if (activeChroma444 && trueColorRenderer != null) {
-                    try {
-                        auxChromaDecoder = createAuxSurfaceDecoder(codecName, width, height, fps, trueColorRenderer.getAuxInputSurface());
-                    } catch (Throwable auxErr) {
-                        LimeLog.warning("Hot Aux 4:4:4 surface decoder unavailable (Main stays zero-copy GL): " + auxErr.getMessage());
+        reconfiguringCodecs = true;
+        try {
+            synchronized (codecLock) {
+                // Keep TrueColorGlRenderer alive across ALL SDR modes (4K/2K/1080P/720P and 4:4:4 ON/OFF)
+                // so changing quality or toggling 4:4:4 NEVER disconnects/reconnects EGL on SurfaceFlinger!
+                boolean wantGlPipeline = !hdr10 && !chroma444FallbackDisabled;
+                boolean hadGlPipeline = (trueColorRenderer != null);
+                boolean producerSwitch = (hadGlPipeline != wantGlPipeline);
+                boolean want444 = chroma444 && wantGlPipeline && !"av1".equalsIgnoreCase(codecName);
+                boolean mainNeedsRecreate = forceMainRecreate
+                        || videoDecoder == null
+                        || producerSwitch
+                        || !codecName.equalsIgnoreCase(activeCodecName)
+                        || hdr10 != activeHdr10;
+
+                // Fast path: ONLY True Color 4:4:4 toggled ON/OFF while staying in the exact same SDR codec & resolution!
+                if (!mainNeedsRecreate && hadGlPipeline && wantGlPipeline) {
+                    activeChroma444 = want444;
+                    gotFirstAuxKeyFrame = false;
+                    clearAuxQueueAndRecycle();
+                    if (auxChromaDecoder != null) {
+                        try { auxChromaDecoder.stop(); } catch (Throwable ignored) {}
+                        try { auxChromaDecoder.release(); } catch (Throwable ignored) {}
                         auxChromaDecoder = null;
                     }
+                    trueColorRenderer.setAuxEnabled(want444);
+                    trueColorRenderer.invalidateAux();
+                    if (want444) {
+                        try {
+                            auxChromaDecoder = createAuxSurfaceDecoder(codecName, width, height, fps, trueColorRenderer.getAuxInputSurface());
+                        } catch (Throwable auxErr) {
+                            LimeLog.warning("Hot Aux 4:4:4 surface decoder unavailable (Main stays uninterrupted): " + auxErr.getMessage());
+                            auxChromaDecoder = null;
+                            trueColorRenderer.setAuxEnabled(false);
+                        }
+                    }
+                    return;
                 }
-            } catch (Throwable t) {
-                LimeLog.warning("Hot decoder reconfigure failed: " + t.getMessage());
-                if (trueColorRenderer != null) {
+
+                // Release codecs safely before touching surfaces
+                if (videoDecoder != null) {
+                    try { videoDecoder.stop(); } catch (Throwable ignored) {}
+                    try { videoDecoder.release(); } catch (Throwable ignored) {}
+                    videoDecoder = null;
+                }
+                if (auxChromaDecoder != null) {
+                    try { auxChromaDecoder.stop(); } catch (Throwable ignored) {}
+                    try { auxChromaDecoder.release(); } catch (Throwable ignored) {}
+                    auxChromaDecoder = null;
+                }
+                if (producerSwitch && trueColorRenderer != null) {
                     try { trueColorRenderer.release(); } catch (Throwable ignored) {}
                     trueColorRenderer = null;
-                    activeChroma444 = false;
-                    chroma444FallbackDisabled = true;
-                    try { videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, outSurf); } catch (Throwable ignored) {}
+                }
+                // Wait for SurfaceFlinger producer disconnect ONLY when switching between EGL <-> Direct HDR10 Surface
+                if (producerSwitch) {
+                    try { Thread.sleep(80); } catch (InterruptedException ignored) {}
+                }
+
+                try {
+                    activeCodecName = codecName;
+                    activeHdr10 = hdr10;
+                    activeChroma444 = want444;
+                    activeStreamW = width;
+                    activeStreamH = height;
+                    activeStreamFps = fps;
+                    gotFirstKeyFrame = false;
+                    gotFirstAuxKeyFrame = false;
+                    clearAuxQueueAndRecycle();
+
+                    Surface mainSurf = outSurf;
+                    if (wantGlPipeline) {
+                        if (trueColorRenderer == null) {
+                            try {
+                                trueColorRenderer = new TrueColorGlRenderer(outSurf, width, height, () -> {
+                                    if (listener != null) listener.onFrameDecoded();
+                                });
+                            } catch (Throwable tcErr) {
+                                LimeLog.warning("Hot TrueColor/Retina GL fallback to direct Surface: " + tcErr.getMessage());
+                                if (trueColorRenderer != null) { try { trueColorRenderer.release(); } catch (Throwable ignored) {} trueColorRenderer = null; }
+                                activeChroma444 = false;
+                                chroma444FallbackDisabled = true;
+                            }
+                        }
+                        if (trueColorRenderer != null) {
+                            trueColorRenderer.setAuxEnabled(activeChroma444);
+                            trueColorRenderer.invalidateAux();
+                            trueColorRenderer.updateStreamDimensions(width, height);
+                            mainSurf = trueColorRenderer.getMainInputSurface();
+                        }
+                    }
+
+                    // Retry direct-Surface creation once after SurfaceFlinger handoff if switching to HDR10
+                    try {
+                        videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, mainSurf);
+                    } catch (Throwable firstErr) {
+                        if (producerSwitch) {
+                            try { Thread.sleep(90); } catch (InterruptedException ignored) {}
+                            videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, mainSurf);
+                        } else {
+                            throw firstErr;
+                        }
+                    }
+
+                    // Start zero-copy Dual-SurfaceTexture Aux 4:4:4 decoder independently (NEVER breaks Main!)
+                    if (activeChroma444 && trueColorRenderer != null) {
+                        try {
+                            auxChromaDecoder = createAuxSurfaceDecoder(codecName, width, height, fps, trueColorRenderer.getAuxInputSurface());
+                        } catch (Throwable auxErr) {
+                            LimeLog.warning("Hot Aux 4:4:4 surface decoder unavailable (Main stays zero-copy GL): " + auxErr.getMessage());
+                            auxChromaDecoder = null;
+                            trueColorRenderer.setAuxEnabled(false);
+                        }
+                    }
+                } catch (Throwable t) {
+                    LimeLog.warning("Hot decoder reconfigure failed: " + t.getMessage());
+                    if (trueColorRenderer != null) {
+                        try { trueColorRenderer.release(); } catch (Throwable ignored) {}
+                        trueColorRenderer = null;
+                        activeChroma444 = false;
+                        chroma444FallbackDisabled = true;
+                        try { Thread.sleep(70); } catch (InterruptedException ignored) {}
+                        try { videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, outSurf); } catch (Throwable ignored) {}
+                    }
                 }
             }
+        } finally {
+            reconfiguringCodecs = false;
         }
     }
 
@@ -818,7 +939,7 @@ public final class NativeStreamClient {
         this.activeCodecName = codecName;
         this.activeHdr10 = hdr10;
         this.chroma444FallbackDisabled = false;
-        this.activeChroma444 = chroma444 && !hdr10;
+        this.activeChroma444 = chroma444 && !hdr10 && !"av1".equalsIgnoreCase(codecName);
         this.activeStreamW = width;
         this.activeStreamH = height;
         this.activeStreamFps = fps;
@@ -826,14 +947,15 @@ public final class NativeStreamClient {
         Surface mainTarget = surface;
         TrueColorGlRenderer tcGl = null;
         MediaCodec auxDec = null;
-        // Enable zero-copy GPU Retina Supersampling + CAS pipeline for BOTH 4:4:4 AND 4K SDR (>2400px)
-        // so 4K streams on 1080p/2K mobile screens never fall back to blurry/aliased HWC 1-tap scaling!
-        boolean wantGlPipeline = !hdr10 && (this.activeChroma444 || width > 2400);
+        // Keep zero-copy GPU GL pipeline active for ALL SDR streams (720P..4K & 4:4:4) so mid-stream quality
+        // changes and True Color 4:4:4 toggles NEVER disconnect/reconnect SurfaceFlinger producers!
+        boolean wantGlPipeline = !hdr10;
         if (wantGlPipeline) {
             try {
                 tcGl = new TrueColorGlRenderer(surface, width, height, () -> {
                     if (listener != null) listener.onFrameDecoded();
                 });
+                tcGl.setAuxEnabled(this.activeChroma444);
                 mainTarget = tcGl.getMainInputSurface();
             } catch (Throwable t) {
                 LimeLog.warning("TrueColor/Retina GL init fallback to direct Surface: " + t.getMessage());
@@ -855,7 +977,7 @@ public final class NativeStreamClient {
                 tcGl = null;
                 this.activeChroma444 = false;
                 this.chroma444FallbackDisabled = true;
-                try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(70); } catch (InterruptedException ignored) {}
                 dec = createConfiguredDecoder(codecName, width, height, fps, hdr10, surface);
             } else {
                 throw mainErr;
@@ -869,6 +991,7 @@ public final class NativeStreamClient {
             } catch (Throwable auxErr) {
                 LimeLog.warning("Aux 4:4:4 surface decoder unavailable on this device (Main stays connected): " + auxErr.getMessage());
                 auxDec = null;
+                tcGl.setAuxEnabled(false);
             }
         }
         synchronized (codecLock) {
@@ -898,18 +1021,38 @@ public final class NativeStreamClient {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int[] readyIdx = new int[16];
             while (!closed.get()) {
+                if (reconfiguringCodecs) {
+                    try { Thread.sleep(4); } catch (InterruptedException e) { break; }
+                    continue;
+                }
                 MediaCodec d;
-                boolean isGlMode;
+                TrueColorGlRenderer tc;
                 synchronized (codecLock) {
                     d = this.videoDecoder;
-                    isGlMode = this.trueColorRenderer != null;
+                    tc = this.trueColorRenderer;
                 }
+                boolean isGlMode = (tc != null);
                 if (d == null) {
                     try { Thread.sleep(5); } catch (InterruptedException e) { break; }
                     continue;
                 }
                 try {
                     int first = d.dequeueOutputBuffer(info, 4000);
+                    if (first == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        try {
+                            MediaFormat outFmt = d.getOutputFormat();
+                            int ow = (outFmt.containsKey("crop-right") && outFmt.containsKey("crop-left"))
+                                    ? (outFmt.getInteger("crop-right") - outFmt.getInteger("crop-left") + 1)
+                                    : (outFmt.containsKey(MediaFormat.KEY_WIDTH) ? outFmt.getInteger(MediaFormat.KEY_WIDTH) : activeStreamW);
+                            int oh = (outFmt.containsKey("crop-bottom") && outFmt.containsKey("crop-top"))
+                                    ? (outFmt.getInteger("crop-bottom") - outFmt.getInteger("crop-top") + 1)
+                                    : (outFmt.containsKey(MediaFormat.KEY_HEIGHT) ? outFmt.getInteger(MediaFormat.KEY_HEIGHT) : activeStreamH);
+                            if (ow >= 64 && oh >= 64 && tc != null) {
+                                tc.updateStreamDimensions(ow, oh);
+                            }
+                        } catch (Throwable ignored) {}
+                        continue;
+                    }
                     if (first >= 0) {
                         int count = 0;
                         readyIdx[count++] = first;
@@ -943,6 +1086,10 @@ public final class NativeStreamClient {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int[] readyIdx = new int[8];
             while (!closed.get()) {
+                if (reconfiguringCodecs) {
+                    try { Thread.sleep(6); } catch (InterruptedException e) { break; }
+                    continue;
+                }
                 MediaCodec ad;
                 synchronized (codecLock) {
                     ad = this.auxChromaDecoder;
@@ -1109,18 +1256,21 @@ public final class NativeStreamClient {
             } catch (InterruptedException e) {
                 break;
             }
-            if (closed.get() || af == null || af.totalBytes <= 0) {
+            if (closed.get() || af == null || af.totalBytes <= 0 || reconfiguringCodecs) {
                 recycleReadyFrame(af);
                 continue;
             }
             try {
+                if (!activeChroma444 || activeHdr10) {
+                    continue;
+                }
                 if (!gotFirstAuxKeyFrame && !af.isKey) {
                     continue;
                 }
                 MediaCodec ad;
                 synchronized (codecLock) { ad = this.auxChromaDecoder; }
                 if (ad == null) continue;
-                int inIdx = ad.dequeueInputBuffer(12000);
+                int inIdx = ad.dequeueInputBuffer(15000);
                 if (inIdx >= 0) {
                     ByteBuffer buf = ad.getInputBuffer(inIdx);
                     if (buf != null) {
@@ -1164,22 +1314,32 @@ public final class NativeStreamClient {
             }
             try {
                 synchronized (feedLock) {
+                    if (rf.isAux) {
+                        continue;
+                    }
+
                     // Live in-band codec / HDR10 / True Color 4:4:4 hot-swap without reconnecting!
                     String frameCodec = (rf.flags & UltraLinkProtocol.VIDEO_FLAG_CODEC_AV1) != 0 ? "av1"
                             : ((rf.flags & UltraLinkProtocol.VIDEO_FLAG_CODEC_HEVC) != 0 ? "hevc" : "h264");
                     boolean frameHdr = (rf.flags & UltraLinkProtocol.VIDEO_FLAG_HDR10) != 0;
                     boolean raw444 = (rf.flags & UltraLinkProtocol.VIDEO_FLAG_CHROMA_444) != 0;
                     if (!raw444) chroma444FallbackDisabled = false;
-                    boolean frame444 = raw444 && !frameHdr && !chroma444FallbackDisabled;
-                    boolean needResReconfig = pendingResolutionReconfig;
-                    if (needResReconfig || !frameCodec.equalsIgnoreCase(activeCodecName) || frameHdr != activeHdr10 || frame444 != activeChroma444) {
-                        pendingResolutionReconfig = false;
-                        clearAuxQueueAndRecycle();
-                        reconfigureDecodersHotLocked(frameCodec, activeStreamW, activeStreamH, activeStreamFps, frameHdr, frame444);
-                    }
+                    boolean frame444 = raw444 && !frameHdr && !chroma444FallbackDisabled && !"av1".equalsIgnoreCase(frameCodec);
 
-                    if (rf.isAux) {
-                        continue;
+                    boolean needResReconfig = pendingResolutionReconfig;
+                    boolean codecChanged = !frameCodec.equalsIgnoreCase(activeCodecName);
+                    boolean hdrChanged = (frameHdr != activeHdr10);
+                    boolean chromaChanged = (frame444 != activeChroma444);
+
+                    if (needResReconfig || codecChanged || hdrChanged || chromaChanged) {
+                        // Never reconfigure Main decoder on a trailing pre-switch P-frame: wait for the new IDR!
+                        if ((needResReconfig || codecChanged || hdrChanged) && !rf.isKey) {
+                            gotFirstKeyFrame = false;
+                            requestFastIdrThrottled();
+                            continue;
+                        }
+                        pendingResolutionReconfig = false;
+                        reconfigureDecodersHotLocked(frameCodec, activeStreamW, activeStreamH, activeStreamFps, frameHdr, frame444, needResReconfig);
                     }
 
                     if (!gotFirstKeyFrame) {
@@ -1189,17 +1349,22 @@ public final class NativeStreamClient {
                         }
                         gotFirstKeyFrame = true;
                     }
+
                     MediaCodec dec;
                     synchronized (codecLock) { dec = this.videoDecoder; }
-                    if (dec == null) continue;
+                    if (dec == null) {
+                        gotFirstKeyFrame = false;
+                        continue;
+                    }
                     try {
-                        int inIdx = dec.dequeueInputBuffer(8000);
+                        int inIdx = dec.dequeueInputBuffer(20000);
                         if (inIdx >= 0) {
                             ByteBuffer buf = dec.getInputBuffer(inIdx);
                             if (buf != null) {
                                 buf.clear();
                                 if (buf.capacity() < rf.totalBytes) {
                                     dec.queueInputBuffer(inIdx, 0, 0, rf.ptsUs, 0);
+                                    gotFirstKeyFrame = false;
                                     requestFastIdrThrottled();
                                     continue;
                                 }
@@ -1208,9 +1373,20 @@ public final class NativeStreamClient {
                                 }
                                 int codecFlags = rf.isKey ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                                 dec.queueInputBuffer(inIdx, 0, rf.totalBytes, rf.ptsUs, codecFlags);
+                            } else {
+                                gotFirstKeyFrame = false;
+                                requestFastIdrThrottled();
                             }
+                        } else {
+                            // CRITICAL: NEVER silently drop a P-frame mid-GOP (causes massive macroblock mosaic!).
+                            // Gate on the next clean IDR instead!
+                            gotFirstKeyFrame = false;
+                            requestFastIdrThrottled();
                         }
-                    } catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {
+                        gotFirstKeyFrame = false;
+                        requestFastIdrThrottled();
+                    }
                 }
             } finally {
                 recycleReadyFrame(rf);
@@ -1233,6 +1409,15 @@ public final class NativeStreamClient {
         } catch (Throwable ignored) {}
 
         while (!closed.get()) {
+            if (reconfigPendingFlush) {
+                reconfigPendingFlush = false;
+                for (FrameAssembly rfa : pending.values()) recycleAssembly(rfa);
+                pending.clear();
+                lastFedFrameId = -1L;
+                lastFedAuxFrameId = -1L;
+                awaitingKeyRef[0] = true;
+                awaitingAuxKeyRef[0] = true;
+            }
             WanDirectClient.UltraLinkSession sess = this.session;
             if (sess == null || sess.socket.isClosed()) break;
             try {
@@ -1449,6 +1634,9 @@ public final class NativeStreamClient {
                 if (!pending.isEmpty()) {
                     drainPendingFrames(pending, awaitingKeyRef, awaitingAuxKeyRef, nowMs);
                 }
+                if (awaitingKeyRef[0]) {
+                    requestFastIdrThrottled();
+                }
                 if (connected.get() && (nowMs - lastRxMs) > 6500) {
                     if (!closed.get() && listener != null) {
                         listener.onDisconnected(1, "网络中断或切换，心跳超时");
@@ -1510,8 +1698,10 @@ public final class NativeStreamClient {
                 auxCount++;
             }
         }
-        long auxMaxWait = Math.min(140L, Math.max(55L, lastRttMs * 2L + 45L));
-        if (oldestAux != null && ((nowMs - oldestAux.firstSeenMs) > (oldestAux.isKey ? auxMaxWait + 60L : auxMaxWait) || auxCount > 12)) {
+        long auxMaxWait = (oldestAux != null && oldestAux.isKey)
+                ? Math.min(260L, Math.max(140L, lastRttMs * 3L + 90L))
+                : Math.min(140L, Math.max(60L, lastRttMs * 2L + 45L));
+        if (oldestAux != null && ((nowMs - oldestAux.firstSeenMs) > auxMaxWait || auxCount > 12)) {
             Iterator<Map.Entry<Long, FrameAssembly>> it = pending.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<Long, FrameAssembly> e = it.next();
@@ -1562,7 +1752,7 @@ public final class NativeStreamClient {
             }
         }
 
-        // 3. Generous Wi-Fi jitter / NACK recovery budget on Main stream
+        // 3. Generous Wi-Fi jitter / NACK recovery budget on Main stream (extra budget for large 2K/4K keyframes!)
         FrameAssembly oldestMain = null;
         int mainCount = 0;
         for (FrameAssembly f : pending.values()) {
@@ -1571,7 +1761,9 @@ public final class NativeStreamClient {
                 mainCount++;
             }
         }
-        long maxWaitMs = Math.min(140L, Math.max(60L, lastRttMs * 2L + 45L));
+        long maxWaitMs = (oldestMain != null && oldestMain.isKey)
+                ? Math.min(340L, Math.max(180L, lastRttMs * 3L + 120L))
+                : Math.min(160L, Math.max(70L, lastRttMs * 2L + 50L));
         if (oldestMain != null && ((nowMs - oldestMain.firstSeenMs) > maxWaitMs || mainCount > 30)) {
             Iterator<Map.Entry<Long, FrameAssembly>> it = pending.entrySet().iterator();
             while (it.hasNext()) {
@@ -1688,6 +1880,7 @@ public final class NativeStreamClient {
                 if (!decodeQueue.offer(rf)) recycleReadyFrame(rf);
             } else {
                 recycleReadyFrame(rf);
+                gotFirstKeyFrame = false;
                 if (awaitingKeyRef != null) awaitingKeyRef[0] = true;
                 requestFastIdrThrottled();
             }
