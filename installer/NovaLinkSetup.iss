@@ -1,12 +1,12 @@
-﻿; NovaLink v1.0.2 Windows Standard Installer Script (Inno Setup 6)
+﻿; NovaLink v1.0.3 Windows Standard Installer Script (Inno Setup 6)
 
 #define MyAppName "NovaLink"
 #define MyAppShortName "NovaLink"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.2"
+  #define MyAppVersion "1.0.3"
 #endif
 #ifndef MyAppVersionNumeric
-  #define MyAppVersionNumeric "1.0.2.0"
+  #define MyAppVersionNumeric "1.0.3.0"
 #endif
 #define MyAppPublisher "NovaLink"
 #define MyAppURL "https://github.com/150412/NovaLink"
