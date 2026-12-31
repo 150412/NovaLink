@@ -75,7 +75,7 @@ Push changes under `ios/` or trigger **NovaLink iOS IPA Build (ARM64)** in GitHu
 ### Automated Tri-Platform Build & GitHub Release (GitHub Actions)
 Workflow: `.github/workflows/release-all.yml` (**NovaLink Build & Release (Windows / Android / iOS)**)
 
-- **Tag Release (Automatic)**: Push any `v*` tag (for example `git tag v2.2481.0101 && git push origin v2.2481.0101`) to build all three platforms (`NovaLink-<ver>-Setup.exe` with embedded APK + Virtual Display Driver, `NovaLink-<ver>.apk`, `NovaLink-iOS-v<ver>.ipa`), upload Actions Artifacts + `SHA256SUMS.txt`, and automatically create or update the corresponding GitHub Release.
+- **Tag Release (Automatic)**: Push any `v*` tag to build all three platforms (`NovaLink-<ver>-Setup.exe` with embedded APK + Virtual Display Driver, `NovaLink-<ver>.apk`, `NovaLink-iOS-v<ver>.ipa`), upload Actions Artifacts + `SHA256SUMS.txt`, and automatically create or update the corresponding GitHub Release.
 - **Manual Run (`workflow_dispatch`)**: Run from the **Actions** tab with optional inputs to override `version`, select `platforms`, or toggle `publish_release` (defaults to Artifacts-only without modifying Releases).
 - **Optional Android Release Signing Secrets**: Configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` to sign CI APKs with a persistent release keystore (falls back to an auto-generated debug keystore if unset).
 
