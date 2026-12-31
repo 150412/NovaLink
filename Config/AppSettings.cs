@@ -68,7 +68,7 @@ public sealed class PairedDeviceToken
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "1.0.1";
+    public const string AppVersionString = "1.0.2";
     public const string DefaultSignalingBrokers = "broker.emqx.io:1883,test.mosquitto.org:1883";
     public int ConfigSchemaVersion { get; set; } = 0;
 

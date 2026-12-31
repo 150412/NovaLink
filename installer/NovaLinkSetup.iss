@@ -1,12 +1,12 @@
-﻿; NovaLink v1.0.1 Windows Standard Installer Script (Inno Setup 6)
+﻿; NovaLink v1.0.2 Windows Standard Installer Script (Inno Setup 6)
 
 #define MyAppName "NovaLink"
 #define MyAppShortName "NovaLink"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.0.2"
 #endif
 #ifndef MyAppVersionNumeric
-  #define MyAppVersionNumeric "1.0.1.0"
+  #define MyAppVersionNumeric "1.0.2.0"
 #endif
 #define MyAppPublisher "NovaLink"
 #define MyAppURL "https://github.com/150412/NovaLink"
@@ -115,9 +115,9 @@ Source: "..\publish-installer\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Source: "..\Assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v{#MyAppVersion} - 2K 120Hz Low-Latency Remote Desktop"
+Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v{#MyAppVersion} - 4K 120Hz Low-Latency Remote Desktop"
 Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v{#MyAppVersion} - 2K 120Hz Low-Latency Remote Desktop"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app.ico"; Comment: "NovaLink v{#MyAppVersion} - 4K 120Hz Low-Latency Remote Desktop"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NovaLink"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsAdminInstallMode
