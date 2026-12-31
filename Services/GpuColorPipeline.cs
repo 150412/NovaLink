@@ -208,6 +208,18 @@ float3 AcesToneMap(float3 x)
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+// Smooth, strictly-monotonic hue-preserving SDR paper-white lift for Windows scRGB HDR -> PQ10:
+// Prevents dim 80..200-nit Windows desktop content on mobile/PC HDR displays while keeping blacks at 0 and
+// leaving 1000+ nit specular HDR highlights completely unclipped!
+float3 BoostHdrPaperWhiteNits(float3 nits2020)
+{
+    float lum = max(0.2627 * nits2020.r + 0.6780 * nits2020.g + 0.0593 * nits2020.b, 0.0);
+    if (lum <= 1e-4) return nits2020;
+    float r = lum / 320.0;
+    float boost = 1.0 + 0.55 / (1.0 + r * r);
+    return nits2020 * boost;
+}
+
 float3 RgbToStudioYuv709(float3 rgb)
 {
     rgb = saturate(rgb);
@@ -287,14 +299,14 @@ float3 SampleAsTargetYuv(float2 uv)
         float3 sdrRgb = raw;
         if (gSrcMode == 1)
         {
-            // scRGB linear HDR (1.0 = 80 nits) -> expose relative to SDR white -> ACES -> sRGB
-            float3 lin = max(raw, 0.0) * (80.0 / max(gSdrWhiteNits, 80.0));
+            // scRGB linear HDR (1.0 = 80 nits) -> expose relative to SDR white -> ACES (exposure-compensated) -> sRGB
+            float3 lin = max(raw, 0.0) * (80.0 / max(gSdrWhiteNits, 120.0)) * 1.30;
             sdrRgb = LinearToSrgb(AcesToneMap(lin));
         }
         else if (gSrcMode == 2)
         {
             // PQ BT.2020 -> linear nits -> Rec709 -> ACES -> sRGB
-            float3 lin2020 = PQToLinear(raw) * (10000.0 / max(gSdrWhiteNits, 80.0));
+            float3 lin2020 = PQToLinear(raw) * (10000.0 / max(gSdrWhiteNits, 120.0)) * 1.30;
             float3 lin709 = max(Rec2020ToRec709(lin2020), 0.0);
             sdrRgb = LinearToSrgb(AcesToneMap(lin709));
         }
@@ -310,16 +322,25 @@ float3 SampleAsTargetYuv(float2 uv)
         float3 pq2020 = raw;
         if (gSrcMode == 0)
         {
-            // sRGB SDR -> Rec2020 PQ calibrated at SDR white nits
+            // sRGB SDR -> Rec2020 PQ calibrated at comfortable mobile/desktop HDR paper-white (>= 320 nits)
+            float whiteNits = max(gSdrWhiteNits, 320.0);
             float3 lin709 = SrgbToLinear(raw);
-            float3 lin2020 = max(Rec709ToRec2020(lin709), 0.0) * (max(gSdrWhiteNits, 80.0) / 10000.0);
+            float3 lin2020 = max(Rec709ToRec2020(lin709), 0.0) * (whiteNits / 10000.0);
             pq2020 = LinearToPQ(lin2020);
         }
-        else if (gSrcMode == 1 || gSrcMode == 3)
+        else if (gSrcMode == 3)
         {
-            // Windows scRGB FP16 (1.0 == 80 nits) -> Rec2020 PQ
-            float3 lin2020 = max(Rec709ToRec2020(max(raw, 0.0)), 0.0) * (80.0 / 10000.0);
+            // SDR linear FP16 surface (1.0 == SDR white, NOT 80 nits!) -> Rec2020 PQ at >= 320 nits
+            float whiteNits = max(gSdrWhiteNits, 320.0);
+            float3 lin2020 = max(Rec709ToRec2020(saturate(raw)), 0.0) * (whiteNits / 10000.0);
             pq2020 = LinearToPQ(lin2020);
+        }
+        else if (gSrcMode == 1)
+        {
+            // Windows scRGB FP16 HDR (1.0 == 80 nits) -> Rec2020 nits -> smooth paper-white lift -> PQ
+            float3 nits2020 = max(Rec709ToRec2020(max(raw, 0.0)), 0.0) * 80.0;
+            nits2020 = BoostHdrPaperWhiteNits(nits2020);
+            pq2020 = LinearToPQ(nits2020 * (1.0 / 10000.0));
         }
         return RgbToStudioYuv2020P010(pq2020);
     }
@@ -451,7 +472,8 @@ float3 ConvertDecodedYuvToOutRgb(float yVal, float2 cbcr)
     {
         float3 pq2020 = StudioYuv2020P010ToPqRgb(yVal, cbcr.x, cbcr.y);
         if (pDstHdr != 0) return pq2020;
-        float3 lin2020 = PQToLinear(pq2020) * (10000.0 / max(pSdrWhiteNits, 120.0));
+        // Exposure-compensated ACES tone-mapping so SDR monitors never look washed/dark on HDR10 streams
+        float3 lin2020 = PQToLinear(pq2020) * (10000.0 / max(pSdrWhiteNits, 160.0)) * 1.35;
         float3 lin709 = max(Rec2020ToRec709(lin2020), 0.0);
         return LinearToSrgb(AcesToneMap(lin709));
     }
@@ -459,7 +481,7 @@ float3 ConvertDecodedYuvToOutRgb(float yVal, float2 cbcr)
     if (pDstHdr != 0)
     {
         float3 lin709 = SrgbToLinear(srgb);
-        float3 lin2020 = max(Rec709ToRec2020(lin709), 0.0) * (max(pSdrWhiteNits, 120.0) / 10000.0);
+        float3 lin2020 = max(Rec709ToRec2020(lin709), 0.0) * (max(pSdrWhiteNits, 300.0) / 10000.0);
         return LinearToPQ(lin2020);
     }
     return srgb;
@@ -746,7 +768,7 @@ float4 PresentPS(VSOut inp) : SV_Target
         ID3D11RenderTargetView mainUvRtv,
         ID3D11RenderTargetView? auxYRtv = null,
         ID3D11RenderTargetView? auxUvRtv = null,
-        float sdrWhiteNits = 200.0f,
+        float sdrWhiteNits = 320.0f,
         int srcW = 0,
         int srcH = 0)
     {
@@ -832,7 +854,7 @@ float4 PresentPS(VSOut inp) : SV_Target
         bool dstHdrPq,
         bool chroma444,
         string scaleMode = "fill",
-        float sdrWhiteNits = 200.0f)
+        float sdrWhiteNits = 280.0f)
     {
         if (_disposed) return;
 

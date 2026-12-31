@@ -470,7 +470,7 @@ public static class VirtualDisplayManager
             <fp16_surface_support>true</fp16_surface_support>
         </bit_depth_management>
         <color_format_extended>
-            <sdr_white_level>200.0</sdr_white_level>
+            <sdr_white_level>300.0</sdr_white_level>
         </color_format_extended>
     </color_advanced>
 </vdd_settings>
