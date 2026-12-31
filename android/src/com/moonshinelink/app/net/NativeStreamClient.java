@@ -20,6 +20,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -167,6 +168,7 @@ public final class NativeStreamClient {
     private volatile boolean pendingResolutionReconfig = false;
     private volatile boolean reconfigPendingFlush = false;
     private volatile boolean reconfiguringCodecs = false;
+    private volatile boolean mainDecoderAdaptive = false;
     private volatile boolean chroma444FallbackDisabled = false;
     private final ArrayBlockingQueue<ReadyFrame> auxDecodeQueue = new ArrayBlockingQueue<>(8);
     private Thread auxInputThread;
@@ -480,6 +482,40 @@ public final class NativeStreamClient {
         return eff;
     }
 
+    /**
+     * Standard 25-byte CTA-861.3 Type 1 HDR10 Static Metadata Descriptor (little-endian).
+     * Without this metadata, Android SurfaceFlinger/Display HAL assumes a 4000-10000 nit mastering container
+     * and dims the video stream while boosting overlay SDR HUD text brightness.
+     */
+    private static ByteBuffer buildHdr10StaticInfo() {
+        ByteBuffer bb = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN);
+        bb.put((byte) 0);            // Static Metadata Type 1
+        bb.putShort((short) 8500);   // Display Primary 0 (Green) X: 0.170 * 50000
+        bb.putShort((short) 39850);  // Display Primary 0 (Green) Y: 0.797 * 50000
+        bb.putShort((short) 6550);   // Display Primary 1 (Blue)  X: 0.131 * 50000
+        bb.putShort((short) 2300);   // Display Primary 1 (Blue)  Y: 0.046 * 50000
+        bb.putShort((short) 35400);  // Display Primary 2 (Red)   X: 0.708 * 50000
+        bb.putShort((short) 14600);  // Display Primary 2 (Red)   Y: 0.292 * 50000
+        bb.putShort((short) 15635);  // White Point (D65) X: 0.3127 * 50000
+        bb.putShort((short) 16450);  // White Point (D65) Y: 0.3290 * 50000
+        bb.putShort((short) 1000);   // Max Mastering Luminance: 1000 cd/m^2
+        bb.putShort((short) 50);     // Min Mastering Luminance: 0.0050 cd/m^2 (0.0001 units)
+        bb.putShort((short) 1000);   // MaxCLL: 1000 cd/m^2
+        bb.putShort((short) 400);    // MaxFALL: 400 cd/m^2
+        bb.flip();
+        return bb;
+    }
+
+    private static boolean checkSupportsAdaptivePlayback(MediaCodec dec, String mime) {
+        if (dec == null || mime == null) return false;
+        try {
+            MediaCodecInfo.CodecCapabilities caps = dec.getCodecInfo().getCapabilitiesForType(mime);
+            return caps != null && caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public void startStream(
             String clientName,
             String clientId,
@@ -634,34 +670,57 @@ public final class NativeStreamClient {
                 int prevW = activeStreamW;
                 int prevH = activeStreamH;
                 boolean resChanged = (rw != prevW || rh != prevH);
-                boolean mainModeChanged = resChanged
-                        || (rhdr != activeHdr10)
-                        || !rcodec.equalsIgnoreCase(activeCodecName);
+                boolean modeChanged = (rhdr != activeHdr10) || !rcodec.equalsIgnoreCase(activeCodecName);
                 activeStreamW = rw;
                 activeStreamH = rh;
                 activeStreamFps = rfps;
 
-                if (mainModeChanged) {
+                TrueColorGlRenderer tc;
+                synchronized (codecLock) { tc = this.trueColorRenderer; }
+
+                if (modeChanged) {
+                    // Hard codec or HDR10 <-> SDR transition: flush stale frames and request immediate IDR
                     clearDecodeQueueAndRecycle();
                     clearAuxQueueAndRecycle();
                     gotFirstKeyFrame = false;
                     gotFirstAuxKeyFrame = false;
                     reconfigPendingFlush = true;
-                    if (resChanged) {
+                    if (tc != null) {
+                        tc.invalidateAux();
+                        tc.setAuxEnabled(r444 && !rhdr);
+                    }
+                    requestFastIdrImmediate();
+                } else if (resChanged) {
+                    if (mainDecoderAdaptive) {
+                        // Seamless AdaptivePlayback: keep Main MediaCodec + queues alive (ZERO 300ms stutter!).
+                        // Incoming new-resolution IDR triggers INFO_OUTPUT_FORMAT_CHANGED to update GL dimensions cleanly.
+                        if (r444 || activeChroma444) {
+                            clearAuxQueueAndRecycle();
+                            gotFirstAuxKeyFrame = false;
+                            if (tc != null) tc.invalidateAux();
+                        }
+                    } else {
+                        clearDecodeQueueAndRecycle();
+                        clearAuxQueueAndRecycle();
+                        gotFirstKeyFrame = false;
+                        gotFirstAuxKeyFrame = false;
+                        reconfigPendingFlush = true;
                         pendingResolutionReconfig = true;
+                        if (tc != null) {
+                            tc.invalidateAux();
+                            tc.updateStreamDimensions(rw, rh);
+                        }
+                        requestFastIdrImmediate();
                     }
                 } else if (r444 != activeChroma444) {
                     clearAuxQueueAndRecycle();
                     gotFirstAuxKeyFrame = false;
+                    if (tc != null) {
+                        if (!r444) tc.invalidateAux();
+                        tc.setAuxEnabled(r444 && !rhdr);
+                    }
                 }
 
-                TrueColorGlRenderer tc;
-                synchronized (codecLock) { tc = this.trueColorRenderer; }
-                if (tc != null) {
-                    if (resChanged || !r444) tc.invalidateAux();
-                    tc.setAuxEnabled(r444 && !rhdr);
-                    if (resChanged) tc.updateStreamDimensions(rw, rh);
-                }
                 if (listener != null) {
                     listener.onReconfigApplied(rw, rh, rfps, rcodec, rhdr, r444);
                 }
@@ -704,6 +763,7 @@ public final class NativeStreamClient {
                 fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
                 fmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_ST2084);
                 fmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+                fmt.setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, buildHdr10StaticInfo());
             } else {
                 // Explicitly lock SDR SurfaceTexture to BT.709 Studio Range (16..235) matching host GpuColorPipeline!
                 fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
@@ -728,6 +788,7 @@ public final class NativeStreamClient {
                         safeFmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
                         safeFmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_ST2084);
                         safeFmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+                        safeFmt.setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, buildHdr10StaticInfo());
                     } else {
                         safeFmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
                         safeFmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
@@ -847,6 +908,7 @@ public final class NativeStreamClient {
                     try { videoDecoder.stop(); } catch (Throwable ignored) {}
                     try { videoDecoder.release(); } catch (Throwable ignored) {}
                     videoDecoder = null;
+                    mainDecoderAdaptive = false;
                 }
                 if (auxChromaDecoder != null) {
                     try { auxChromaDecoder.stop(); } catch (Throwable ignored) {}
@@ -906,6 +968,7 @@ public final class NativeStreamClient {
                             throw firstErr;
                         }
                     }
+                    mainDecoderAdaptive = checkSupportsAdaptivePlayback(videoDecoder, codecToMime(codecName));
 
                     // Start zero-copy Dual-SurfaceTexture Aux 4:4:4 decoder independently (NEVER breaks Main!)
                     if (activeChroma444 && trueColorRenderer != null) {
@@ -925,7 +988,10 @@ public final class NativeStreamClient {
                         activeChroma444 = false;
                         chroma444FallbackDisabled = true;
                         try { Thread.sleep(70); } catch (InterruptedException ignored) {}
-                        try { videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, outSurf); } catch (Throwable ignored) {}
+                        try {
+                            videoDecoder = createConfiguredDecoder(codecName, width, height, fps, hdr10, outSurf);
+                            mainDecoderAdaptive = checkSupportsAdaptivePlayback(videoDecoder, codecToMime(codecName));
+                        } catch (Throwable ignored) {}
                     }
                 }
             }
@@ -1004,6 +1070,7 @@ public final class NativeStreamClient {
             this.trueColorRenderer = tcGl;
             this.auxChromaDecoder = auxDec;
             this.videoDecoder = dec;
+            this.mainDecoderAdaptive = checkSupportsAdaptivePlayback(dec, codecToMime(codecName));
         }
 
         // Dedicated zero-copy MediaCodec input feeder so MS7-UdpRx NEVER blocks on dequeueInputBuffer!
@@ -1916,6 +1983,19 @@ public final class NativeStreamClient {
         sendProtected(pkt);
     }
 
+    private void requestFastIdrImmediate() {
+        lastIdrRequestMs = SystemClock.elapsedRealtime();
+        if (session != null && !closed.get()) {
+            byte[] pkt = new byte[8];
+            UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_IDR);
+            UltraLinkProtocol.writeInt32(pkt, 4, connId);
+            sendProtected(pkt);
+        }
+        if (relChannel != null && !closed.get()) {
+            relChannel.sendMessage(UltraLinkProtocol.MSG_REQ_IDR, new byte[0]);
+        }
+    }
+
     private void requestFastIdrThrottled() {
         long now = SystemClock.elapsedRealtime();
         if (now - lastIdrRequestMs < 350) return;
@@ -2112,6 +2192,7 @@ public final class NativeStreamClient {
                 try { videoDecoder.stop(); } catch (Throwable ignored) {}
                 try { videoDecoder.release(); } catch (Throwable ignored) {}
                 videoDecoder = null;
+                mainDecoderAdaptive = false;
             }
             if (auxChromaDecoder != null) {
                 try { auxChromaDecoder.stop(); } catch (Throwable ignored) {}
