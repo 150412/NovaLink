@@ -19,6 +19,7 @@ public final class HardwareVideoDecoder {
     private var formatDesc: CMVideoFormatDescription?
     private var auxFormatDesc: CMVideoFormatDescription?
     private var cachedAv1FormatDesc: CMVideoFormatDescription?
+    private var cachedAv1Config: Data?
     private var streamWidth: Int32 = 2560
     private var streamHeight: Int32 = 1440
 
@@ -65,6 +66,16 @@ public final class HardwareVideoDecoder {
         lock.unlock()
     }
 
+    public func invalidateAuxOnly() {
+        lock.lock()
+        auxFormatDesc = nil
+        auxCachedVps = nil
+        auxCachedSps = nil
+        auxCachedPps = nil
+        lock.unlock()
+        metalRenderer?.invalidateAux()
+    }
+
     public func prepareForReconfig(width: Int, height: Int, codec: String, hdr10: Bool, chroma444: Bool) {
         updateStreamDimensions(width: width, height: height)
         configure(codec: codec, hdr10: hdr10, chroma444: chroma444)
@@ -72,8 +83,10 @@ public final class HardwareVideoDecoder {
 
     public func configure(codec: String, hdr10: Bool = false, chroma444: Bool = false) {
         let low = codec.lowercased()
+        let newCodec = low.contains("av1") ? "av1" : ((low.contains("hevc") || low.contains("265")) ? "hevc" : "h264")
         lock.lock()
-        codecName = low.contains("av1") ? "av1" : ((low.contains("hevc") || low.contains("265")) ? "hevc" : "h264")
+        let hardSwitch = (newCodec != codecName) || (hdr10 != isHdr10)
+        codecName = newCodec
         isAv1 = (codecName == "av1")
         isHevc = (codecName == "hevc")
         isHdr10 = hdr10
@@ -81,6 +94,7 @@ public final class HardwareVideoDecoder {
         formatDesc = nil
         auxFormatDesc = nil
         cachedAv1FormatDesc = nil
+        cachedAv1Config = nil
         lastFormatDescId = nil
         cachedVps = nil
         cachedSps = nil
@@ -93,7 +107,12 @@ public final class HardwareVideoDecoder {
 
         metalRenderer?.prepareForReconfig(hdr10: hdr10)
         enqueueQueue.async { [weak self] in
-            self?.displayLayer?.flush()
+            if hardSwitch {
+                // Remove stale 8-bit/10-bit surface when toggling HDR10 or codec so iOS never flashes green!
+                self?.displayLayer?.flushAndRemoveImage()
+            } else {
+                self?.displayLayer?.flush()
+            }
         }
     }
 
@@ -128,6 +147,103 @@ public final class HardwareVideoDecoder {
         return end == nalu.endIndex ? nalu : Data(nalu[nalu.startIndex..<end])
     }
 
+    /// Builds CoreMedia color + SMPTE ST 2086 Mastering Display + CTA-861.3 Content Light Level extensions.
+    /// Ensures Apple XDR displays tone-map HDR10 PQ at 1000 nits (bright & accurate) instead of dimming to 10,000-nit fallback.
+    private static func buildColorExtensions(hdr10: Bool, av1Config: Data? = nil) -> [CFString: Any] {
+        var exts: [CFString: Any] = [
+            kCMFormatDescriptionExtension_FullRangeVideo: false
+        ]
+        if hdr10 {
+            exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
+            exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
+            exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
+
+            // 24-byte big-endian SMPTE ST 2086 MasteringDisplayColorVolume (Rec.2020 G/B/R, D65, 1000..0.005 nits)
+            var mdcv = Data(capacity: 24)
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 8500)       // Green X
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 39850)      // Green Y
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 6550)       // Blue X
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 2300)       // Blue Y
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 35400)      // Red X
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 14600)      // Red Y
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 15635)      // White X (D65)
+            UltraLinkProtocol.appendUInt16BE(&mdcv, 16450)      // White Y (D65)
+            UltraLinkProtocol.appendUInt32BE(&mdcv, 10_000_000) // Max Mastering: 1000 cd/m^2 (0.0001 units)
+            UltraLinkProtocol.appendUInt32BE(&mdcv, 50)         // Min Mastering: 0.0050 cd/m^2 (0.0001 units)
+            exts[kCMFormatDescriptionExtension_MasteringDisplayColorVolume] = mdcv
+
+            // 4-byte big-endian ContentLightLevelInfo (MaxCLL=1000, MaxFALL=400)
+            var clli = Data(capacity: 4)
+            UltraLinkProtocol.appendUInt16BE(&clli, 1000)
+            UltraLinkProtocol.appendUInt16BE(&clli, 400)
+            exts[kCMFormatDescriptionExtension_ContentLightLevelInfo] = clli
+        } else {
+            exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_709_2
+            exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_ITU_R_709_2
+            exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2
+        }
+        if let av1c = av1Config {
+            exts[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] = ["av1C": av1c]
+        }
+        return exts
+    }
+
+    /// Scans an AV1 OBU access unit for OBU_SEQUENCE_HEADER (type=1) and synthesizes a compliant ISO BMFF `av1C` atom
+    /// required by iOS 17+ VideoToolbox (prevents green-screen decode failures on 8-bit/10-bit AV1).
+    private static func extractAv1ConfigRecord(from obuData: Data, hdr10: Bool) -> Data? {
+        let count = obuData.count
+        guard count >= 4 else { return nil }
+        return obuData.withUnsafeBytes { raw -> Data? in
+            guard let bytes = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            var idx = 0
+            while idx < count {
+                let obuStart = idx
+                let header = bytes[idx]
+                idx += 1
+                let obuType = (header >> 3) & 0x0F
+                let hasExt = (header & 0x04) != 0
+                let hasSize = (header & 0x02) != 0
+                if hasExt {
+                    guard idx < count else { break }
+                    idx += 1
+                }
+                var payloadSize = count - idx
+                if hasSize {
+                    var sz = 0
+                    var shift = 0
+                    var valid = false
+                    for _ in 0..<8 {
+                        guard idx < count else { break }
+                        let b = bytes[idx]
+                        idx += 1
+                        sz |= Int(b & 0x7F) << shift
+                        if (b & 0x80) == 0 { valid = true; break }
+                        shift += 7
+                    }
+                    guard valid, idx + sz <= count else { break }
+                    payloadSize = sz
+                }
+                let obuEnd = idx + payloadSize
+                if obuType == 1 && payloadSize >= 2 {
+                    let b0 = bytes[idx]
+                    let seqProfile = (b0 >> 5) & 0x07
+                    // ISO BMFF av1C 4-byte header + full Sequence Header OBU
+                    var av1c = Data(capacity: 4 + (obuEnd - obuStart))
+                    av1c.append(0x81) // marker=1, version=1
+                    let levelByte: UInt8 = (seqProfile << 5) | 0x0D // Level 5.1 default
+                    let flagsByte: UInt8 = (hdr10 ? 0x40 : 0x00) | 0x0C // high_bitdepth + 4:2:0 subsampling (1,1)
+                    av1c.append(levelByte)
+                    av1c.append(flagsByte)
+                    av1c.append(0x00)
+                    av1c.append(Data(bytes: bytes.advanced(by: obuStart), count: obuEnd - obuStart))
+                    return av1c
+                }
+                idx = obuEnd
+            }
+            return nil
+        }
+    }
+
     public func decodeAnnexBFrame(_ annexB: Data, ptsUs: Int64, isKey: Bool, isAux: Bool = false) {
         lock.lock()
         let hevc = isHevc
@@ -139,22 +255,23 @@ public final class HardwareVideoDecoder {
         lock.unlock()
 
         if av1 {
-            // AV1 OBU frame (iOS 17+ hardware VideoToolbox)
+            // AV1 OBU frame (iOS 17+ hardware VideoToolbox with required av1C atom)
             if #available(iOS 17.0, *) {
+                let extractedAv1c = isKey ? Self.extractAv1ConfigRecord(from: annexB, hdr10: hdr) : nil
                 lock.lock()
+                if let newC = extractedAv1c, newC != cachedAv1Config {
+                    cachedAv1Config = newC
+                    cachedAv1FormatDesc = nil
+                }
                 var desc = cachedAv1FormatDesc
                 var av1FmtChanged = false
                 if desc == nil {
-                    var exts: [CFString: Any] = [:]
-                    if hdr {
-                        exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-                        exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-                        exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-                    } else {
-                        exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_709_2
-                        exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_ITU_R_709_2
-                        exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2
+                    guard let activeAv1c = cachedAv1Config else {
+                        lock.unlock()
+                        if !isAux { onRequestKeyframe?() }
+                        return
                     }
+                    let exts = Self.buildColorExtensions(hdr10: hdr, av1Config: activeAv1c)
                     CMVideoFormatDescriptionCreate(
                         allocator: kCFAllocatorDefault,
                         codecType: kCMVideoCodecType_AV1,
@@ -278,15 +395,7 @@ public final class HardwareVideoDecoder {
     }
 
     private func rebuildFormatDescriptionLocked(hevc: Bool, isAux: Bool, hdr10: Bool) {
-        var hdrExts: CFDictionary? = nil
-        if hdr10 && !isAux {
-            let dict: [CFString: Any] = [
-                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
-                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
-                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-            ]
-            hdrExts = dict as CFDictionary
-        }
+        let colorExts: CFDictionary? = (!isAux ? (Self.buildColorExtensions(hdr10: hdr10) as CFDictionary) : nil)
         if hevc {
             guard let vps = (isAux ? auxCachedVps : cachedVps),
                   let sps = (isAux ? auxCachedSps : cachedSps),
@@ -309,7 +418,7 @@ public final class HardwareVideoDecoder {
                             parameterSetPointers: pointers,
                             parameterSetSizes: sizes,
                             nalUnitHeaderLength: 4,
-                            extensions: hdrExts,
+                            extensions: colorExts,
                             formatDescriptionOut: &desc
                         )
                     }
@@ -461,15 +570,13 @@ public final class HardwareVideoDecoder {
                 self.onRequestKeyframe?()
                 return
             }
-            if formatChanged {
+            if formatChanged && !isKey {
                 layer.flush()
-                if !isKey {
-                    self.lock.lock()
-                    self.needsSyncFrame = true
-                    self.lock.unlock()
-                    self.onRequestKeyframe?()
-                    return
-                }
+                self.lock.lock()
+                self.needsSyncFrame = true
+                self.lock.unlock()
+                self.onRequestKeyframe?()
+                return
             }
             if layer.status == .failed || layer.requiresFlushToResumeDecoding {
                 layer.flush()

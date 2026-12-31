@@ -134,6 +134,9 @@ public final class NativeStreamClient {
     private var audioEnabled = true
     private var need3dCursorProbe = false
     private var reconfigPendingFlush = false
+    private var activeCodecName = "hevc"
+    private var activeHdr10 = false
+    private var activeChroma444 = false
     private var authToken = ""
     private var inputSeq: UInt32 = 1
     private var shortcutGen: UInt64 = 0
@@ -163,9 +166,14 @@ public final class NativeStreamClient {
         stop()
     }
 
-    private static func resolveEffectiveCodec(_ requested: String, supportsAv1: Bool, chroma444: Bool) -> String {
+    /// Resolves safe codec selection on iOS VideoToolbox.
+    /// Both HDR10 (10-bit PQ Main10) and True Color 4:4:4 use HEVC to avoid AV1 green-screen / dual-instance limits.
+    private static func resolveEffectiveCodec(_ requested: String, supportsAv1: Bool, hdr: Bool, chroma444: Bool) -> String {
         let low = requested.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let eff = low.isEmpty ? "auto" : low
+        if hdr {
+            return "hevc"
+        }
         if chroma444 {
             if eff == "av1" || eff == "auto" { return "hevc" }
             return eff
@@ -282,8 +290,8 @@ public final class NativeStreamClient {
         stateLock.unlock()
         guard !isCl, let rel = rel else { return }
         let supportsAv1 = HardwareVideoDecoder.supportsHardwareAv1()
-        let allowAv1 = supportsAv1 && !chroma444
-        let effCodec = Self.resolveEffectiveCodec(codec, supportsAv1: supportsAv1, chroma444: chroma444)
+        let allowAv1 = supportsAv1 && !hdr && !chroma444
+        let effCodec = Self.resolveEffectiveCodec(codec, supportsAv1: supportsAv1, hdr: hdr, chroma444: chroma444)
         let obj: [String: Any] = [
             "width": width,
             "height": height,
@@ -375,9 +383,9 @@ public final class NativeStreamClient {
             }
             let effHevc = options.preferHevc || sess.isWan
             let supportsAv1 = HardwareVideoDecoder.supportsHardwareAv1()
-            let allowAv1 = supportsAv1 && !options.chroma444Enabled
+            let allowAv1 = supportsAv1 && !options.hdrEnabled && !options.chroma444Enabled
             let rawCodec = options.preferredCodec.isEmpty ? (effHevc ? "auto" : "h264") : options.preferredCodec
-            let effCodec = Self.resolveEffectiveCodec(rawCodec, supportsAv1: supportsAv1, chroma444: options.chroma444Enabled)
+            let effCodec = Self.resolveEffectiveCodec(rawCodec, supportsAv1: supportsAv1, hdr: options.hdrEnabled, chroma444: options.chroma444Enabled)
 
             // Lock virtual display ONCE on connect (quality adjustments afterwards NEVER alter host virtual display!)
             if !options.skipPrepareDisplay {
@@ -481,6 +489,9 @@ public final class NativeStreamClient {
 
             stateLock.lock()
             connected = true
+            activeCodecName = negCodec
+            activeHdr10 = negHdr
+            activeChroma444 = neg444
             liveStats.width = negW
             liveStats.height = negH
             let codecLabel = negCodec.lowercased().contains("av1") ? "AV1"
@@ -633,32 +644,45 @@ public final class NativeStreamClient {
                 stateLock.lock()
                 let prevW = liveStats.width
                 let prevH = liveStats.height
-                let prevCodecTag = liveStats.codec
+                let prevCodec = activeCodecName
+                let prevHdr = activeHdr10
+                let prev444 = activeChroma444
                 let dec = videoDecoder
                 stateLock.unlock()
 
                 let rw = (obj["width"] as? Int) ?? prevW
                 let rh = (obj["height"] as? Int) ?? prevH
                 let rfps = (obj["fps"] as? Int) ?? 120
-                let rcodec = (obj["codec"] as? String) ?? "hevc"
-                let rhdr = (obj["hdr"] as? Bool) ?? false
-                let r444 = (obj["chroma444"] as? Bool) ?? false
+                let rcodec = (obj["codec"] as? String) ?? prevCodec
+                let rhdr = (obj["hdr"] as? Bool) ?? prevHdr
+                let r444 = (obj["chroma444"] as? Bool) ?? prev444
                 let cLabel = rcodec.lowercased().contains("av1") ? "AV1"
                     : ((rcodec.lowercased().contains("hevc") || rcodec.lowercased().contains("265")) ? "HEVC" : "H.264")
                 let newCodecTag = cLabel + (rhdr ? "·HDR" : "") + (r444 ? "·444" : "")
-                let modeOrResChanged = (rw != prevW || rh != prevH || newCodecTag != prevCodecTag)
+                let resChanged = (rw != prevW || rh != prevH)
+                let modeChanged = (rcodec.lowercased() != prevCodec.lowercased()) || (rhdr != prevHdr) || (r444 != prev444)
 
                 stateLock.lock()
                 liveStats.width = rw
                 liveStats.height = rh
                 liveStats.codec = newCodecTag
-                if modeOrResChanged {
+                activeCodecName = rcodec
+                activeHdr10 = rhdr
+                activeChroma444 = r444
+                if modeChanged {
                     reconfigPendingFlush = true
                 }
                 stateLock.unlock()
 
-                if modeOrResChanged {
+                if modeChanged {
                     dec?.prepareForReconfig(width: rw, height: rh, codec: rcodec, hdr10: rhdr, chroma444: r444)
+                    requestFastIdrImmediate()
+                } else if resChanged {
+                    // Pure quality/resolution switch: keep pending queue & displayLayer intact for zero-stutter transition!
+                    dec?.updateStreamDimensions(width: rw, height: rh)
+                    if r444 {
+                        dec?.invalidateAuxOnly()
+                    }
                 }
 
                 DispatchQueue.main.async { [weak self] in
@@ -1140,6 +1164,24 @@ public final class NativeStreamClient {
         UltraLinkProtocol.appendUInt16BE(&pkt, UInt16(missing.count))
         for idx in missing { UltraLinkProtocol.appendUInt16BE(&pkt, idx) }
         sendProtected(pkt)
+    }
+
+    public func requestFastIdrImmediate() {
+        let now = UltraLinkProtocol.uptimeMs()
+        stateLock.lock()
+        guard !closed else {
+            stateLock.unlock()
+            return
+        }
+        lastIdrReqMs = now
+        let rel = relChannel
+        stateLock.unlock()
+
+        var pkt = Data(capacity: 8)
+        UltraLinkProtocol.appendUInt32BE(&pkt, UltraLinkProtocol.magicIdr)
+        UltraLinkProtocol.appendUInt32BE(&pkt, connId)
+        sendProtected(pkt)
+        rel?.sendMessage(type: UltraLinkProtocol.msgReqIdr, payload: Data())
     }
 
     public func requestFastIdrThrottled() {

@@ -8,7 +8,8 @@ import VideoToolbox
 
 /// UltraLink v8.0 Zero-Copy Async Apple Metal + VideoToolbox Universal True Color (YUV 4:4:4) & 10-bit HDR10 PQ Renderer.
 /// - Runs VideoToolbox decode + Metal render on a dedicated `.userInteractive` queue (NEVER blocks MS7-iOS-UdpRx!).
-/// - Latest-wins Aux slot & bounded Main queue prevent frame buildup so 4:4:4 latency matches 4:2:0!
+/// - Pre-compiles both SDR (.bgra8Unorm) and HDR10 (.bgr10a2Unorm) pipelines to eliminate layer-switch race conditions & green frames.
+/// - Configures CAEDRMetadata.hdr10 (1000 nits mastering / 10000 nits PQ optical scale) so Apple XDR displays render bright, accurate HDR!
 public final class TrueColorMetalRenderer {
     public var onRequestKeyframe: (() -> Void)?
 
@@ -51,6 +52,65 @@ public final class TrueColorMetalRenderer {
         return o;
     }
 
+    static float3 srgbToLinear(float3 c) {
+        c = clamp(c, 0.0, 1.0);
+        float3 lo = c / 12.92;
+        float3 hi = pow((c + 0.055) / 1.055, 2.4);
+        return select(hi, lo, c <= 0.04045);
+    }
+
+    static float3 linearToSrgb(float3 c) {
+        c = clamp(c, 0.0, 1.0);
+        float3 lo = c * 12.92;
+        float3 hi = 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+        return select(hi, lo, c <= 0.0031308);
+    }
+
+    static float3 linearToPq(float3 L) {
+        L = max(L, 0.0);
+        const float m1 = 0.1593017578125;
+        const float m2 = 78.84375;
+        const float c1 = 0.8359375;
+        const float c2 = 18.8515625;
+        const float c3 = 18.6875;
+        float3 Lm = pow(L, m1);
+        return clamp(pow((c1 + c2 * Lm) / (1.0 + c3 * Lm), m2), 0.0, 1.0);
+    }
+
+    static float3 pqToLinear(float3 N) {
+        N = clamp(N, 0.0, 1.0);
+        const float m1 = 0.1593017578125;
+        const float m2 = 78.84375;
+        const float c1 = 0.8359375;
+        const float c2 = 18.8515625;
+        const float c3 = 18.6875;
+        float3 Np = pow(N, 1.0 / m2);
+        float3 num = max(Np - c1, 0.0);
+        float3 den = max(c2 - c3 * Np, 1e-6);
+        return pow(num / den, 1.0 / m1);
+    }
+
+    static float3 rec709ToRec2020(float3 c) {
+        return float3(
+            0.6274040 * c.r + 0.3292820 * c.g + 0.0433136 * c.b,
+            0.0690970 * c.r + 0.9195400 * c.g + 0.0113612 * c.b,
+            0.0163916 * c.r + 0.0880132 * c.g + 0.8955950 * c.b
+        );
+    }
+
+    static float3 rec2020ToRec709(float3 c) {
+        return float3(
+             1.6604910 * c.r - 0.5876411 * c.g - 0.0728499 * c.b,
+            -0.1245505 * c.r + 1.1328999 * c.g - 0.0083494 * c.b,
+            -0.0181508 * c.r - 0.1005789 * c.g + 1.1187297 * c.b
+        );
+    }
+
+    static float3 acesToneMap(float3 x) {
+        x = max(x, 0.0);
+        return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+
     static float3 yuv709ToRgb(float yS, float cbS, float crS) {
         float y  = (yS  * 255.0 - 16.0) / 219.0;
         float cb = (cbS * 255.0 - 128.0) / 224.0;
@@ -74,6 +134,23 @@ public final class TrueColorMetalRenderer {
         ), 0.0, 1.0);
     }
 
+    static float3 convertDecodedYuv(float yVal, float2 cbcr, int srcHdr, int dstHdr) {
+        if (srcHdr != 0) {
+            float3 pq2020 = yuv2020P010ToPqRgb(yVal, cbcr.x, cbcr.y);
+            if (dstHdr != 0) return pq2020;
+            float3 lin2020 = pqToLinear(pq2020) * (10000.0 / 280.0) * 1.35;
+            float3 lin709 = max(rec2020ToRec709(lin2020), 0.0);
+            return linearToSrgb(acesToneMap(lin709));
+        }
+        float3 srgb = yuv709ToRgb(yVal, cbcr.x, cbcr.y);
+        if (dstHdr != 0) {
+            float3 lin709 = srgbToLinear(srgb);
+            float3 lin2020 = max(rec709ToRec2020(lin709), 0.0) * (320.0 / 10000.0);
+            return linearToPq(lin2020);
+        }
+        return srgb;
+    }
+
     static float unscaleAuxY8(float yAux) {
         float cNorm = clamp((yAux * 255.0 - 125.5) / 96.36, -0.5, 0.5);
         return (128.0 + 224.0 * cNorm) / 255.0;
@@ -90,7 +167,7 @@ public final class TrueColorMetalRenderer {
     }
 
     static float3 fetch444Rgb(
-        int px, int py, int w, int h, int srcHdr,
+        int px, int py, int w, int h, int srcHdr, int dstHdr,
         texture2d<float> mainY, texture2d<float> mainUV,
         texture2d<float> auxY, texture2d<float> auxUV
     ) {
@@ -118,21 +195,17 @@ public final class TrueColorMetalRenderer {
             float vV = auxUV.read(uint2(bx, by)).g;
             cbcr = (srcHdr == 0) ? float2(unscaleAuxY8(uV), unscaleAuxV8(vV)) : float2(uV, vV);
         }
-        return (srcHdr != 0)
-            ? yuv2020P010ToPqRgb(yVal, cbcr.x, cbcr.y)
-            : yuv709ToRgb(yVal, cbcr.x, cbcr.y);
+        return convertDecodedYuv(yVal, cbcr, srcHdr, dstHdr);
     }
 
     static float3 sample420Rgb(
-        float2 uv, int srcHdr, sampler linSamp,
+        float2 uv, int srcHdr, int dstHdr, sampler linSamp,
         texture2d<float> mainY, texture2d<float> mainUV
     ) {
         float2 cuv = clamp(uv, 0.0, 1.0);
         float yVal = mainY.sample(linSamp, cuv).r;
         float2 cbcr = mainUV.sample(linSamp, cuv).rg;
-        return (srcHdr != 0)
-            ? yuv2020P010ToPqRgb(yVal, cbcr.x, cbcr.y)
-            : yuv709ToRgb(yVal, cbcr.x, cbcr.y);
+        return convertDecodedYuv(yVal, cbcr, srcHdr, dstHdr);
     }
 
     fragment float4 tcFragment(
@@ -153,7 +226,7 @@ public final class TrueColorMetalRenderer {
         if (u.hasAux != 0) {
             float2 vPos = in.uv * vs;
             if (abs(scale.x - 1.0) <= 0.02 && abs(scale.y - 1.0) <= 0.02) {
-                return float4(fetch444Rgb(int(floor(vPos.x)), int(floor(vPos.y)), w, h, u.srcHdr, mainY, mainUV, auxY, auxUV), 1.0);
+                return float4(fetch444Rgb(int(floor(vPos.x)), int(floor(vPos.y)), w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV), 1.0);
             }
             if (scale.x > 1.02 || scale.y > 1.02) {
                 // Exact analytical pixel-area coverage integration for crisp 4K Retina downscale
@@ -184,7 +257,7 @@ public final class TrueColorMetalRenderer {
                         float wxv = (rx == 0) ? wx.x : ((rx == 1) ? wx.y : wx.z);
                         float wt = wxv * wyv;
                         if (wt <= 0.002) continue;
-                        float3 c = fetch444Rgb(bx0 + rx, by0 + ry, w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
+                        float3 c = fetch444Rgb(bx0 + rx, by0 + ry, w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
                         acc += c * wt;
                         wSum += wt;
                         mn = min(mn, c);
@@ -192,40 +265,41 @@ public final class TrueColorMetalRenderer {
                     }
                 }
                 float3 areaRgb = acc / max(wSum, 1e-4);
-                float3 centerRgb = fetch444Rgb(int(floor(vPos.x)), int(floor(vPos.y)), w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
+                float3 centerRgb = fetch444Rgb(int(floor(vPos.x)), int(floor(vPos.y)), w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
                 return float4(clamp(areaRgb + 0.22 * (centerRgb - areaRgb), mn, mx), 1.0);
             }
             float2 fPos = vPos - 0.5;
             int x0 = int(floor(fPos.x));
             int y0 = int(floor(fPos.y));
             float2 f = fract(fPos);
-            float3 c00 = fetch444Rgb(x0, y0, w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
-            float3 c10 = fetch444Rgb(x0 + 1, y0, w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
-            float3 c01 = fetch444Rgb(x0, y0 + 1, w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
-            float3 c11 = fetch444Rgb(x0 + 1, y0 + 1, w, h, u.srcHdr, mainY, mainUV, auxY, auxUV);
+            float3 c00 = fetch444Rgb(x0, y0, w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
+            float3 c10 = fetch444Rgb(x0 + 1, y0, w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
+            float3 c01 = fetch444Rgb(x0, y0 + 1, w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
+            float3 c11 = fetch444Rgb(x0 + 1, y0 + 1, w, h, u.srcHdr, u.dstHdr, mainY, mainUV, auxY, auxUV);
             return float4(mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y), 1.0);
         }
 
         if (scale.x > 1.05 || scale.y > 1.05) {
             float2 d = (scale * 0.25) / vs;
-            float3 c00 = sample420Rgb(in.uv + float2(-d.x, -d.y), u.srcHdr, linSamp, mainY, mainUV);
-            float3 c10 = sample420Rgb(in.uv + float2( d.x, -d.y), u.srcHdr, linSamp, mainY, mainUV);
-            float3 c01 = sample420Rgb(in.uv + float2(-d.x,  d.y), u.srcHdr, linSamp, mainY, mainUV);
-            float3 c11 = sample420Rgb(in.uv + float2( d.x,  d.y), u.srcHdr, linSamp, mainY, mainUV);
-            float3 cMid = sample420Rgb(in.uv, u.srcHdr, linSamp, mainY, mainUV);
+            float3 c00 = sample420Rgb(in.uv + float2(-d.x, -d.y), u.srcHdr, u.dstHdr, linSamp, mainY, mainUV);
+            float3 c10 = sample420Rgb(in.uv + float2( d.x, -d.y), u.srcHdr, u.dstHdr, linSamp, mainY, mainUV);
+            float3 c01 = sample420Rgb(in.uv + float2(-d.x,  d.y), u.srcHdr, u.dstHdr, linSamp, mainY, mainUV);
+            float3 c11 = sample420Rgb(in.uv + float2( d.x,  d.y), u.srcHdr, u.dstHdr, linSamp, mainY, mainUV);
+            float3 cMid = sample420Rgb(in.uv, u.srcHdr, u.dstHdr, linSamp, mainY, mainUV);
             float3 avg = 0.25 * (c00 + c10 + c01 + c11);
             float3 mn = min(min(c00, c10), min(c01, min(c11, cMid)));
             float3 mx = max(max(c00, c10), max(c01, max(c11, cMid)));
             return float4(clamp(avg + 0.26 * (cMid - avg), mn, mx), 1.0);
         }
-        return float4(sample420Rgb(in.uv, u.srcHdr, linSamp, mainY, mainUV), 1.0);
+        return float4(sample420Rgb(in.uv, u.srcHdr, u.dstHdr, linSamp, mainY, mainUV), 1.0);
     }
     """
 
     private weak var metalLayer: CAMetalLayer?
     private let device: MTLDevice?
     private let commandQueue: MTLCommandQueue?
-    private var pipelineState: MTLRenderPipelineState?
+    private var sdrPipelineState: MTLRenderPipelineState?
+    private var hdrPipelineState: MTLRenderPipelineState?
     private var textureCache: CVMetalTextureCache?
 
     private let lock = NSLock()
@@ -244,7 +318,7 @@ public final class TrueColorMetalRenderer {
 
     public var isReady: Bool {
         lock.lock()
-        let ok = (device != nil && commandQueue != nil && pipelineState != nil && textureCache != nil)
+        let ok = (device != nil && commandQueue != nil && sdrPipelineState != nil && textureCache != nil)
         lock.unlock()
         return ok
     }
@@ -262,7 +336,7 @@ public final class TrueColorMetalRenderer {
             var cache: CVMetalTextureCache?
             _ = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &cache)
             self.textureCache = cache
-            buildPipeline(device: dev, pixelFormat: .bgra8Unorm)
+            buildPipelines(device: dev)
         }
     }
 
@@ -291,35 +365,43 @@ public final class TrueColorMetalRenderer {
         let changed = (currentHdr10 != hdr10)
         currentHdr10 = hdr10
         lock.unlock()
-        guard changed, let layer = metalLayer, let dev = device else { return }
-        DispatchQueue.main.async { [weak self] in
+        guard changed, let layer = metalLayer else { return }
+        DispatchQueue.main.async {
             if hdr10 {
                 layer.pixelFormat = .bgr10a2Unorm
                 layer.colorspace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
                 layer.wantsExtendedDynamicRangeContent = true
-                self?.buildPipeline(device: dev, pixelFormat: .bgr10a2Unorm)
+                layer.edrMetadata = CAEDRMetadata.hdr10(minLuminance: 0.005, maxLuminance: 1000.0, opticalOutputScale: 10000.0)
             } else {
                 layer.pixelFormat = .bgra8Unorm
                 layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
                 layer.wantsExtendedDynamicRangeContent = false
-                self?.buildPipeline(device: dev, pixelFormat: .bgra8Unorm)
+                layer.edrMetadata = nil
             }
         }
     }
 
-    private func buildPipeline(device: MTLDevice, pixelFormat: MTLPixelFormat) {
+    private func buildPipelines(device: MTLDevice) {
         guard let lib = try? device.makeLibrary(source: Self.mslSource, options: nil),
               let vs = lib.makeFunction(name: "tcVertex"),
               let fs = lib.makeFunction(name: "tcFragment") else { return }
-        let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = vs
-        desc.fragmentFunction = fs
-        desc.colorAttachments[0].pixelFormat = pixelFormat
-        if let pso = try? device.makeRenderPipelineState(descriptor: desc) {
-            lock.lock()
-            pipelineState = pso
-            lock.unlock()
-        }
+
+        let sdrDesc = MTLRenderPipelineDescriptor()
+        sdrDesc.vertexFunction = vs
+        sdrDesc.fragmentFunction = fs
+        sdrDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        let sdrPso = try? device.makeRenderPipelineState(descriptor: sdrDesc)
+
+        let hdrDesc = MTLRenderPipelineDescriptor()
+        hdrDesc.vertexFunction = vs
+        hdrDesc.fragmentFunction = fs
+        hdrDesc.colorAttachments[0].pixelFormat = .bgr10a2Unorm
+        let hdrPso = try? device.makeRenderPipelineState(descriptor: hdrDesc)
+
+        lock.lock()
+        sdrPipelineState = sdrPso
+        hdrPipelineState = hdrPso
+        lock.unlock()
     }
 
     /// Non-blocking async submission so MS7-iOS-UdpRx NEVER stalls on VideoToolbox or Metal drawables!
@@ -388,7 +470,7 @@ public final class TrueColorMetalRenderer {
                     self.latestAuxBuffer = pb
                     self.lock.unlock()
                 } else {
-                    self.scheduleRenderMainPixelBuffer(pb, isHdr10: isHdr10)
+                    self.scheduleRenderMainPixelBuffer(pb)
                 }
             }
             if submitStatus != noErr {
@@ -400,7 +482,7 @@ public final class TrueColorMetalRenderer {
         }
     }
 
-    private func scheduleRenderMainPixelBuffer(_ pb: CVPixelBuffer, isHdr10: Bool) {
+    private func scheduleRenderMainPixelBuffer(_ pb: CVPixelBuffer) {
         lock.lock()
         if pendingRenderBusy {
             lock.unlock()
@@ -416,7 +498,7 @@ public final class TrueColorMetalRenderer {
                 self.pendingRenderBusy = false
                 self.lock.unlock()
             }
-            self.renderMainPixelBuffer(pb, isHdr10: isHdr10)
+            self.renderMainPixelBuffer(pb)
         }
     }
 
@@ -461,6 +543,12 @@ public final class TrueColorMetalRenderer {
         return created
     }
 
+    private static func isPixelBuffer10Bit(_ pb: CVPixelBuffer) -> Bool {
+        let ft = CVPixelBufferGetPixelFormatType(pb)
+        return ft == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            || ft == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+    }
+
     private func makePlaneTexture(_ pb: CVPixelBuffer, plane: Int, is10Bit: Bool) -> MTLTexture? {
         guard let cache = textureCache else { return nil }
         let w = CVPixelBufferGetWidthOfPlane(pb, plane)
@@ -477,24 +565,32 @@ public final class TrueColorMetalRenderer {
         return CVMetalTextureGetTexture(t)
     }
 
-    private func renderMainPixelBuffer(_ mainPb: CVPixelBuffer, isHdr10: Bool) {
+    private func renderMainPixelBuffer(_ mainPb: CVPixelBuffer) {
         lock.lock()
-        let pso = pipelineState
+        let sdrPso = sdrPipelineState
+        let hdrPso = hdrPipelineState
         let auxPb = latestAuxBuffer
         lock.unlock()
-        guard let layer = metalLayer, let queue = commandQueue, let pso = pso else { return }
+        guard let layer = metalLayer, let queue = commandQueue else { return }
 
-        let fmtType = CVPixelBufferGetPixelFormatType(mainPb)
-        let is10 = isHdr10 || fmtType == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        guard let mY = makePlaneTexture(mainPb, plane: 0, is10Bit: is10),
-              let mUV = makePlaneTexture(mainPb, plane: 1, is10Bit: is10) else { return }
+        // Strictly use the actual CVPixelBuffer format so 8-bit buffers are NEVER bound as .r16Unorm (green screen!)
+        let mainIs10 = Self.isPixelBuffer10Bit(mainPb)
+        guard let mY = makePlaneTexture(mainPb, plane: 0, is10Bit: mainIs10),
+              let mUV = makePlaneTexture(mainPb, plane: 1, is10Bit: mainIs10) else { return }
 
-        let aY = auxPb != nil ? makePlaneTexture(auxPb!, plane: 0, is10Bit: is10) : nil
-        let aUV = auxPb != nil ? makePlaneTexture(auxPb!, plane: 1, is10Bit: is10) : nil
+        var aY: MTLTexture? = nil
+        var aUV: MTLTexture? = nil
+        if let ap = auxPb, Self.isPixelBuffer10Bit(ap) == mainIs10 {
+            aY = makePlaneTexture(ap, plane: 0, is10Bit: mainIs10)
+            aUV = makePlaneTexture(ap, plane: 1, is10Bit: mainIs10)
+        }
         let hasAux = (aY != nil && aUV != nil && aY!.width == mY.width && aY!.height == mY.height)
 
         guard let drawable = layer.nextDrawable(),
               let cmdBuf = queue.makeCommandBuffer() else { return }
+
+        let dstIsHdr = (drawable.texture.pixelFormat == .bgr10a2Unorm)
+        guard let pso = dstIsHdr ? (hdrPso ?? sdrPso) : sdrPso else { return }
 
         let rpd = MTLRenderPassDescriptor()
         rpd.colorAttachments[0].texture = drawable.texture
@@ -504,8 +600,8 @@ public final class TrueColorMetalRenderer {
         guard let enc = cmdBuf.makeRenderCommandEncoder(descriptor: rpd) else { return }
         enc.setRenderPipelineState(pso)
         var u = Uniforms(
-            srcHdr: is10 ? 1 : 0,
-            dstHdr: is10 ? 1 : 0,
+            srcHdr: mainIs10 ? 1 : 0,
+            dstHdr: dstIsHdr ? 1 : 0,
             hasAux: hasAux ? 1 : 0,
             videoW: Int32(mY.width),
             videoH: Int32(mY.height),
