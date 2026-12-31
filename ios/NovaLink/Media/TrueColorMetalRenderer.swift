@@ -10,6 +10,8 @@ import VideoToolbox
 /// - Runs VideoToolbox decode + Metal render on a dedicated `.userInteractive` queue (NEVER blocks MS7-iOS-UdpRx!).
 /// - Latest-wins Aux slot & bounded Main queue prevent frame buildup so 4:4:4 latency matches 4:2:0!
 public final class TrueColorMetalRenderer {
+    public var onRequestKeyframe: (() -> Void)?
+
     private struct Uniforms {
         var srcHdr: Int32
         var dstHdr: Int32
@@ -237,6 +239,8 @@ public final class TrueColorMetalRenderer {
     private var pendingMainCount: Int = 0
     private var pendingRenderBusy: Bool = false
     private var currentHdr10: Bool = false
+    private var needsMainSyncFrame: Bool = true
+    private var needsAuxSyncFrame: Bool = true
 
     public var isReady: Bool {
         lock.lock()
@@ -264,6 +268,22 @@ public final class TrueColorMetalRenderer {
 
     deinit {
         invalidate()
+    }
+
+    public func invalidateAux() {
+        lock.lock()
+        latestAuxBuffer = nil
+        needsAuxSyncFrame = true
+        lock.unlock()
+    }
+
+    public func prepareForReconfig(hdr10: Bool) {
+        lock.lock()
+        latestAuxBuffer = nil
+        needsMainSyncFrame = true
+        needsAuxSyncFrame = true
+        lock.unlock()
+        configureColorSpace(hdr10: hdr10)
     }
 
     public func configureColorSpace(hdr10: Bool) {
@@ -311,12 +331,29 @@ public final class TrueColorMetalRenderer {
         isKey: Bool = false
     ) {
         configureColorSpace(hdr10: isHdr10)
-        if !isAux {
+        if isAux {
             lock.lock()
-            if !isKey && pendingMainCount >= 2 {
+            if needsAuxSyncFrame && !isKey {
                 lock.unlock()
                 return
             }
+            if isKey { needsAuxSyncFrame = false }
+            lock.unlock()
+        } else {
+            lock.lock()
+            if needsMainSyncFrame && !isKey {
+                lock.unlock()
+                onRequestKeyframe?()
+                return
+            }
+            if !isKey && pendingMainCount >= 2 {
+                // Never silently skip a P-frame mid-GOP (causes massive macroblock mosaic): gate on next IDR!
+                needsMainSyncFrame = true
+                lock.unlock()
+                onRequestKeyframe?()
+                return
+            }
+            if isKey { needsMainSyncFrame = false }
             pendingMainCount += 1
             lock.unlock()
         }
@@ -337,8 +374,15 @@ public final class TrueColorMetalRenderer {
 
             var flagsOut: VTDecodeInfoFlags = []
             let decodeFlags: VTDecodeFrameFlags = [._EnableAsynchronousDecompression, ._1xRealTimePlayback]
-            _ = VTDecompressionSessionDecodeFrame(vt, sampleBuffer: sampleBuffer, flags: decodeFlags, infoFlagsOut: &flagsOut) { [weak self] status, _, imageBuffer, _, _ in
-                guard status == noErr, let pb = imageBuffer, let self = self else { return }
+            let submitStatus = VTDecompressionSessionDecodeFrame(vt, sampleBuffer: sampleBuffer, flags: decodeFlags, infoFlagsOut: &flagsOut) { [weak self] status, _, imageBuffer, _, _ in
+                guard let self = self else { return }
+                guard status == noErr, let pb = imageBuffer else {
+                    self.lock.lock()
+                    if isAux { self.needsAuxSyncFrame = true } else { self.needsMainSyncFrame = true }
+                    self.lock.unlock()
+                    if !isAux { self.onRequestKeyframe?() }
+                    return
+                }
                 if isAux {
                     self.lock.lock()
                     self.latestAuxBuffer = pb
@@ -346,6 +390,12 @@ public final class TrueColorMetalRenderer {
                 } else {
                     self.scheduleRenderMainPixelBuffer(pb, isHdr10: isHdr10)
                 }
+            }
+            if submitStatus != noErr {
+                self.lock.lock()
+                if isAux { self.needsAuxSyncFrame = true } else { self.needsMainSyncFrame = true }
+                self.lock.unlock()
+                if !isAux { self.onRequestKeyframe?() }
             }
         }
     }
@@ -378,6 +428,10 @@ public final class TrueColorMetalRenderer {
         }
         if let old = curSess {
             VTDecompressionSessionInvalidate(old)
+        }
+        if !isAux {
+            latestAuxBuffer = nil
+            needsAuxSyncFrame = true
         }
         let pixFmt: OSType = isHdr10
             ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
@@ -479,6 +533,8 @@ public final class TrueColorMetalRenderer {
         latestAuxBuffer = nil
         pendingMainCount = 0
         pendingRenderBusy = false
+        needsMainSyncFrame = true
+        needsAuxSyncFrame = true
         lock.unlock()
     }
 }

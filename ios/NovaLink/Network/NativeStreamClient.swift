@@ -133,6 +133,7 @@ public final class NativeStreamClient {
     private var connected = false
     private var audioEnabled = true
     private var need3dCursorProbe = false
+    private var reconfigPendingFlush = false
     private var authToken = ""
     private var inputSeq: UInt32 = 1
     private var shortcutGen: UInt64 = 0
@@ -160,6 +161,17 @@ public final class NativeStreamClient {
 
     deinit {
         stop()
+    }
+
+    private static func resolveEffectiveCodec(_ requested: String, supportsAv1: Bool, chroma444: Bool) -> String {
+        let low = requested.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let eff = low.isEmpty ? "auto" : low
+        if chroma444 {
+            if eff == "av1" || eff == "auto" { return "hevc" }
+            return eff
+        }
+        if eff == "av1" && !supportsAv1 { return "hevc" }
+        return eff
     }
 
     public var currentAuthToken: String {
@@ -269,13 +281,16 @@ public final class NativeStreamClient {
         let isCl = closed
         stateLock.unlock()
         guard !isCl, let rel = rel else { return }
+        let supportsAv1 = HardwareVideoDecoder.supportsHardwareAv1()
+        let allowAv1 = supportsAv1 && !chroma444
+        let effCodec = Self.resolveEffectiveCodec(codec, supportsAv1: supportsAv1, chroma444: chroma444)
         let obj: [String: Any] = [
             "width": width,
             "height": height,
             "fps": fps,
             "bitrateKbps": bitrateKbps,
-            "codec": codec,
-            "supportAv1": HardwareVideoDecoder.supportsHardwareAv1(),
+            "codec": effCodec,
+            "supportAv1": allowAv1,
             "hdr": hdr,
             "chroma444": chroma444,
             "support444": true
@@ -360,8 +375,9 @@ public final class NativeStreamClient {
             }
             let effHevc = options.preferHevc || sess.isWan
             let supportsAv1 = HardwareVideoDecoder.supportsHardwareAv1()
-            var effCodec = options.preferredCodec.isEmpty ? (effHevc ? "auto" : "h264") : options.preferredCodec
-            if effCodec == "av1" && !supportsAv1 { effCodec = "hevc" }
+            let allowAv1 = supportsAv1 && !options.chroma444Enabled
+            let rawCodec = options.preferredCodec.isEmpty ? (effHevc ? "auto" : "h264") : options.preferredCodec
+            let effCodec = Self.resolveEffectiveCodec(rawCodec, supportsAv1: supportsAv1, chroma444: options.chroma444Enabled)
 
             // Lock virtual display ONCE on connect (quality adjustments afterwards NEVER alter host virtual display!)
             if !options.skipPrepareDisplay {
@@ -408,7 +424,7 @@ public final class NativeStreamClient {
                 "fps": options.fps,
                 "bitrateKbps": effBitrate,
                 "codec": effCodec,
-                "supportAv1": supportsAv1,
+                "supportAv1": allowAv1,
                 "hdr": options.hdrEnabled,
                 "chroma444": options.chroma444Enabled,
                 "support444": true,
@@ -459,6 +475,7 @@ public final class NativeStreamClient {
             let encoder = (welcome["encoder"] as? String) ?? "硬件编码"
             let dispName = (welcome["displayName"] as? String) ?? ""
 
+            decoder.updateStreamDimensions(width: negW, height: negH)
             decoder.configure(codec: negCodec, hdr10: negHdr, chroma444: neg444)
             if options.enableAudio { audio.start() }
 
@@ -613,19 +630,37 @@ public final class NativeStreamClient {
             }
         } else if msgType == UltraLinkProtocol.msgReconfigAck {
             if let obj = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] {
-                let rw = (obj["width"] as? Int) ?? liveStats.width
-                let rh = (obj["height"] as? Int) ?? liveStats.height
+                stateLock.lock()
+                let prevW = liveStats.width
+                let prevH = liveStats.height
+                let prevCodecTag = liveStats.codec
+                let dec = videoDecoder
+                stateLock.unlock()
+
+                let rw = (obj["width"] as? Int) ?? prevW
+                let rh = (obj["height"] as? Int) ?? prevH
                 let rfps = (obj["fps"] as? Int) ?? 120
                 let rcodec = (obj["codec"] as? String) ?? "hevc"
                 let rhdr = (obj["hdr"] as? Bool) ?? false
                 let r444 = (obj["chroma444"] as? Bool) ?? false
                 let cLabel = rcodec.lowercased().contains("av1") ? "AV1"
                     : ((rcodec.lowercased().contains("hevc") || rcodec.lowercased().contains("265")) ? "HEVC" : "H.264")
+                let newCodecTag = cLabel + (rhdr ? "·HDR" : "") + (r444 ? "·444" : "")
+                let modeOrResChanged = (rw != prevW || rh != prevH || newCodecTag != prevCodecTag)
+
                 stateLock.lock()
                 liveStats.width = rw
                 liveStats.height = rh
-                liveStats.codec = cLabel + (rhdr ? "·HDR" : "") + (r444 ? "·444" : "")
+                liveStats.codec = newCodecTag
+                if modeOrResChanged {
+                    reconfigPendingFlush = true
+                }
                 stateLock.unlock()
+
+                if modeOrResChanged {
+                    dec?.prepareForReconfig(width: rw, height: rh, codec: rcodec, hdr10: rhdr, chroma444: r444)
+                }
+
                 DispatchQueue.main.async { [weak self] in
                     self?.onReconfigApplied?(rw, rh, rfps, rcodec, rhdr, r444)
                 }
@@ -820,7 +855,7 @@ public final class NativeStreamClient {
 
             let auxKeysLeft = pending.keys.filter { ($0 >> 32) != 0 }
             if let oldestAuxKey = auxKeysLeft.min(), let oldestAux = pending[oldestAuxKey] {
-                let auxMaxWait: Int64 = oldestAux.isKey ? 180 : 100
+                let auxMaxWait: Int64 = oldestAux.isKey ? 240 : 120
                 if (nowMs - oldestAux.firstSeenMs) > auxMaxWait || auxKeysLeft.count > 12 {
                     for ak in auxKeysLeft { pending.removeValue(forKey: ak) }
                     awaitingAuxKey = true
@@ -859,7 +894,7 @@ public final class NativeStreamClient {
                 stateLock.lock()
                 let rtt = lastRttMs
                 stateLock.unlock()
-                let maxWait = oldest.isKey ? Int64(min(320, max(160, rtt * 3 + 120))) : Int64(min(140, max(60, rtt * 2 + 45)))
+                let maxWait = oldest.isKey ? Int64(min(340, max(180, rtt * 3 + 120))) : Int64(min(160, max(70, rtt * 2 + 50)))
                 if (nowMs - oldest.firstSeenMs) > maxWait || mainKeys.count > 28 {
                     for mk in mainKeys { pending.removeValue(forKey: mk) }
                     awaitingKey = true
@@ -871,7 +906,18 @@ public final class NativeStreamClient {
         while !isClosed() {
             stateLock.lock()
             let sess = session
+            let needFlush = reconfigPendingFlush
+            if needFlush {
+                reconfigPendingFlush = false
+                lastFedFrameId = -1
+                lastFedAuxFrameId = -1
+            }
             stateLock.unlock()
+            if needFlush {
+                pending.removeAll()
+                awaitingKey = true
+                awaitingAuxKey = true
+            }
             guard let sess = sess, !sess.socket.isClosed else { break }
 
             guard let rx = sess.socket.receive(maxBytes: 4096, timeoutMs: 16) else {

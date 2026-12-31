@@ -18,6 +18,9 @@ public final class HardwareVideoDecoder {
     private var metalRenderer: TrueColorMetalRenderer?
     private var formatDesc: CMVideoFormatDescription?
     private var auxFormatDesc: CMVideoFormatDescription?
+    private var cachedAv1FormatDesc: CMVideoFormatDescription?
+    private var streamWidth: Int32 = 2560
+    private var streamHeight: Int32 = 1440
 
     private var cachedVps: Data?
     private var cachedSps: Data?
@@ -41,8 +44,30 @@ public final class HardwareVideoDecoder {
     public init(displayLayer: AVSampleBufferDisplayLayer, metalLayer: CAMetalLayer? = nil) {
         self.displayLayer = displayLayer
         if let ml = metalLayer {
-            self.metalRenderer = TrueColorMetalRenderer(metalLayer: ml)
+            let mr = TrueColorMetalRenderer(metalLayer: ml)
+            mr.onRequestKeyframe = { [weak self] in
+                self?.onRequestKeyframe?()
+            }
+            self.metalRenderer = mr
         }
+    }
+
+    public func updateStreamDimensions(width: Int, height: Int) {
+        guard width >= 64, height >= 64 else { return }
+        lock.lock()
+        let w32 = Int32(width)
+        let h32 = Int32(height)
+        if streamWidth != w32 || streamHeight != h32 {
+            streamWidth = w32
+            streamHeight = h32
+            cachedAv1FormatDesc = nil
+        }
+        lock.unlock()
+    }
+
+    public func prepareForReconfig(width: Int, height: Int, codec: String, hdr10: Bool, chroma444: Bool) {
+        updateStreamDimensions(width: width, height: height)
+        configure(codec: codec, hdr10: hdr10, chroma444: chroma444)
     }
 
     public func configure(codec: String, hdr10: Bool = false, chroma444: Bool = false) {
@@ -55,6 +80,7 @@ public final class HardwareVideoDecoder {
         isChroma444 = chroma444 && (metalRenderer != nil)
         formatDesc = nil
         auxFormatDesc = nil
+        cachedAv1FormatDesc = nil
         lastFormatDescId = nil
         cachedVps = nil
         cachedSps = nil
@@ -65,7 +91,7 @@ public final class HardwareVideoDecoder {
         needsSyncFrame = true
         lock.unlock()
 
-        metalRenderer?.configureColorSpace(hdr10: hdr10)
+        metalRenderer?.prepareForReconfig(hdr10: hdr10)
         enqueueQueue.async { [weak self] in
             self?.displayLayer?.flush()
         }
@@ -84,6 +110,10 @@ public final class HardwareVideoDecoder {
         lock.unlock()
         if needReconf {
             configure(codec: fCodec, hdr10: fHdr, chroma444: f444)
+            if !isKey && !isAux {
+                onRequestKeyframe?()
+                return
+            }
         }
 
         decodeAnnexBFrame(data, ptsUs: ptsUs, isKey: isKey, isAux: isAux)
@@ -104,34 +134,47 @@ public final class HardwareVideoDecoder {
         let hdr = isHdr10
         let use444 = isChroma444 && (metalRenderer?.isReady == true)
         let av1 = isAv1
+        let curW = streamWidth
+        let curH = streamHeight
         lock.unlock()
 
         if av1 {
             // AV1 OBU frame (iOS 17+ hardware VideoToolbox)
             if #available(iOS 17.0, *) {
-                var desc: CMVideoFormatDescription?
-                var exts: [CFString: Any] = [:]
-                if hdr {
-                    exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-                    exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-                    exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
+                lock.lock()
+                var desc = cachedAv1FormatDesc
+                var av1FmtChanged = false
+                if desc == nil {
+                    var exts: [CFString: Any] = [:]
+                    if hdr {
+                        exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
+                        exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
+                        exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
+                    } else {
+                        exts[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_709_2
+                        exts[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_ITU_R_709_2
+                        exts[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2
+                    }
+                    CMVideoFormatDescriptionCreate(
+                        allocator: kCFAllocatorDefault,
+                        codecType: kCMVideoCodecType_AV1,
+                        width: max(64, curW), height: max(64, curH),
+                        extensions: exts as CFDictionary,
+                        formatDescriptionOut: &desc
+                    )
+                    cachedAv1FormatDesc = desc
+                    av1FmtChanged = true
                 }
-                CMVideoFormatDescriptionCreate(
-                    allocator: kCFAllocatorDefault,
-                    codecType: kCMVideoCodecType_AV1,
-                    width: 3840, height: 2160,
-                    extensions: exts.isEmpty ? nil : (exts as CFDictionary),
-                    formatDescriptionOut: &desc
-                )
+                lock.unlock()
                 if let fmt = desc {
                     if use444 || isAux {
                         if let mr = metalRenderer, mr.isReady, let sb = buildSampleBuffer(payload: annexB, formatDesc: fmt, ptsUs: ptsUs, isKey: isKey) {
                             mr.decodeSampleBuffer(sb, formatDesc: fmt, isAux: isAux, isHdr10: hdr, isKey: isKey)
                         } else if !isAux {
-                            enqueueToDisplayLayer(avccData: annexB, formatDesc: fmt, formatChanged: false, ptsUs: ptsUs, isKey: isKey)
+                            enqueueToDisplayLayer(avccData: annexB, formatDesc: fmt, formatChanged: av1FmtChanged, ptsUs: ptsUs, isKey: isKey)
                         }
                     } else {
-                        enqueueToDisplayLayer(avccData: annexB, formatDesc: fmt, formatChanged: false, ptsUs: ptsUs, isKey: isKey)
+                        enqueueToDisplayLayer(avccData: annexB, formatDesc: fmt, formatChanged: av1FmtChanged, ptsUs: ptsUs, isKey: isKey)
                     }
                 }
             }
@@ -420,6 +463,13 @@ public final class HardwareVideoDecoder {
             }
             if formatChanged {
                 layer.flush()
+                if !isKey {
+                    self.lock.lock()
+                    self.needsSyncFrame = true
+                    self.lock.unlock()
+                    self.onRequestKeyframe?()
+                    return
+                }
             }
             if layer.status == .failed || layer.requiresFlushToResumeDecoding {
                 layer.flush()
