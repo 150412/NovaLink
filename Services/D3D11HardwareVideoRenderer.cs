@@ -76,6 +76,7 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
     private ID3D11ShaderResourceView? _auxYSrv;
     private ID3D11ShaderResourceView? _auxUvSrv;
     private bool _hasValidAuxFrame;
+    private int _auxVideoW, _auxVideoH;
 
     // Single-slice copy of main decoded NV12/P010 texture for GPU shader SRVs
     private ID3D11Texture2D? _mainYuvTex;
@@ -236,6 +237,8 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
     {
         if (_chromaDecoder != null) { ReleaseDecoderMft(_chromaDecoder); _chromaDecoder = null; }
         _hasValidAuxFrame = false;
+        _auxVideoW = 0;
+        _auxVideoH = 0;
         try
         {
             _chromaDecoder = CreateDecoderMft(inSub, out _);
@@ -277,6 +280,9 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
                 _decoder.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
                 _decoder.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
                 ReleaseMainYuvTexLocked();
+                _hasValidAuxFrame = false;
+                _auxVideoW = 0;
+                _auxVideoH = 0;
             }
 
             if (_streamChroma444)
@@ -292,6 +298,8 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
                 if (_chromaDecoder != null) { ReleaseDecoderMft(_chromaDecoder); _chromaDecoder = null; }
                 ReleaseAuxYuvTexLocked();
                 _hasValidAuxFrame = false;
+                _auxVideoW = 0;
+                _auxVideoH = 0;
             }
 
             if (hdrChanged && _swapChainHwnd != IntPtr.Zero && _swapChainW > 0 && _swapChainH > 0)
@@ -615,29 +623,35 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
                     decoder.SetOutputType(0, avail, 0);
                     outFmt = target == MFVideoFormat_P010 ? Format.P010 : Format.NV12;
 
-                    if (updateVideoDims)
+                    ulong fs = avail.GetUInt64(MediaTypeAttributeKeys.FrameSize);
+                    int fw = (int)(fs >> 32);
+                    int fh = (int)(fs & 0xFFFFFFFF);
+                    if (fw > 0 && fh > 0)
                     {
-                        ulong fs = avail.GetUInt64(MediaTypeAttributeKeys.FrameSize);
-                        int fw = (int)(fs >> 32);
-                        int fh = (int)(fs & 0xFFFFFFFF);
-                        if (fw > 0 && fh > 0)
+                        int visW = fw, visH = fh;
+                        try
+                        {
+                            byte[] ap = avail.GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE);
+                            if (ap != null && ap.Length >= 16)
+                            {
+                                int apW = BitConverter.ToInt32(ap, 8);
+                                int apH = BitConverter.ToInt32(ap, 12);
+                                if (apW > 0 && apW <= fw && apH > 0 && apH <= fh) { visW = apW; visH = apH; }
+                            }
+                        }
+                        catch { }
+
+                        if (updateVideoDims)
                         {
                             _alignedW = fw;
                             _alignedH = fh;
-                            int visW = fw, visH = fh;
-                            try
-                            {
-                                byte[] ap = avail.GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE);
-                                if (ap != null && ap.Length >= 16)
-                                {
-                                    int apW = BitConverter.ToInt32(ap, 8);
-                                    int apH = BitConverter.ToInt32(ap, 12);
-                                    if (apW > 0 && apW <= fw && apH > 0 && apH <= fh) { visW = apW; visH = apH; }
-                                }
-                            }
-                            catch { }
                             _videoW = visW;
                             _videoH = visH;
+                        }
+                        else
+                        {
+                            _auxVideoW = visW;
+                            _auxVideoH = visH;
                         }
                     }
 
@@ -800,6 +814,121 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
         _vpInW = inW; _vpInH = inH; _vpOutW = outW; _vpOutH = outH;
     }
 
+    private bool DrainAuxDecoderOutputsLocked()
+    {
+        if (_chromaDecoder == null) return false;
+        bool decodedAny = false;
+        for (int drain = 0; drain < 4; drain++)
+        {
+            IMFSample? allocSample = null;
+            IMFMediaBuffer? allocBuf = null;
+            if (!_chromaDecoderProvidesSamples)
+            {
+                int aw = Math.Max(_videoW, _alignedW);
+                int ah = Math.Max(_videoH, _alignedH);
+                var osi = _chromaDecoder.GetOutputStreamInfo(0);
+                allocSample = MediaFactory.MFCreateSample();
+                allocBuf = MediaFactory.MFCreateMemoryBuffer(Math.Max(osi.Size, aw * ah * 3));
+                allocSample.AddBuffer(allocBuf);
+            }
+
+            var odb = new OutputDataBuffer { StreamID = 0, Sample = allocSample };
+            var hr = _chromaDecoder.ProcessOutput(ProcessOutputFlags.None, 1, ref odb, out _);
+            if (hr.Code == MF_E_TRANSFORM_STREAM_CHANGE)
+            {
+                allocBuf?.Dispose(); allocSample?.Dispose();
+                ConfigureDecoderOutput(_chromaDecoder, _streamHdr10, out _auxDecodedFmt, out _chromaDecoderProvidesSamples, updateVideoDims: false);
+                continue;
+            }
+            if (!hr.Success || odb.Sample == null)
+            {
+                allocBuf?.Dispose(); allocSample?.Dispose();
+                break;
+            }
+
+            try
+            {
+                if (CopySampleIntoYuvTextureLocked(odb.Sample, _auxDecodedFmt, isAux: true, out int auxTexW, out int auxTexH))
+                {
+                    if (_auxVideoW <= 0 || _auxVideoH <= 0)
+                    {
+                        _auxVideoW = auxTexW;
+                        _auxVideoH = auxTexH;
+                    }
+                    _hasValidAuxFrame = true;
+                    decodedAny = true;
+                }
+            }
+            finally
+            {
+                if (!ReferenceEquals(odb.Sample, allocSample)) try { odb.Sample.Dispose(); } catch { }
+                allocBuf?.Dispose(); allocSample?.Dispose();
+            }
+        }
+        return decodedAny;
+    }
+
+    private bool DrainMainDecoderOutputsLocked(ref bool surfaceChanged)
+    {
+        if (_decoder == null) return false;
+        bool renderedAny = false;
+        for (int drain = 0; drain < 6; drain++)
+        {
+            IMFSample? allocSample = null;
+            IMFMediaBuffer? allocBuf = null;
+            if (!_decoderProvidesSamples)
+            {
+                int aw = Math.Max(_videoW, _alignedW);
+                int ah = Math.Max(_videoH, _alignedH);
+                var osi = _decoder.GetOutputStreamInfo(0);
+                allocSample = MediaFactory.MFCreateSample();
+                allocBuf = MediaFactory.MFCreateMemoryBuffer(Math.Max(osi.Size, aw * ah * 3));
+                allocSample.AddBuffer(allocBuf);
+            }
+
+            var odb = new OutputDataBuffer { StreamID = 0, Sample = allocSample };
+            var hr = _decoder.ProcessOutput(ProcessOutputFlags.None, 1, ref odb, out _);
+            if (hr.Code == MF_E_TRANSFORM_STREAM_CHANGE)
+            {
+                allocBuf?.Dispose(); allocSample?.Dispose();
+                int prevW = _videoW, prevH = _videoH;
+                ConfigureDecoderOutput(_decoder, _streamHdr10, out _mainDecodedFmt, out _decoderProvidesSamples, updateVideoDims: true);
+                if (_videoW != prevW || _videoH != prevH)
+                {
+                    // Resolution changed mid-stream: invalidate stale Aux 4:4:4 chroma so old-res UV is NEVER blended!
+                    _hasValidAuxFrame = false;
+                    _auxVideoW = 0;
+                    _auxVideoH = 0;
+                    if (_chromaDecoder != null)
+                    {
+                        try { _chromaDecoder.ProcessMessage(TMessageType.MessageCommandFlush, UIntPtr.Zero); } catch { }
+                    }
+                }
+                continue;
+            }
+            if (!hr.Success || odb.Sample == null)
+            {
+                allocBuf?.Dispose(); allocSample?.Dispose();
+                break;
+            }
+
+            try
+            {
+                if (RenderDecodedSampleLocked(odb.Sample, out bool changedThisFrame))
+                {
+                    renderedAny = true;
+                    if (changedThisFrame) surfaceChanged = true;
+                }
+            }
+            finally
+            {
+                if (!ReferenceEquals(odb.Sample, allocSample)) try { odb.Sample.Dispose(); } catch { }
+                allocBuf?.Dispose(); allocSample?.Dispose();
+            }
+        }
+        return renderedAny;
+    }
+
     /// <summary>
     /// Decodes an auxiliary True Color 4:4:4 chroma-detail frame into GPU VRAM (_auxYuvTex)
     /// so the subsequent/current Main frame combines with pixel-exact 4:4:4 chroma!
@@ -824,51 +953,26 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
             inBuf.CurrentLength = payload.Length;
             inSample.AddBuffer(inBuf);
 
-            try { _chromaDecoder.ProcessInput(0, inSample, 0); }
-            catch { return false; }
-
-            bool decodedAny = false;
-            for (int drain = 0; drain < 4; drain++)
+            bool fed = false;
+            try
             {
-                IMFSample? allocSample = null;
-                IMFMediaBuffer? allocBuf = null;
-                if (!_chromaDecoderProvidesSamples)
-                {
-                    int aw = Math.Max(_videoW, _alignedW);
-                    int ah = Math.Max(_videoH, _alignedH);
-                    var osi = _chromaDecoder.GetOutputStreamInfo(0);
-                    allocSample = MediaFactory.MFCreateSample();
-                    allocBuf = MediaFactory.MFCreateMemoryBuffer(Math.Max(osi.Size, aw * ah * 3));
-                    allocSample.AddBuffer(allocBuf);
-                }
-
-                var odb = new OutputDataBuffer { StreamID = 0, Sample = allocSample };
-                var hr = _chromaDecoder.ProcessOutput(ProcessOutputFlags.None, 1, ref odb, out _);
-                if (hr.Code == MF_E_TRANSFORM_STREAM_CHANGE)
-                {
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                    ConfigureDecoderOutput(_chromaDecoder, _streamHdr10, out _auxDecodedFmt, out _chromaDecoderProvidesSamples, updateVideoDims: false);
-                    continue;
-                }
-                if (!hr.Success || odb.Sample == null)
-                {
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                    break;
-                }
-
+                _chromaDecoder.ProcessInput(0, inSample, 0);
+                fed = true;
+            }
+            catch
+            {
+                // Drain output first in case MFT returned MF_E_NOTACCEPTING, then retry once
+                DrainAuxDecoderOutputsLocked();
                 try
                 {
-                    CopySampleIntoYuvTextureLocked(odb.Sample, _auxDecodedFmt, isAux: true, out _, out _);
-                    _hasValidAuxFrame = true;
-                    decodedAny = true;
+                    _chromaDecoder.ProcessInput(0, inSample, 0);
+                    fed = true;
                 }
-                finally
-                {
-                    if (!ReferenceEquals(odb.Sample, allocSample)) try { odb.Sample.Dispose(); } catch { }
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                }
+                catch { return false; }
             }
-            return decodedAny;
+            if (!fed) return false;
+
+            return DrainAuxDecoderOutputsLocked();
         }
     }
 
@@ -892,52 +996,23 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
             inBuf.CurrentLength = annexB.Length;
             inSample.AddBuffer(inBuf);
 
-            try { _decoder.ProcessInput(0, inSample, 0); }
-            catch { return false; }
-
-            bool renderedAny = false;
-            for (int drain = 0; drain < 6; drain++)
+            bool preRendered = false;
+            try
             {
-                IMFSample? allocSample = null;
-                IMFMediaBuffer? allocBuf = null;
-                if (!_decoderProvidesSamples)
-                {
-                    int aw = Math.Max(_videoW, _alignedW);
-                    int ah = Math.Max(_videoH, _alignedH);
-                    var osi = _decoder.GetOutputStreamInfo(0);
-                    allocSample = MediaFactory.MFCreateSample();
-                    allocBuf = MediaFactory.MFCreateMemoryBuffer(Math.Max(osi.Size, aw * ah * 3));
-                    allocSample.AddBuffer(allocBuf);
-                }
-
-                var odb = new OutputDataBuffer { StreamID = 0, Sample = allocSample };
-                var hr = _decoder.ProcessOutput(ProcessOutputFlags.None, 1, ref odb, out _);
-                if (hr.Code == MF_E_TRANSFORM_STREAM_CHANGE)
-                {
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                    ConfigureDecoderOutput(_decoder, _streamHdr10, out _mainDecodedFmt, out _decoderProvidesSamples, updateVideoDims: true);
-                    continue;
-                }
-                if (!hr.Success || odb.Sample == null)
-                {
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                    break;
-                }
-
+                _decoder.ProcessInput(0, inSample, 0);
+            }
+            catch
+            {
+                // Drain pending DXVA output buffers (e.g. MF_E_NOTACCEPTING) and retry so P-frames are never dropped!
+                preRendered = DrainMainDecoderOutputsLocked(ref surfaceChanged);
                 try
                 {
-                    if (RenderDecodedSampleLocked(odb.Sample, out bool changedThisFrame))
-                    {
-                        renderedAny = true;
-                        if (changedThisFrame) surfaceChanged = true;
-                    }
+                    _decoder.ProcessInput(0, inSample, 0);
                 }
-                finally
-                {
-                    if (!ReferenceEquals(odb.Sample, allocSample)) try { odb.Sample.Dispose(); } catch { }
-                    allocBuf?.Dispose(); allocSample?.Dispose();
-                }
+                catch { return preRendered; }
             }
+
+            bool renderedAny = DrainMainDecoderOutputsLocked(ref surfaceChanged) || preRendered;
 
             if (renderedAny)
             {
@@ -1014,6 +1089,18 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
         finally { contig.Unlock(); }
     }
 
+    private bool IsAuxMatchingMainLocked(int outW, int outH, int texW, int texH)
+    {
+        if (!_streamChroma444 || !_hasValidAuxFrame || _auxYSrv == null || _auxUvSrv == null || _auxYuvTex == null)
+            return false;
+        if (_auxYuvTex.Description.Width < (uint)outW || _auxYuvTex.Description.Height < (uint)outH)
+            return false;
+        if (_auxVideoW > 0 && _auxVideoH > 0)
+            return _auxVideoW == outW && _auxVideoH == outH;
+        return Math.Abs((int)_auxYuvTex.Description.Width - texW) <= 64
+            && Math.Abs((int)_auxYuvTex.Description.Height - texH) <= 64;
+    }
+
     private bool RenderDecodedSampleLocked(IMFSample sample, out bool surfaceChanged)
     {
         surfaceChanged = false;
@@ -1032,8 +1119,7 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
             _videoH = outH;
 
             bool srcHdrP010 = _streamHdr10 || _mainDecodedFmt == Format.P010;
-            bool use444 = _streamChroma444 && _hasValidAuxFrame && _auxYSrv != null && _auxUvSrv != null
-                          && _auxYuvTex != null && _auxYuvTex.Description.Width >= (uint)outW && _auxYuvTex.Description.Height >= (uint)outH;
+            bool use444 = IsAuxMatchingMainLocked(outW, outH, texW, texH);
 
             // Path A: Direct Native DXGI Flip-Model SwapChain (4K 120Hz/144Hz AllowTearing + Real HDR10!)
             if (_useSwapChainOutput && _swapChain != null && _swapChainRtv != null)
@@ -1169,15 +1255,16 @@ public sealed class D3D11HardwareVideoRenderer : IDisposable
             // If SwapChain mode was active, render latest _mainYuvTex into _sharedBgraTex first for instant PNG screenshots!
             if (_useSwapChainOutput && _gpuColor != null && _mainYSrv != null && _mainUvSrv != null && _videoW > 0 && _videoH > 0)
             {
-                EnsureVideoProcessorAndTargets(_mainYuvTex != null ? (int)_mainYuvTex.Description.Width : _videoW,
-                    _mainYuvTex != null ? (int)_mainYuvTex.Description.Height : _videoH, _videoW, _videoH, out _);
+                int mainTexW = _mainYuvTex != null ? (int)_mainYuvTex.Description.Width : _videoW;
+                int mainTexH = _mainYuvTex != null ? (int)_mainYuvTex.Description.Height : _videoH;
+                EnsureVideoProcessorAndTargets(mainTexW, mainTexH, _videoW, _videoH, out _);
                 if (_sharedBgraRtv != null)
                 {
                     bool srcHdr = _streamHdr10 || _mainDecodedFmt == Format.P010;
-                    bool use444 = _streamChroma444 && _hasValidAuxFrame && _auxYSrv != null && _auxUvSrv != null;
+                    bool use444 = IsAuxMatchingMainLocked(_videoW, _videoH, mainTexW, mainTexH);
                     _gpuColor.Present(_ctx, _mainYSrv, _mainUvSrv, use444 ? _auxYSrv : null, use444 ? _auxUvSrv : null,
                         _sharedBgraRtv, _videoW, _videoH, _videoW, _videoH,
-                        (int)_mainYuvTex!.Description.Width, (int)_mainYuvTex.Description.Height,
+                        mainTexW, mainTexH,
                         srcHdr, dstHdrPq: false, use444, scaleMode: "fill");
                     _ctx.Flush();
                 }
