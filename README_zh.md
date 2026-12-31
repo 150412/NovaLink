@@ -4,7 +4,7 @@
 
 # NovaLink
 
-**超低延迟 2K 120Hz 零 VPN 跨平台远程桌面与云游戏串流套件（Windows / Android / iOS）**
+**低延迟 4K 120Hz 跨平台远程桌面与云游戏串流套件（Windows / Android / iOS）**
 
 [![Latest Release](https://img.shields.io/github/v/release/150412/NovaLink?display_name=tag&color=007AFF)](https://github.com/150412/NovaLink/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android%20%7C%20iOS-34C759)](#平台支持与快速安装)
@@ -18,16 +18,16 @@
 
 ## 核心亮点
 
-- **UltraLink v7.2 零 VPN 直连引擎与强制端到端加密**：支持原生双栈 IPv6 与 IPv4 STUN/ICE UDP 打洞，视频、音频、输入控制、RPC、预览及屏幕墙全通道强制启用 ECDH P-256 + HKDF-SHA256 + AES-256-GCM（`M7SE`）端到端加密；自动绕过代理/TUN 虚拟网卡（`IP_UNICAST_IF` / `IPV6_UNICAST_IF`），支持串流过程中 Wi-Fi / 5G 无缝切换与 0-RTT XOR-FEC 丢包恢复。
+- **UltraLink v7.2  直连引擎与强制端到端加密**：支持原生双栈 IPv6 与 IPv4 STUN/ICE UDP 打洞，视频、音频、输入控制、RPC、预览及屏幕墙全通道强制启用 ECDH P-256 + HKDF-SHA256 + AES-256-GCM（`M7SE`）端到端加密；自动绕过代理/TUN 虚拟网卡（`IP_UNICAST_IF` / `IPV6_UNICAST_IF`），支持串流过程中 Wi-Fi / 5G 无缝切换与 0-RTT XOR-FEC 丢包恢复。
 - **60Hz 实时屏幕墙（局域网 & 跨网）**：基于硬件 DXGI Desktop Duplication 的多显示器实时预览墙，局域网与广域网均支持最高 60Hz，可自由调节画质与帧率，三端支持三层 P2P UDP 跨网回退。
 - **零连接广域网在线状态感知**：基于加密 MQTT Retained Presence + 遗嘱消息（LWT）+ 轻量 `ping/pong` 双重探测——在 5G 或外网 Wi-Fi 下打开 App 即可直接查看电脑是否在线或处于 Windows 锁屏界面，无需拉起视频流。
-- **硬件 2K 120Hz 串流与 48kHz 低延迟音频**：Windows 端采用原生 D3D11 + MediaFoundation 硬件 H.264 / HEVC 编码（支持 NVENC / AMF / QuickSync），支持自动虚拟显示器（VDD）生命周期管理、高 DPI `WDA_EXCLUDEFROMCAPTURE` 隐私幕布与 WASAPI 48kHz 低延迟音频；Android 与 iOS 分别基于 `MediaCodec` 和 `VideoToolbox` 实现硬件零拷贝解码。
+- **硬件 4K 120Hz 串流与 48kHz 低延迟音频**：Windows 端采用原生 D3D11 + MediaFoundation 硬件 H.264 / HEVC 编码（支持 NVENC / AMF / QuickSync），支持自动虚拟显示器（VDD）生命周期管理、高 DPI `WDA_EXCLUDEFROMCAPTURE` 隐私幕布与 WASAPI 48kHz 低延迟音频；Android 与 iOS 分别基于 `MediaCodec` 和 `VideoToolbox` 实现硬件零拷贝解码。
 - **预登录远程解锁**：高权限 `LocalSystem` Windows 守护服务（`NovaLinkService`）在 Windows 登录前即可静默就绪，支持在系统锁屏界面远程连接并发送 `Ctrl+Alt+Del` 解锁进入桌面。
 - **旗舰级移动端操控（Android & iOS）**：
   - **Windows 精密触控板引擎**：支持单指/双指/三指/四指手势、双指捏合缩放、惯性滚动、双击与长按拖拽。
   - **原生多点触控与虚拟按键工作室**：支持 Windows 原生多点触控（`InjectTouchInput`）、3D 视角与 WASD 组合多点触控、半透明虚拟按键、轮盘/列表折叠菜单以及可视化宏编排。
   - **全能远程工具**：支持扫码秒连（`moonshine://connect`）、跨设备批量文件传输、双向剪贴板同步、应用快速启动与远程终端。
-- **三端统一 Apple HIG 界面与多语言**：Windows、Android、iOS 统一视觉风格与分层图标，支持 **跟随系统**、**English**、**简体中文**、**繁體中文**、**日本語** 实时切换。
+- **三端统一界面与多语言**：Windows、Android、iOS 统一视觉风格与分层图标，支持 **跟随系统**、**English**、**简体中文**、**繁體中文**、**日本語** 实时切换。
 
 ---
 
@@ -88,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build-installer.
 ### GitHub Actions 三端统一构建与自动发版
 工作流文件：`.github/workflows/release-all.yml`（**NovaLink Build & Release (Windows / Android / iOS)**）
 
-- **打标签自动发版**：推送任意 `v*` 标签（例如 `git tag v2.2481.0101 && git push origin v2.2481.0101`），会自动构建三端产物（Windows 安装包自动内嵌本次编出的 APK 与虚拟显示器驱动）、上传 Actions Artifacts 与 `SHA256SUMS.txt`，并自动创建或更新对应的 GitHub Release。
+- **打标签自动发版**：推送任意 `v*` 标签，会自动构建三端产物（Windows 安装包自动内嵌本次编出的 APK 与虚拟显示器驱动）、上传 Actions Artifacts 与 `SHA256SUMS.txt`，并自动创建或更新对应的 GitHub Release。
 - **手动触发（`workflow_dispatch`）**：在仓库 **Actions** 页面手动运行，支持自定义 `version`、选择构建平台 `platforms`、切换 `macos_runner`，以及勾选是否 `publish_release`（默认仅上传 Artifact，不改动现有 Release）。
 - **可选 Android 正式签名 Secrets**：在仓库 `Settings → Secrets and variables → Actions` 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后，CI 会自动使用固定正式密钥签名，便于手机无痛覆盖升级（未配置时默认使用自动生成的 `debug.keystore`）。
 
