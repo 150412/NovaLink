@@ -16,14 +16,42 @@
         SizeChanged="Window_SizeChanged">
 
     <Window.Resources>
-        <!-- UU-style Tier-1 Top Bar Button -->
+        <!-- Obsidian Kinetic Signature Hairline Rim (Champagne Gold -> Iridescent Cyan-Emerald) -->
+        <LinearGradientBrush x:Key="KineticRimBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#66E8C684" Offset="0"/>
+            <GradientStop Color="#22FFFFFF" Offset="0.48"/>
+            <GradientStop Color="#583FE3C5" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ObsidianGlassBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F4131722" Offset="0"/>
+            <GradientStop Color="#F00B0E15" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ChampagneGoldBtnBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#F5DAA2" Offset="0"/>
+            <GradientStop Color="#D4A553" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ChampagneGoldBtnHoverBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FCE5B6" Offset="0"/>
+            <GradientStop Color="#E2B463" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="KineticToggleOnBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#E8C684" Offset="0"/>
+            <GradientStop Color="#3FE3C5" Offset="1"/>
+        </LinearGradientBrush>
+
+        <!-- Dynamic Island Tier-1 Top Bar Button with Spring Micro-Hover -->
         <Style x:Key="BarItemBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="Foreground" Value="#F4F5F8"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
+            <Setter Property="Padding" Value="10,5.5"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
@@ -32,15 +60,23 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                CornerRadius="12" Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#1EE8C684"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#48E8C684"/>
+                                <Setter Property="Foreground" Value="#F5DAA2"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#36FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#30E8C684"/>
+                                <Setter TargetName="BtnScale" Property="ScaleX" Value="0.95"/>
+                                <Setter TargetName="BtnScale" Property="ScaleY" Value="0.95"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -48,13 +84,13 @@
             </Setter>
         </Style>
 
-        <!-- Selectable Option Chip inside Popovers -->
+        <!-- Selectable Kinetic Option Chip inside Popovers -->
         <Style x:Key="OptionChipBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="#CBD5E1"/>
-            <Setter Property="Background" Value="#18FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#24FFFFFF"/>
+            <Setter Property="Foreground" Value="#D6DCE8"/>
+            <Setter Property="Background" Value="#141822"/>
+            <Setter Property="BorderBrush" Value="#2CE8C684"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="11,5.5"/>
+            <Setter Property="Padding" Value="12,6"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -65,12 +101,22 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                CornerRadius="11" Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="ChipScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2AFFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#24E8C684"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#70E8C684"/>
+                                <Setter Property="Foreground" Value="#F5DAA2"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ChipScale" Property="ScaleX" Value="0.95"/>
+                                <Setter TargetName="ChipScale" Property="ScaleY" Value="0.95"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -80,12 +126,13 @@
 
         <!-- Action Tile Button inside Popovers -->
         <Style x:Key="ToolRowBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="#F1F5F9"/>
-            <Setter Property="Background" Value="#14FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#1FFFFFFF"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="12,8.5"/>
+            <Setter Property="Foreground" Value="#F4F5F8"/>
+            <Setter Property="Background" Value="#121620"/>
+            <Setter Property="BorderBrush" Value="#28E8C684"/>
+            <Setter Property="BorderThickness" Value="0.9"/>
+            <Setter Property="Padding" Value="13,9"/>
             <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -95,15 +142,22 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                CornerRadius="12" Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="RowScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#1EE8C684"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#58E8C684"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#34FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#2EE8C684"/>
+                                <Setter TargetName="RowScale" Property="ScaleX" Value="0.97"/>
+                                <Setter TargetName="RowScale" Property="ScaleY" Value="0.97"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -111,24 +165,28 @@
             </Setter>
         </Style>
 
-        <!-- Modern Sleek Pill ToggleSwitch -->
+        <!-- Kinetic Luminous Pill ToggleSwitch (Gold -> Cyan Gradient Track) -->
         <Style x:Key="PillToggle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Border x:Name="Track" Width="40" Height="22" CornerRadius="11"
-                                Background="#36FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1">
-                            <Ellipse x:Name="Thumb" Width="16" Height="16" Fill="#FFFFFF"
-                                     HorizontalAlignment="Left" Margin="2,0,0,0"/>
+                        <Border x:Name="Track" Width="44" Height="24" CornerRadius="12"
+                                Background="#26FFFFFF" BorderBrush="#38E8C684" BorderThickness="1">
+                            <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="#FFFFFF"
+                                     HorizontalAlignment="Left" Margin="2.5,0,0,0">
+                                <Ellipse.Effect>
+                                    <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.35" Color="#000000"/>
+                                </Ellipse.Effect>
+                            </Ellipse>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="#0A84FF"/>
-                                <Setter TargetName="Track" Property="BorderBrush" Value="#550A84FF"/>
+                                <Setter TargetName="Track" Property="Background" Value="{StaticResource KineticToggleOnBrush}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#883FE3C5"/>
                                 <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0"/>
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2.5,0"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -136,16 +194,16 @@
             </Setter>
         </Style>
 
-        <!-- Popover Frosted Obsidian Glass Card Style -->
+        <!-- Popover Smoked-Obsidian Frosted Kinetic Glass Card Style -->
         <Style x:Key="GlassPopoverCard" TargetType="Border">
-            <Setter Property="Background" Value="#F2111622"/>
-            <Setter Property="BorderBrush" Value="#34FFFFFF"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="16"/>
-            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="Background" Value="{StaticResource ObsidianGlassBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource KineticRimBrush}"/>
+            <Setter Property="BorderThickness" Value="1.1"/>
+            <Setter Property="CornerRadius" Value="20"/>
+            <Setter Property="Padding" Value="18,16"/>
             <Setter Property="Effect">
                 <Setter.Value>
-                    <DropShadowEffect BlurRadius="28" ShadowDepth="10" Opacity="0.58" Color="#000000"/>
+                    <DropShadowEffect BlurRadius="34" ShadowDepth="12" Opacity="0.68" Color="#000000"/>
                 </Setter.Value>
             </Setter>
         </Style>
@@ -176,31 +234,31 @@
 
         <!-- LAYER 1: Mini-Window Always-On-Top Overlay Chrome (Alt+G) -->
         <Border x:Name="MiniWindowChrome" Visibility="Collapsed" Panel.ZIndex="15" Cursor="Arrow"
-                VerticalAlignment="Top" Height="30" Background="#CC0E131F"
-                BorderBrush="#2EFFFFFF" BorderThickness="0,0,0,1" Padding="10,0"
+                VerticalAlignment="Top" Height="32" Background="#E60C0F16"
+                BorderBrush="#40E8C684" BorderThickness="0,0,0,1" Padding="12,0"
                 MouseLeftButtonDown="MiniWindowChrome_MouseLeftButtonDown">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="7" Height="7" Fill="#30D158" Margin="0,0,7,0"/>
-                    <TextBlock x:Name="LblMiniTitle" Text="小窗监控" Foreground="#F8FAFC" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="LblMiniStats" Text="" Foreground="#94A3B8" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    <Ellipse Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,7,0"/>
+                    <TextBlock x:Name="LblMiniTitle" Text="小窗监控" Foreground="#F5DAA2" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="LblMiniStats" Text="" Foreground="#949BA8" FontSize="11" FontFamily="Consolas" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Content="还原 (Alt+G)" Click="BtnToggleMiniWindow_Click" Style="{StaticResource BarItemBtn}" Padding="8,2.5" FontSize="11"/>
-                    <Button Content="✕" Click="BtnClose_Click" Style="{StaticResource BarItemBtn}" Padding="7,2.5" FontSize="11" Foreground="#FF6961"/>
+                    <Button Content="✕" Click="BtnClose_Click" Style="{StaticResource BarItemBtn}" Padding="7,2.5" FontSize="11" Foreground="#FF7B73"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- LAYER 2: Optional Real-Time Performance Telemetry HUD (Ctrl+Alt+P, click-through) -->
         <Border x:Name="TelemetryHud" Visibility="Collapsed" IsHitTestVisible="False" Panel.ZIndex="20"
-                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12,0,0"
-                CornerRadius="10" Background="#B80C101A" BorderBrush="#26FFFFFF" BorderThickness="0.8" Padding="11,5.5">
+                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,14,0,0"
+                CornerRadius="14" Background="#CC0C0F16" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1" Padding="12,6">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="HudDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,7,0"/>
+                <Ellipse x:Name="HudDot" Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,8,0"/>
                 <TextBlock x:Name="LblTelemetryHud"
-                           Text="120 FPS · 1 ms · 0.0 Mbps · 2560×1440 · HEVC · D3D11 · AES-GCM"
-                           Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"/>
+                           Text="120 FPS · 1 ms · 0.0 Mbps · 3840×2160 · HEVC · D3D11 · AES-GCM"
+                           Foreground="#F5DAA2" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"/>
             </StackPanel>
         </Border>
 
@@ -210,34 +268,37 @@
                 Background="Transparent"
                 MouseEnter="TopEdgeSensor_MouseEnter"/>
 
-        <!-- LAYER 4: UU-Style Collapsed Top-Center Notch Pill -->
+        <!-- LAYER 4: Dynamic Island Collapsed Top-Center Kinetic Pill -->
         <Border x:Name="TopPillCollapsed" Panel.ZIndex="40"
-                HorizontalAlignment="Center" VerticalAlignment="Top"
-                CornerRadius="0,0,12,12" Height="23" Padding="14,0"
-                Background="#B8101521" BorderBrush="#2CFFFFFF" BorderThickness="1,0,1,1"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
+                CornerRadius="16" Height="28" Padding="15,0"
+                Background="#D80D1017" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1"
                 Cursor="Hand"
                 MouseEnter="TopPillCollapsed_MouseEnter"
                 MouseLeftButtonDown="TopPillCollapsed_MouseLeftButtonDown">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
+            </Border.Effect>
             <StackPanel x:Name="PillContentStack" Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="PillStatusDot" Width="6.5" Height="6.5" Fill="#30D158" Margin="0,0,6,0"/>
-                <TextBlock x:Name="LblPillMetrics" Text="连接中..." Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock Text=" ▾" Foreground="#94A3B8" FontSize="10" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                <Ellipse x:Name="PillStatusDot" Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,7,0"/>
+                <TextBlock x:Name="LblPillMetrics" Text="连接中..." Foreground="#F5DAA2" FontSize="11.2" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center"/>
+                <TextBlock Text=" ▾" Foreground="#3FE3C5" FontSize="10.5" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
         </Border>
 
-        <!-- Ultra-Thin Edge Line when "全屏完全隐藏悬浮条" is enabled -->
+        <!-- Ultra-Thin Gold-Cyan Edge Line when "全屏完全隐藏悬浮条" is enabled -->
         <Border x:Name="TopPillStealthHandle" Visibility="Collapsed" Panel.ZIndex="41"
                 HorizontalAlignment="Center" VerticalAlignment="Top"
-                Width="76" Height="4" CornerRadius="0,0,4,4"
-                Background="#55FFFFFF" Cursor="Hand"
+                Width="82" Height="4" CornerRadius="0,0,4,4"
+                Background="{StaticResource KineticToggleOnBrush}" Opacity="0.72" Cursor="Hand"
                 MouseEnter="TopPillCollapsed_MouseEnter"
                 MouseLeftButtonDown="TopPillCollapsed_MouseLeftButtonDown"/>
 
-        <!-- LAYER 5: UU-Style Expanded Floating Top Control Center Bar -->
+        <!-- LAYER 5: Dynamic Island Expanded Floating Top Kinetic Control Center -->
         <Border x:Name="TopControlBar" Panel.ZIndex="50" Cursor="Arrow"
-                HorizontalAlignment="Center" VerticalAlignment="Top"
-                CornerRadius="0,0,18,18" Padding="12,7"
-                Background="#F0121723" BorderBrush="#34FFFFFF" BorderThickness="1,0,1,1"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
+                CornerRadius="22" Padding="14,7"
+                Background="{StaticResource ObsidianGlassBrush}" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1.1"
                 Visibility="Collapsed"
                 MouseEnter="TopControlBar_MouseEnter"
                 MouseLeave="TopControlBar_MouseLeave">
@@ -245,23 +306,23 @@
                 <TranslateTransform x:Name="TopBarSlideTransform" Y="-64"/>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.52" Color="#000000"/>
+                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Opacity="0.62" Color="#000000"/>
             </Border.Effect>
 
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- Connection & Encryption Status Capsule -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,8,0">
-                    <Ellipse x:Name="BarStatusDot" Width="7.5" Height="7.5" Fill="#30D158" Margin="0,0,7,0"/>
-                    <TextBlock x:Name="LblBarTitle" Text="远端电脑" Foreground="#F8FAFC" FontSize="12.5" FontWeight="SemiBold"
-                               MaxWidth="135" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    <Border Background="#220A84FF" BorderBrush="#440A84FF" BorderThickness="0.8" CornerRadius="7" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="LblBarStats" Text="-- FPS · -- ms" Foreground="#BAE6FD" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Ellipse x:Name="BarStatusDot" Width="7.5" Height="7.5" Fill="#3FE3C5" Margin="0,0,7,0"/>
+                    <TextBlock x:Name="LblBarTitle" Text="远端电脑" Foreground="#F5DAA2" FontSize="12.5" FontWeight="Bold"
+                               MaxWidth="138" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <Border Background="#183FE3C5" BorderBrush="#483FE3C5" BorderThickness="0.8" CornerRadius="9" Padding="8,2.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="LblBarStats" Text="-- FPS · -- ms" Foreground="#7CF3DE" FontSize="11" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center"/>
                     </Border>
                 </StackPanel>
 
-                <Rectangle Width="1" Height="18" Fill="#24FFFFFF" Margin="2,0,6,0" VerticalAlignment="Center"/>
+                <Rectangle Width="1" Height="18" Fill="#2CE8C684" Margin="2,0,6,0" VerticalAlignment="Center"/>
 
-                <!-- UU Tier-1 Flat Navigation Controls -->
+                <!-- Tier-1 Kinetic Navigation Controls -->
                 <Button x:Name="BtnMenuDisplay" Style="{StaticResource BarItemBtn}" Click="BtnMenuDisplay_Click" Margin="0,0,2,0">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="🖥" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
@@ -281,8 +342,8 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="🎮" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
                         <TextBlock Text="外设" VerticalAlignment="Center"/>
-                        <Border x:Name="BadgePeripheralCount" Background="#3430D158" CornerRadius="6" Padding="5,1" Margin="5,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="LblPeripheralCount" Text="0" Foreground="#86EFAC" FontSize="10" FontWeight="Bold"/>
+                        <Border x:Name="BadgePeripheralCount" Background="#283FE3C5" CornerRadius="7" Padding="5,1" Margin="5,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="LblPeripheralCount" Text="0" Foreground="#3FE3C5" FontSize="10" FontWeight="Bold" FontFamily="Consolas"/>
                         </Border>
                     </StackPanel>
                 </Button>
@@ -309,7 +370,7 @@
                     </StackPanel>
                 </Button>
 
-                <Rectangle Width="1" Height="18" Fill="#24FFFFFF" Margin="4,0,6,0" VerticalAlignment="Center"/>
+                <Rectangle Width="1" Height="18" Fill="#2CE8C684" Margin="4,0,6,0" VerticalAlignment="Center"/>
 
                 <!-- Pin Bar -->
                 <Button x:Name="BtnPinBar" Style="{StaticResource BarItemBtn}" Click="BtnPinBar_Click"
@@ -317,19 +378,19 @@
                     <TextBlock x:Name="TxtPinIcon" Text="📌" FontSize="12"/>
                 </Button>
 
-                <!-- Primary Fullscreen Button -->
+                <!-- Primary Champagne-Gold Fullscreen Button -->
                 <Button x:Name="BtnFullscreen" Click="BtnFullscreen_Click" Margin="0,0,6,0"
-                        Padding="12,5.5" Background="#0A84FF" Foreground="#FFFFFF" BorderThickness="0"
-                        FontSize="12" FontWeight="SemiBold" Cursor="Hand" Focusable="False"
+                        Padding="13,6" Background="{StaticResource ChampagneGoldBtnBrush}" Foreground="#0B0E15" BorderThickness="0"
+                        FontSize="12" FontWeight="Bold" Cursor="Hand" Focusable="False"
                         ToolTip="无黑边真全屏切换 (F11 / Ctrl+Alt+F)">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2593FF"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource ChampagneGoldBtnHoverBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -338,19 +399,19 @@
                 </Button>
 
                 <!-- Disconnect Button -->
-                <Button Click="BtnClose_Click" Padding="11,5.5" Background="#36FF453A" Foreground="#FF7B73"
-                        BorderBrush="#52FF453A" BorderThickness="0.8" FontSize="12" FontWeight="SemiBold"
+                <Button Click="BtnClose_Click" Padding="11,6" Background="#2EFF453A" Foreground="#FF8A80"
+                        BorderBrush="#54FF453A" BorderThickness="0.9" FontSize="12" FontWeight="SemiBold"
                         Cursor="Hand" Focusable="False" ToolTip="断开远程连接">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                    CornerRadius="12" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#54FF453A"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="#4CFF453A"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -360,52 +421,52 @@
             </StackPanel>
         </Border>
 
-        <!-- LAYER 6: Click-Outside Backdrop + In-Window Frosted Glass Popovers -->
+        <!-- LAYER 6: Click-Outside Backdrop + In-Window Smoked-Obsidian Frosted Popovers -->
         <Grid x:Name="PopoverBackdrop" Visibility="Collapsed" Panel.ZIndex="58" Cursor="Arrow"
               Background="#01000000" MouseDown="PopoverBackdrop_MouseDown"/>
 
-        <!-- POPOVER 1: 显示与画质 -->
+        <!-- POPOVER 1: 画质与流控设置 -->
         <Border x:Name="PopoverDisplay" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="460"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,54,0,0"
+                Style="{StaticResource GlassPopoverCard}" Width="468"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <ScrollViewer MaxHeight="620" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <Grid Margin="0,0,0,8">
+                    <Grid Margin="0,0,0,10">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="显示" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
-                            <TextBlock x:Name="LblLocalMonitorHint" Text="" Foreground="#64748B" FontSize="11" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="画质与流控设置" Foreground="#F5DAA2" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock x:Name="LblLocalMonitorHint" Text="" Foreground="#8E96A4" FontSize="11" Margin="8,1,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
 
                     <!-- Virtual Display Resolution Bar -->
-                    <Border Background="#14FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,0,0,10">
+                    <Border Background="#111520" BorderBrush="#2CE8C684" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid>
-                                <TextBlock x:Name="LblLockedHostDisplay" Text="虚拟屏分辨率" Foreground="#CBD5E1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="LblLockedHostDisplay" Text="虚拟屏分辨率" Foreground="#E2E8F0" FontSize="11.8" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button Content="等比 4K" Click="BtnLockVdd4k120_Click"
-                                            Padding="8,3.5" FontSize="10.8" FontWeight="SemiBold" Margin="0,0,5,0"
-                                            Background="#2E30D158" Foreground="#86EFAC" BorderBrush="#5230D158" BorderThickness="1"
+                                            Padding="9,4" FontSize="10.8" FontWeight="Bold" Margin="0,0,6,0"
+                                            Background="#223FE3C5" Foreground="#3FE3C5" BorderBrush="#523FE3C5" BorderThickness="1"
                                             Style="{StaticResource OptionChipBtn}"/>
                                     <Button Content="对齐本机" Click="BtnMatchVirtualDisplay_Click"
-                                            Padding="8,3.5" FontSize="10.8" FontWeight="SemiBold"
-                                            Background="#280A84FF" Foreground="#7DD3FC" BorderBrush="#4D0A84FF" BorderThickness="1"
+                                            Padding="9,4" FontSize="10.8" FontWeight="Bold"
+                                            Background="#24E8C684" Foreground="#F5DAA2" BorderBrush="#52E8C684" BorderThickness="1"
                                             Style="{StaticResource OptionChipBtn}"/>
                                 </StackPanel>
                             </Grid>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="自定义" Foreground="#94A3B8" FontSize="10.8" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBox x:Name="TxtCustomVddW" Text="3840" Width="60" Height="24" FontSize="11"
-                                         Background="#24FFFFFF" Foreground="#F8FAFC" BorderBrush="#38FFFFFF" BorderThickness="1"
+                            <StackPanel Orientation="Horizontal" Margin="0,9,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="自定义" Foreground="#8E96A4" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="TxtCustomVddW" Text="3840" Width="62" Height="25" FontSize="11.2" FontFamily="Consolas"
+                                         Background="#1C2230" Foreground="#F5DAA2" BorderBrush="#38E8C684" BorderThickness="1"
                                          VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
-                                <TextBlock Text="×" Foreground="#94A3B8" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="5,0"/>
-                                <TextBox x:Name="TxtCustomVddH" Text="2160" Width="60" Height="24" FontSize="11"
-                                         Background="#24FFFFFF" Foreground="#F8FAFC" BorderBrush="#38FFFFFF" BorderThickness="1"
+                                <TextBlock Text="×" Foreground="#8E96A4" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="5,0"/>
+                                <TextBox x:Name="TxtCustomVddH" Text="2160" Width="62" Height="25" FontSize="11.2" FontFamily="Consolas"
+                                         Background="#1C2230" Foreground="#F5DAA2" BorderBrush="#38E8C684" BorderThickness="1"
                                          VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
                                 <Button Content="应用" Click="BtnApplyCustomVdd_Click" Margin="8,0,0,0"
-                                        Padding="10,3" FontSize="10.8" FontWeight="SemiBold"
-                                        Background="#24FFFFFF" Foreground="#E2E8F0" BorderBrush="#38FFFFFF" BorderThickness="1"
+                                        Padding="11,3.5" FontSize="10.8" FontWeight="Bold"
+                                        Background="#22E8C684" Foreground="#F5DAA2" BorderBrush="#4CE8C684" BorderThickness="1"
                                         Style="{StaticResource OptionChipBtn}"/>
                             </StackPanel>
                         </StackPanel>
@@ -413,14 +474,14 @@
 
                     <!-- Multi-Monitor Quick Switcher -->
                     <Grid Margin="0,0,0,6">
-                        <TextBlock Text="屏幕切换" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="屏幕切换" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold"/>
                         <Button Content="刷新" Click="BtnRefreshDisplays_Click" HorizontalAlignment="Right"
-                                Style="{StaticResource BarItemBtn}" Padding="6,1" FontSize="11" Foreground="#7DD3FC"/>
+                                Style="{StaticResource BarItemBtn}" Padding="7,1.5" FontSize="11" Foreground="#3FE3C5"/>
                     </Grid>
                     <WrapPanel x:Name="PanelDisplaysList" Orientation="Horizontal" Margin="0,0,0,10"/>
 
                     <!-- Stream Receive Quality Presets -->
-                    <TextBlock Text="画质" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="画质" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="BtnRes4K" Content="原画 (4K)" Tag="4k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
                         <Button x:Name="BtnRes2K" Content="高清 (2K)" Tag="2k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
@@ -429,7 +490,7 @@
                     </WrapPanel>
 
                     <!-- Frame Rate -->
-                    <TextBlock Text="帧率" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="帧率" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="BtnFps120" Content="120 Hz" Tag="120" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
                         <Button x:Name="BtnFps90" Content="90 Hz" Tag="90" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
@@ -438,7 +499,7 @@
                     </WrapPanel>
 
                     <!-- System DPI Scaling Control -->
-                    <TextBlock Text="系统缩放" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="系统缩放" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="BtnDpi100" Content="100%" Tag="100" Click="BtnDpiScale_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
                         <Button x:Name="BtnDpi125" Content="125%" Tag="125" Click="BtnDpiScale_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
@@ -450,14 +511,14 @@
 
                     <!-- Bitrate Live Slider -->
                     <Grid Margin="0,0,0,5">
-                        <TextBlock Text="码率" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="LblBitrateVal" Text="50 Mbps" Foreground="#7DD3FC" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        <TextBlock Text="码率" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="LblBitrateVal" Text="50 Mbps" Foreground="#3FE3C5" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Right"/>
                     </Grid>
                     <Slider x:Name="SldBitrate" Minimum="6" Maximum="250" Value="50" TickFrequency="2" IsSnapToTickEnabled="True"
                             Margin="0,0,0,10" ValueChanged="SldBitrate_ValueChanged"/>
 
                     <!-- Codec Selection -->
-                    <TextBlock Text="编码格式" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="编码格式" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="BtnCodecAuto" Content="自动" Tag="auto" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
                         <Button x:Name="BtnCodecAv1" Content="AV1" Tag="av1" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
@@ -465,26 +526,26 @@
                         <Button x:Name="BtnCodecH264" Content="H.264" Tag="h264" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}"/>
                     </WrapPanel>
 
-                    <Rectangle Height="1" Fill="#1EFFFFFF" Margin="0,0,0,10"/>
+                    <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
 
                     <!-- HDR Toggle -->
-                    <Grid Margin="0,0,0,9">
-                        <TextBlock Text="HDR" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="HDR10 广色域" Foreground="#F5DAA2" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <CheckBox x:Name="ChkHdrMode" IsChecked="False" Style="{StaticResource PillToggle}"
                                   HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkHdrMode_Click"/>
                     </Grid>
 
                     <!-- True Color Toggle -->
                     <Grid Margin="0,0,0,10">
-                        <TextBlock Text="真彩显示" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="真彩 4:4:4 显示" Foreground="#7CF3DE" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <CheckBox x:Name="ChkTrueColor444" IsChecked="False" Style="{StaticResource PillToggle}"
                                   HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkTrueColor444_Click"/>
                     </Grid>
 
-                    <Rectangle Height="1" Fill="#1EFFFFFF" Margin="0,0,0,10"/>
+                    <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
 
                     <!-- Scale Mode -->
-                    <TextBlock Text="画面比例" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="画面比例" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <WrapPanel>
                         <Button x:Name="BtnScaleFill" Content="铺满全屏" Tag="fill" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
                         <Button x:Name="BtnScaleCrop" Content="无黑边裁切" Tag="crop" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
@@ -496,43 +557,43 @@
 
         <!-- POPOVER 2: 操作与快捷键 -->
         <Border x:Name="PopoverInput" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="350"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,54,0,0"
+                Style="{StaticResource GlassPopoverCard}" Width="356"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <StackPanel>
-                <TextBlock Text="操控" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,10"/>
+                <TextBlock Text="操控与快捷键" Foreground="#F5DAA2" FontSize="14" FontWeight="Bold" Margin="0,0,0,12"/>
 
                 <Grid Margin="0,0,0,10">
-                    <TextBlock Text="隐藏本机鼠标" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="隐藏本机鼠标" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkHideLocalCursor" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkHideLocalCursor_Click"/>
                 </Grid>
 
                 <Grid Margin="0,0,0,10">
-                    <TextBlock Text="系统热键透传" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="系统热键透传" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkSystemKeyCapture" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkSystemKeyCapture_Click"/>
                 </Grid>
 
                 <Grid Margin="0,0,0,10">
-                    <TextBlock Text="3D 锁鼠模式" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="3D 锁鼠模式" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkRelativeMouse" IsChecked="False" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkRelativeMouse_Click"/>
                 </Grid>
 
                 <Grid Margin="0,0,0,12">
-                    <TextBlock Text="剪贴板同步" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="剪贴板同步" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkClipboardSync" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkClipboardSync_Click"/>
                 </Grid>
 
-                <Rectangle Height="1" Fill="#1EFFFFFF" Margin="0,0,0,10"/>
+                <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
 
-                <TextBlock Text="组合键" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                <TextBlock Text="组合键" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,7"/>
                 <UniformGrid Columns="3" Margin="0,0,0,10">
                     <Button Content="Ctrl+Alt+Del" Tag="cad" Click="BtnSendShortcut_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
                     <Button Content="Win+D" Tag="win_d" Click="BtnSendShortcut_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
@@ -551,14 +612,14 @@
 
         <!-- POPOVER 2B: 外设 -->
         <Border x:Name="PopoverPeripherals" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="420"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,54,0,0"
+                Style="{StaticResource GlassPopoverCard}" Width="426"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <StackPanel>
                 <Grid Margin="0,0,0,10">
                     <StackPanel>
-                        <TextBlock Text="外设" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
-                        <TextBlock x:Name="LblPeripheralsSummary" Text="" Foreground="#94A3B8" FontSize="11" Margin="0,2,0,0"/>
+                        <TextBlock Text="外设与透传" Foreground="#F5DAA2" FontSize="14" FontWeight="Bold"/>
+                        <TextBlock x:Name="LblPeripheralsSummary" Text="" Foreground="#8E96A4" FontSize="11" Margin="0,2,0,0"/>
                     </StackPanel>
                     <Button Content="重新扫描" Click="BtnRescanPeripherals_Click" HorizontalAlignment="Right" VerticalAlignment="Center"
                             Style="{StaticResource OptionChipBtn}" Padding="10,4" FontSize="11"/>
@@ -568,22 +629,22 @@
                     <StackPanel x:Name="PanelPeripheralsList"/>
                 </ScrollViewer>
 
-                <Rectangle Height="1" Fill="#1EFFFFFF" Margin="0,0,0,10"/>
+                <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
 
                 <Grid Margin="0,0,0,9">
-                    <TextBlock Text="原生 Raw Input" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="原生 Raw Input" Foreground="#F4F5F8" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkRawMouseInput" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkRawMouseInput_Click"/>
                 </Grid>
 
                 <Grid Margin="0,0,0,9">
-                    <TextBlock Text="侧键与水平滚轮" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="侧键与水平滚轮" Foreground="#F4F5F8" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkSideAndHWheel" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkSideAndHWheel_Click"/>
                 </Grid>
 
                 <Grid Margin="0,0,0,10">
-                    <TextBlock Text="手柄控制" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="手柄控制" Foreground="#F4F5F8" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkGamepadControl" IsChecked="False" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkGamepadControl_Click"/>
                 </Grid>
@@ -599,21 +660,21 @@
 
         <!-- POPOVER 3: 声音 -->
         <Border x:Name="PopoverAudio" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="260"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,54,0,0"
+                Style="{StaticResource GlassPopoverCard}" Width="268"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <StackPanel>
-                <TextBlock Text="声音" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,12"/>
+                <TextBlock Text="音频控制" Foreground="#F5DAA2" FontSize="14" FontWeight="Bold" Margin="0,0,0,12"/>
 
                 <Grid Margin="0,0,0,12">
-                    <TextBlock Text="远程声音" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="远程声音" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkLocalAudio" IsChecked="True" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkLocalAudio_Click"/>
                 </Grid>
 
                 <Grid>
-                    <TextBlock Text="被控端静音" Foreground="#F1F5F9" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="被控端静音" Foreground="#F4F5F8" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <CheckBox x:Name="ChkHostMute" IsChecked="False" Style="{StaticResource PillToggle}"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Click="ChkHostMute_Click"/>
@@ -623,23 +684,23 @@
 
         <!-- POPOVER 4: 工具 -->
         <Border x:Name="PopoverTools" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="300"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,54,0,0"
+                Style="{StaticResource GlassPopoverCard}" Width="308"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <StackPanel>
-                <TextBlock Text="工具" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,10"/>
+                <TextBlock Text="工具箱" Foreground="#F5DAA2" FontSize="14" FontWeight="Bold" Margin="0,0,0,10"/>
 
                 <Button Click="BtnScreenshot_Click" Style="{StaticResource ToolRowBtn}" Margin="0,0,0,6">
                     <Grid>
                         <TextBlock Text="截屏" VerticalAlignment="Center"/>
-                        <TextBlock Text="Ctrl+Alt+S" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Text="Ctrl+Alt+S" Foreground="#8E96A4" FontSize="11" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                 </Button>
 
                 <Button Click="BtnToggleMiniWindow_Click" Style="{StaticResource ToolRowBtn}" Margin="0,0,0,6">
                     <Grid>
                         <TextBlock Text="小窗模式" VerticalAlignment="Center"/>
-                        <TextBlock Text="Alt+G" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Text="Alt+G" Foreground="#8E96A4" FontSize="11" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                 </Button>
 
@@ -661,47 +722,47 @@
                               HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkStealthFullscreenBar_Click"/>
                 </Grid>
 
-                <Rectangle Height="1" Fill="#1EFFFFFF" Margin="0,0,0,10"/>
+                <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
 
-                <TextBlock Text="电源" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                <TextBlock Text="电源" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,7"/>
                 <UniformGrid Columns="4">
                     <Button Content="锁屏" Tag="lock" Click="BtnRemotePower_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,5,0"/>
                     <Button Content="休眠" Tag="sleep" Click="BtnRemotePower_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,5,0"/>
                     <Button Content="重启" Tag="reboot" Click="BtnRemotePower_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,5,0"/>
-                    <Button Content="关机" Tag="shutdown" Click="BtnRemotePower_Click" Style="{StaticResource OptionChipBtn}" Foreground="#FF7B73"/>
+                    <Button Content="关机" Tag="shutdown" Click="BtnRemotePower_Click" Style="{StaticResource OptionChipBtn}" Foreground="#FF8A80"/>
                 </UniformGrid>
             </StackPanel>
         </Border>
 
         <!-- LAYER 7: Connecting / Reconnect Overlay Card -->
         <Border x:Name="OverlayStatusBox" Panel.ZIndex="70" Cursor="Arrow"
-                CornerRadius="18" Padding="28,20" Background="#EB121723"
-                BorderBrush="#36FFFFFF" BorderThickness="1"
+                CornerRadius="22" Padding="32,24" Background="{StaticResource ObsidianGlassBrush}"
+                BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1.2"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Opacity="0.6" Color="#000000"/>
+                <DropShadowEffect BlurRadius="34" ShadowDepth="10" Opacity="0.68" Color="#000000"/>
             </Border.Effect>
             <StackPanel HorizontalAlignment="Center">
-                <TextBlock x:Name="LblOverlayStatus" Text="正在建立 UltraLink v7.2 加密直连..."
-                           Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold"
+                <TextBlock x:Name="LblOverlayStatus" Text="正在建立 UltraLink v8 加密直连..."
+                           Foreground="#F5DAA2" FontSize="14.5" FontWeight="Bold"
                            HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420" TextWrapping="Wrap"/>
                 <TextBlock x:Name="LblOverlaySub" Text="ECDH P-256 + AES-256-GCM · 正在适配本机满屏分辨率"
-                           Foreground="#94A3B8" FontSize="11.5" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                           Foreground="#8E96A4" FontSize="11.5" Margin="0,7,0,0" HorizontalAlignment="Center"/>
                 <Button x:Name="BtnOverlayClose" Visibility="Collapsed" Content="关闭窗口" Click="BtnClose_Click"
-                        Margin="0,14,0,0" Padding="18,6" Background="#36FF453A" Foreground="#FF7B73"
+                        Margin="0,16,0,0" Padding="20,7" Background="#2EFF453A" Foreground="#FF8A80"
                         Style="{StaticResource OptionChipBtn}" HorizontalAlignment="Center"/>
             </StackPanel>
         </Border>
 
-        <!-- LAYER 8: Bottom-Center Floating Action Toast (click-through) -->
+        <!-- LAYER 8: Bottom-Center Floating Kinetic Toast (click-through) -->
         <Border x:Name="ToastBanner" Visibility="Collapsed" IsHitTestVisible="False" Panel.ZIndex="80"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28"
-                CornerRadius="18" Padding="18,8.5" Background="#E6121723"
-                BorderBrush="#36FFFFFF" BorderThickness="1">
+                CornerRadius="20" Padding="20,9" Background="{StaticResource ObsidianGlassBrush}"
+                BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.5" Color="#000000"/>
+                <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.56" Color="#000000"/>
             </Border.Effect>
-            <TextBlock x:Name="LblToastText" Text="" Foreground="#F8FAFC" FontSize="12.5" FontWeight="SemiBold"/>
+            <TextBlock x:Name="LblToastText" Text="" Foreground="#F5DAA2" FontSize="12.5" FontWeight="SemiBold"/>
         </Border>
     </Grid>
 </Window>
