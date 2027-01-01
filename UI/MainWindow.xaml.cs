@@ -33,7 +33,7 @@ public partial class MainWindow : Window
     private DeviceCardModel? _selectedDevice;
     private DeviceCardModel? _heroDevice;
     private string _deviceFilter = "all";
-    private int _currentPage = 0;
+    private int _currentPage = 2;
     private int _currentSettingsTab = 0;
     private bool _passcodeVisible = false;
     private bool _hostMutedUi = false;
@@ -45,10 +45,10 @@ public partial class MainWindow : Window
     private VirtualKeyPadWindow? _virtualKeyPad;
     private string _cachedControlledVddLabel = "";
     private static readonly bool _isAdminCached = SystemIntegrationService.IsRunningAsAdministrator();
-    private static readonly SolidColorBrush _dotGreen = CreateFrozenBrush(0, 180, 42);
-    private static readonly SolidColorBrush _dotAmber = CreateFrozenBrush(245, 158, 11);
-    private static readonly SolidColorBrush _dotRed = CreateFrozenBrush(239, 68, 68);
-    private static readonly SolidColorBrush _dotSlate = CreateFrozenBrush(148, 163, 184);
+    private static readonly SolidColorBrush _dotGreen = CreateFrozenBrush(63, 227, 197);
+    private static readonly SolidColorBrush _dotAmber = CreateFrozenBrush(232, 198, 132);
+    private static readonly SolidColorBrush _dotRed = CreateFrozenBrush(255, 105, 97);
+    private static readonly SolidColorBrush _dotSlate = CreateFrozenBrush(142, 150, 164);
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
     {
@@ -130,7 +130,7 @@ public partial class MainWindow : Window
         _coordinator.DevicesUpdated += () => Dispatcher.BeginInvoke(() => _ = RefreshAllDevicesAsync());
         _coordinator.PasscodeAutoRotated += () => Dispatcher.BeginInvoke(RefreshAssistPasscodeDisplay);
         _coordinator.VirtualDisplayStateChanged += () => Dispatcher.BeginInvoke(RefreshDisplayUi);
-        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); if (_currentPage == 1) RenderDevicesAndHomeUi(); });
+        _sunshine.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshDisplayUi(); UpdateControlledHeroUi(); if (_currentPage is 1 or 2) RenderDevicesAndHomeUi(); });
         _sunshine.ClientConnected += () => Dispatcher.BeginInvoke(() => { UpdateControlledHeroUi(); RenderDevicesAndHomeUi(); });
         _sunshine.ClientDisconnected += () => Dispatcher.BeginInvoke(() => { UpdateControlledHeroUi(); RenderDevicesAndHomeUi(); });
         _wan.StateChanged += () => Dispatcher.BeginInvoke(() => { UpdateStatusPills(); RefreshTunnelUi(); RefreshQrVisual(); });
@@ -139,7 +139,7 @@ public partial class MainWindow : Window
         LoadAllSettingsToUi();
         AppI18n.ApplyToWindow(this);
         HighlightLanguagePills();
-        SwitchPage(1);
+        SwitchPage(2); // Default landing: 主控台 (Asymmetric Bento Spatial Console)
         SwitchSettingsTab(0);
         _initializing = false;
 
@@ -171,48 +171,27 @@ public partial class MainWindow : Window
         _ = PollWanStatusAsync();
     }
 
-    // ==================== THEME ENGINE (COSMIC-SAPPHIRE LIGHT <-> DEEP OBSIDIAN DARK) ====================
+    // ==================== OBSIDIAN KINETIC (DARK) & PORCELAIN SILK (LIGHT) DUAL-THEME ENGINE ====================
 
     private static LinearGradientBrush MakeGrad(System.Windows.Media.Color c0, System.Windows.Media.Color c1, System.Windows.Media.Color c2)
     {
         var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(1, 1) };
         g.GradientStops.Add(new GradientStop(c0, 0.0));
-        g.GradientStops.Add(new GradientStop(c1, 0.55));
+        g.GradientStops.Add(new GradientStop(c1, 0.50));
         g.GradientStops.Add(new GradientStop(c2, 1.0));
         g.Freeze();
         return g;
     }
 
-    private static LinearGradientBrush MakeVerticalGrad(System.Windows.Media.Color top, System.Windows.Media.Color bottom)
+    private static LinearGradientBrush MakeLinear(System.Windows.Media.Color c0, System.Windows.Media.Color c1, bool horizontal = false)
     {
-        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
-        g.GradientStops.Add(new GradientStop(top, 0.0));
-        g.GradientStops.Add(new GradientStop(bottom, 1.0));
-        g.Freeze();
-        return g;
-    }
-
-    private static LinearGradientBrush MakeGlassBody(
-        System.Windows.Media.Color topSheen,
-        System.Windows.Media.Color upperMid,
-        System.Windows.Media.Color lowerMid,
-        System.Windows.Media.Color bottomBounce)
-    {
-        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
-        g.GradientStops.Add(new GradientStop(topSheen, 0.0));
-        g.GradientStops.Add(new GradientStop(upperMid, 0.18));
-        g.GradientStops.Add(new GradientStop(lowerMid, 0.82));
-        g.GradientStops.Add(new GradientStop(bottomBounce, 1.0));
-        g.Freeze();
-        return g;
-    }
-
-    private static LinearGradientBrush MakeGlassRim(System.Windows.Media.Color top, System.Windows.Media.Color mid, System.Windows.Media.Color bottom)
-    {
-        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
-        g.GradientStops.Add(new GradientStop(top, 0.0));
-        g.GradientStops.Add(new GradientStop(mid, 0.45));
-        g.GradientStops.Add(new GradientStop(bottom, 1.0));
+        var g = new LinearGradientBrush
+        {
+            StartPoint = new System.Windows.Point(0, 0),
+            EndPoint = horizontal ? new System.Windows.Point(1, 0) : new System.Windows.Point(1, 1)
+        };
+        g.GradientStops.Add(new GradientStop(c0, 0.0));
+        g.GradientStops.Add(new GradientStop(c1, 1.0));
         g.Freeze();
         return g;
     }
@@ -282,7 +261,7 @@ public partial class MainWindow : Window
             bool dark = string.Equals(_settings.Current.ThemeMode, "dark", StringComparison.OrdinalIgnoreCase);
             int darkVal = dark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int));
-            int borderColor = dark ? 0x00663F24 : 0x00F0DFCE; // COLORREF BGR subtle specular rim
+            int borderColor = dark ? 0x003D5468 : 0x00D8E2EB; // Subtle Champagne-Gold / Porcelain rim
             DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
         }
         catch { }
@@ -317,10 +296,6 @@ public partial class MainWindow : Window
         _hasSavedRestRect = false;
     }
 
-    /// <summary>
-    /// VSync-locked 120Hz/144Hz GPU-composited DWM window transition using temporary WS_EX_LAYERED (LWA_ALPHA)
-    /// + SetWindowPos glide + GPU BitmapCache on RootBorder — ZERO CPU UpdateLayeredWindow stutter!
-    /// </summary>
     private void RunDwmWindowTransition(
         double fromAlpha, double toAlpha,
         int startOffsetX, int startOffsetY,
@@ -372,8 +347,8 @@ public partial class MainWindow : Window
             if (myGen != _dwmAnimGen) return;
             double rawT = Math.Clamp(sw.Elapsed.TotalMilliseconds / Math.Max(1, durationMs), 0.0, 1.0);
             double eased = easeOut
-                ? 1.0 - Math.Pow(1.0 - rawT, 4.0)   // Quartic EaseOut (silky deceleration)
-                : Math.Pow(rawT, 2.6);              // Crisp Power EaseIn
+                ? 1.0 - Math.Pow(1.0 - rawT, 4.0)
+                : Math.Pow(rawT, 2.6);
 
             double a = fromAlpha + (toAlpha - fromAlpha) * eased;
             int curX = _savedRestX + (int)Math.Round(startOffsetX + (endOffsetX - startOffsetX) * eased);
@@ -526,7 +501,7 @@ public partial class MainWindow : Window
             onCompleted: onCompleted);
     }
 
-    private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 220)
+    private void AnimateEntrance(UIElement? target, double offsetX, double offsetY, int durationMs = 240)
     {
         if (target == null) return;
         if (!SystemParameters.ClientAreaAnimation)
@@ -540,7 +515,7 @@ public partial class MainWindow : Window
         var dur = TimeSpan.FromMilliseconds(durationMs);
 
         target.CacheMode = new BitmapCache { EnableClearType = true, SnapsToDevicePixels = false };
-        var scale = new ScaleTransform(0.985, 0.985);
+        var scale = new ScaleTransform(0.982, 0.982);
         var tt = new TranslateTransform(offsetX, offsetY);
         var tg = new TransformGroup();
         tg.Children.Add(scale);
@@ -553,8 +528,8 @@ public partial class MainWindow : Window
         var fadeIn = new DoubleAnimation(0, 1, dur) { EasingFunction = ease };
         fadeIn.Completed += (_, _) => { target.CacheMode = null; };
         target.BeginAnimation(OpacityProperty, fadeIn);
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.985, 1.0, dur) { EasingFunction = ease });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.985, 1.0, dur) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.982, 1.0, dur) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.982, 1.0, dur) { EasingFunction = ease });
         if (Math.Abs(offsetX) > 0.1)
             tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offsetX, 0, dur) { EasingFunction = ease });
         if (Math.Abs(offsetY) > 0.1)
@@ -565,80 +540,116 @@ public partial class MainWindow : Window
     {
         if (dark)
         {
-            // Apple HIG Dark Palette (Neutral graphite content surfaces + frosted Liquid Glass sidebar/chrome)
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 24, 26));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 20, 22));
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(28, 28, 30));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(36, 36, 38));
-            Resources["RailBgBrush"] = MakeVerticalGrad(
-                System.Windows.Media.Color.FromRgb(30, 30, 34),
-                System.Windows.Media.Color.FromRgb(24, 24, 27));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(46, 10, 132, 255));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(20, 255, 255, 255));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(44, 44, 46));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(48, 48, 52));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(48, 255, 255, 255));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 245, 247));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(152, 152, 157));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(36, 36, 39));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 132, 255));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(64, 156, 255));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(44, 10, 132, 255));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 181, 255));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(46, 255, 69, 58));
-            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 105, 97));
-            Resources["SwitchOnBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(48, 209, 88));
-            Resources["SwitchOffBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(58, 58, 62));
-            Resources["AuroraOrb1Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AuroraOrb2Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AuroraOrb3Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AccentGradientBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 132, 255));
-            Resources["AccentHoverGradientBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(64, 156, 255));
-            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换浅色外观");
+            // Obsidian Kinetic Dark (暗曜钛金: Matte Obsidian + Smoked Graphite + Champagne Gold + Iridescent Cyan-Emerald)
+            Resources["BgWindowBrush"] = CreateFrozenBrush(10, 12, 17);
+            Resources["BgContentBrush"] = CreateFrozenBrush(12, 15, 22);
+            Resources["BgCardBrush"] = CreateFrozenBrush(18, 22, 33);
+            Resources["BgSubCardBrush"] = CreateFrozenBrush(14, 18, 27);
+            Resources["RailBgBrush"] = CreateFrozenBrush(13, 16, 24);
+            Resources["NavDockBgBrush"] = CreateFrozenBrush(20, 24, 36);
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 232, 198, 132));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 232, 198, 132));
+            Resources["PillBgBrush"] = CreateFrozenBrush(23, 28, 40);
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 232, 198, 132));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 232, 198, 132));
+            Resources["TextPrimaryBrush"] = CreateFrozenBrush(244, 245, 248);
+            Resources["TextSecondaryBrush"] = CreateFrozenBrush(142, 150, 164);
+            Resources["InputBgBrush"] = CreateFrozenBrush(11, 14, 21);
+            Resources["AccentBrush"] = CreateFrozenBrush(232, 198, 132);
+            Resources["AccentHoverBrush"] = CreateFrozenBrush(245, 218, 162);
+            Resources["AccentFgBrush"] = CreateFrozenBrush(11, 14, 21);
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 232, 198, 132));
+            Resources["AccentSoftTextBrush"] = CreateFrozenBrush(245, 218, 162);
+            Resources["SecondaryAccentBrush"] = CreateFrozenBrush(63, 227, 197);
+            Resources["SecondarySoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 63, 227, 197));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 255, 69, 58));
+            Resources["DangerTextBrush"] = CreateFrozenBrush(255, 138, 128);
+            Resources["KineticRimBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromArgb(92, 232, 198, 132),
+                System.Windows.Media.Color.FromArgb(30, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(72, 63, 227, 197));
+            Resources["AccentGradientBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(245, 218, 162),
+                System.Windows.Media.Color.FromRgb(212, 165, 83));
+            Resources["AccentHoverGradientBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(252, 229, 182),
+                System.Windows.Media.Color.FromRgb(226, 180, 99));
+            Resources["SwitchOnBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(232, 198, 132),
+                System.Windows.Media.Color.FromRgb(63, 227, 197), horizontal: true);
+            Resources["SwitchOffBrush"] = CreateFrozenBrush(37, 43, 59);
+            Resources["AuroraOrb1Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(36, 232, 198, 132),
+                System.Windows.Media.Color.FromArgb(12, 232, 198, 132));
+            Resources["AuroraOrb2Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(28, 63, 227, 197),
+                System.Windows.Media.Color.FromArgb(10, 63, 227, 197));
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换凝脂暖金（浅色）");
         }
         else
         {
-            // Apple HIG Light Palette (Clean macOS grouped canvas + crisp white cards + frosted Liquid Glass sidebar)
-            Resources["BgWindowBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 238, 242));
-            Resources["BgContentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 245, 247));
-            Resources["BgCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BgSubCardBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(242, 242, 247));
-            Resources["RailBgBrush"] = MakeVerticalGrad(
-                System.Windows.Media.Color.FromRgb(243, 244, 248),
-                System.Windows.Media.Color.FromRgb(236, 238, 243));
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(31, 0, 122, 255));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(14, 0, 0, 0));
-            Resources["PillBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(229, 229, 234));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(229, 229, 234));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 29, 31));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 110, 115));
-            Resources["InputBgBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
-            Resources["AccentBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 122, 255));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 102, 214));
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(26, 0, 122, 255));
-            Resources["AccentSoftTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 102, 214));
-            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(26, 255, 59, 48));
-            Resources["DangerTextBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(215, 0, 21));
-            Resources["SwitchOnBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(52, 199, 89));
-            Resources["SwitchOffBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(209, 209, 214));
-            Resources["AuroraOrb1Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AuroraOrb2Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AuroraOrb3Brush"] = System.Windows.Media.Brushes.Transparent;
-            Resources["AccentGradientBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 122, 255));
-            Resources["AccentHoverGradientBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 102, 214));
-            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换深色外观");
+            // Porcelain Silk Light (凝脂暖金: Warm Porcelain + Crisp Silk Cards + Burnished Bronze-Gold + Deep Jade)
+            Resources["BgWindowBrush"] = CreateFrozenBrush(242, 239, 233);
+            Resources["BgContentBrush"] = CreateFrozenBrush(247, 245, 240);
+            Resources["BgCardBrush"] = CreateFrozenBrush(255, 255, 255);
+            Resources["BgSubCardBrush"] = CreateFrozenBrush(242, 239, 232);
+            Resources["RailBgBrush"] = CreateFrozenBrush(251, 249, 245);
+            Resources["NavDockBgBrush"] = CreateFrozenBrush(245, 241, 234);
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 184, 134, 46));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(18, 184, 134, 46));
+            Resources["PillBgBrush"] = CreateFrozenBrush(240, 236, 228);
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 184, 134, 46));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 184, 134, 46));
+            Resources["TextPrimaryBrush"] = CreateFrozenBrush(22, 26, 34);
+            Resources["TextSecondaryBrush"] = CreateFrozenBrush(94, 100, 114);
+            Resources["InputBgBrush"] = CreateFrozenBrush(245, 242, 236);
+            Resources["AccentBrush"] = CreateFrozenBrush(184, 134, 46);
+            Resources["AccentHoverBrush"] = CreateFrozenBrush(154, 110, 32);
+            Resources["AccentFgBrush"] = CreateFrozenBrush(255, 255, 255);
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(26, 184, 134, 46));
+            Resources["AccentSoftTextBrush"] = CreateFrozenBrush(154, 110, 32);
+            Resources["SecondaryAccentBrush"] = CreateFrozenBrush(13, 148, 136);
+            Resources["SecondarySoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 13, 148, 136));
+            Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(26, 225, 29, 72));
+            Resources["DangerTextBrush"] = CreateFrozenBrush(190, 18, 60);
+            Resources["KineticRimBrush"] = MakeGrad(
+                System.Windows.Media.Color.FromArgb(72, 184, 134, 46),
+                System.Windows.Media.Color.FromArgb(180, 255, 255, 255),
+                System.Windows.Media.Color.FromArgb(56, 13, 148, 136));
+            Resources["AccentGradientBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(201, 152, 62),
+                System.Windows.Media.Color.FromRgb(152, 107, 32));
+            Resources["AccentHoverGradientBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(214, 165, 74),
+                System.Windows.Media.Color.FromRgb(166, 118, 38));
+            Resources["SwitchOnBrush"] = MakeLinear(
+                System.Windows.Media.Color.FromRgb(184, 134, 46),
+                System.Windows.Media.Color.FromRgb(13, 148, 136), horizontal: true);
+            Resources["SwitchOffBrush"] = CreateFrozenBrush(218, 212, 202);
+            Resources["AuroraOrb1Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(30, 184, 134, 46),
+                System.Windows.Media.Color.FromArgb(10, 184, 134, 46));
+            Resources["AuroraOrb2Brush"] = MakeAuroraOrb(
+                System.Windows.Media.Color.FromArgb(22, 13, 148, 136),
+                System.Windows.Media.Color.FromArgb(8, 13, 148, 136));
+            if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换暗曜钛金（暗色）");
         }
+
         ApplyNativeDwmRoundedCorners();
         HighlightThemePills();
         HighlightLanguagePills();
         HighlightRailButtons();
         HighlightSettingsTabButtons();
-        RenderSidebarMyDevices();
+        HighlightExpiryPills();
+        HighlightFpsPills();
+        HighlightHotkeyPrefixPills();
+        HighlightProtoPills();
+        HighlightFilterPills();
+        RefreshTunnelUi();
         if (_currentPage == 8) RebuildPcScreenWall();
         if (!_initializing && RootBorder != null && SystemParameters.ClientAreaAnimation)
         {
-            RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.92, 1.0, TimeSpan.FromMilliseconds(165))
+            RootBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.92, 1.0, TimeSpan.FromMilliseconds(180))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
@@ -651,11 +662,11 @@ public partial class MainWindow : Window
     {
         var c = _settings.Current;
 
-        // Assist page
+        // Assist / Console page
         SwAllowIncoming.IsChecked = c.AllowIncomingRemote;
         TxtDeviceId.Text = c.FormattedDeviceId;
         RefreshAssistPasscodeDisplay();
-        LblFixedPassState.Text = string.IsNullOrWhiteSpace(c.FixedPassword) ? "未设置" : "已启用固定密码";
+        LblFixedPassState.Text = string.IsNullOrWhiteSpace(c.FixedPassword) ? "未设置固定密码" : "已启用固定密码";
         CmbQuality.SelectedIndex = Math.Clamp(c.DefaultQualityIndex, 0, 3);
         TxtCustomVddWidth.Text = Math.Clamp(c.CustomVirtualWidth, 640, 4096).ToString();
         TxtCustomVddHeight.Text = Math.Clamp(c.CustomVirtualHeight, 360, 2160).ToString();
@@ -665,8 +676,8 @@ public partial class MainWindow : Window
 
         var ips = LanDiscoveryService.GetActiveLanIPv4Addresses();
         TxtLanInfo.Text = ips.Count == 0
-            ? $"局域网 IP：暂未检测到（本机调试页 http://127.0.0.1:{c.CoordinatorPort}/connect）"
-            : $"局域网 IP：{string.Join(" / ", ips)}  ·  手机浏览器落地页：http://{ips[0]}:{c.CoordinatorPort}/connect";
+            ? $"局域网 IP：暂未检测到（http://127.0.0.1:{c.CoordinatorPort}/connect）"
+            : $"LAN {string.Join(" / ", ips)}  ·  http://{ips[0]}:{c.CoordinatorPort}/connect";
 
         // Virtual Display page
         CmbDisplayMode.SelectedIndex = c.PrivacyBlackScreen ? 2 : c.DisplayMode switch
@@ -731,7 +742,7 @@ public partial class MainWindow : Window
         SwNetPreventSleep.IsChecked = c.PreventSleep;
         SwNetLidClose.IsChecked = c.PreventSleepOnLidClose;
 
-        // Settings -> Tab 5 (UltraLink v7 异地直连)
+        // Settings -> Tab 5 (异地直连)
         RefreshTunnelUi();
 
         SwUseCustomRelay.IsChecked = c.UseCustomUdpRelay;
@@ -774,23 +785,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== NAVIGATION & COLLAPSIBLE SIDEBAR ====================
-
-    private void ToggleGroupMyDevices_Click(object sender, RoutedEventArgs e)
-    {
-        bool vis = GroupMyDevicesBody.Visibility == Visibility.Visible;
-        GroupMyDevicesBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
-        ChevMyDevices.Text = vis ? "˅" : "˄";
-        if (!vis) AnimateEntrance(GroupMyDevicesBody, 0, -6, 170);
-    }
-
-    private void ToggleGroupAssist_Click(object sender, RoutedEventArgs e)
-    {
-        bool vis = GroupAssistBody.Visibility == Visibility.Visible;
-        GroupAssistBody.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
-        ChevAssist.Text = vis ? "˅" : "˄";
-        if (!vis) AnimateEntrance(GroupAssistBody, 0, -6, 170);
-    }
+    // ==================== FLOATING TOP PILL NAVIGATION ====================
 
     private void TopMenu_Click(object sender, RoutedEventArgs e)
     {
@@ -828,7 +823,7 @@ public partial class MainWindow : Window
     private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e)
     {
         var dev = _heroDevice;
-        if (dev != null && !dev.IsSelf)
+        if (_currentPage == 0 && dev != null && !dev.IsSelf)
         {
             string val = !string.IsNullOrWhiteSpace(dev.DeviceCode) ? dev.DeviceCode : dev.Address;
             if (!string.IsNullOrWhiteSpace(val))
@@ -889,14 +884,13 @@ public partial class MainWindow : Window
         }
         if (changed && idx >= 0 && idx < pages.Length && pages[idx] != null)
         {
-            AnimateEntrance(pages[idx], 0, 14, 220);
+            AnimateEntrance(pages[idx], 0, 14, 240);
         }
 
         HighlightRailButtons();
-        RenderSidebarMyDevices();
 
-        if (idx == 0 || idx == 1) _ = RefreshAllDevicesAsync();
-        if (idx == 4 || idx == 7) RefreshDisplayUi();
+        if (idx is 0 or 1 or 2) _ = RefreshAllDevicesAsync();
+        if (idx is 2 or 4 or 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
         if (idx == 8)
         {
@@ -910,26 +904,24 @@ public partial class MainWindow : Window
 
     private void HighlightRailButtons()
     {
-        var activeBg = (System.Windows.Media.Brush)Resources["SidebarActiveBrush"];
-        var primaryFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
+        var activeBg = (System.Windows.Media.Brush)Resources["AccentGradientBrush"];
+        var activeFg = (System.Windows.Media.Brush)Resources["AccentFgBrush"];
+        var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
 
-        void StyleNav(System.Windows.Controls.Button? btn, Border? bar, bool active)
+        void StylePill(System.Windows.Controls.Button? btn, bool active)
         {
-            if (btn != null)
-            {
-                btn.Background = active ? activeBg : System.Windows.Media.Brushes.Transparent;
-                btn.Foreground = primaryFg;
-                btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            }
-            if (bar != null) bar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            if (btn == null) return;
+            btn.Background = active ? activeBg : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = active ? activeFg : idleFg;
+            btn.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
         }
 
-        StyleNav(RailBtn1, AccentBarDevices, _currentPage == 1);
-        StyleNav(RailBtn8, AccentBarScreenWall, _currentPage == 8);
-        StyleNav(RailBtn2, AccentBarAssist, _currentPage == 2);
-        StyleNav(RailBtn3, AccentBarTransfer, _currentPage == 3);
-        StyleNav(RailBtn4, AccentBarVdd, _currentPage == 4);
-        StyleNav(RailBtn7, AccentBarSettings, _currentPage == 7);
+        StylePill(RailBtn2, _currentPage == 2);
+        StylePill(RailBtn1, _currentPage is 1 or 0);
+        StylePill(RailBtn8, _currentPage == 8);
+        StylePill(RailBtn4, _currentPage == 4);
+        StylePill(RailBtn3, _currentPage == 3);
+        StylePill(RailBtn7, _currentPage is 7 or 6);
     }
 
     private void SwitchSettingsTab(int tabIdx)
@@ -944,7 +936,7 @@ public partial class MainWindow : Window
         }
         if (changed && tabIdx >= 0 && tabIdx < panels.Length)
         {
-            AnimateEntrance(panels[tabIdx], tabIdx >= prev ? 18 : -18, 0, 190);
+            AnimateEntrance(panels[tabIdx], tabIdx >= prev ? 18 : -18, 0, 200);
         }
         HighlightSettingsTabButtons();
 
@@ -965,7 +957,7 @@ public partial class MainWindow : Window
             bool active = i == _currentSettingsTab;
             btns[i].Foreground = active ? activeFg : idleFg;
             btns[i].BorderBrush = active ? accent : System.Windows.Media.Brushes.Transparent;
-            btns[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            btns[i].FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
         }
     }
 
@@ -983,7 +975,7 @@ public partial class MainWindow : Window
 
     private void QuickGoDevices_Click(object sender, RoutedEventArgs e) => SwitchPage(1);
     private void QuickGoScreenWall_Click(object sender, RoutedEventArgs e) => SwitchPage(8);
-    private void QuickGoAssistQr_Click(object sender, RoutedEventArgs e) { SwitchPage(2); QrAssistCard.Visibility = Visibility.Visible; }
+    private void QuickGoAssistQr_Click(object sender, RoutedEventArgs e) { SwitchPage(2); if (QrAssistCard != null) QrAssistCard.Visibility = Visibility.Visible; }
     private void QuickGoTransfer_Click(object sender, RoutedEventArgs e) => SwitchPage(3);
     private void QuickGoVdd_Click(object sender, RoutedEventArgs e) => SwitchPage(4);
     private void QuickGoVddBorder_Click(object sender, MouseButtonEventArgs e) => SwitchPage(4);
@@ -992,7 +984,64 @@ public partial class MainWindow : Window
     private void QuickGoSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(7);
     private void QuickGoSecurity_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(3); }
 
-    // ==================== LIVE STATUS & ULTRALINK v7 POLLING ====================
+    // ==================== CONSOLE BENTO FEATURE TOGGLES ====================
+
+    private async void SwConsoleFeature_Click(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var c = _settings.Current;
+        if (ReferenceEquals(sender, SwConsoleAutoVdd))
+        {
+            c.AutoCloseVirtualDisplayOnDisconnect = SwConsoleAutoVdd.IsChecked == true;
+            SwAutoCloseVdd.IsChecked = c.AutoCloseVirtualDisplayOnDisconnect;
+            _settings.Save();
+            UpdateHomeFeatureCardsUi();
+            AppendLog(c.AutoCloseVirtualDisplayOnDisconnect ? "[主控台] 已开启自动虚拟屏生命周期管理" : "[主控台] 已切换为手动虚拟屏控制");
+        }
+        else if (ReferenceEquals(sender, SwConsoleHdr))
+        {
+            c.EnableHdr = SwConsoleHdr.IsChecked == true;
+            ChkDefaultHdr.IsChecked = c.EnableHdr;
+            _settings.Save();
+            UpdateHomeFeatureCardsUi();
+            AppendLog(c.EnableHdr ? "[主控台] 默认串流 HDR10 已开启" : "[主控台] 默认串流 HDR10 已关闭");
+        }
+        else if (ReferenceEquals(sender, SwConsole444))
+        {
+            c.EnableTrueColor444 = SwConsole444.IsChecked == true;
+            ChkDefaultTrueColor444.IsChecked = c.EnableTrueColor444;
+            _settings.Save();
+            UpdateHomeFeatureCardsUi();
+            AppendLog(c.EnableTrueColor444 ? "[主控台] 默认串流真彩 4:4:4 已开启" : "[主控台] 默认串流真彩 4:4:4 已关闭");
+        }
+        else if (ReferenceEquals(sender, SwConsolePrivacy))
+        {
+            bool on = SwConsolePrivacy.IsChecked == true;
+            c.PrivacyBlackScreen = on;
+            SwPrivacyBlackScreen.IsChecked = on;
+            if (on) c.DisplayMode = "virtual_only";
+            else if (c.DisplayMode == "virtual_only") c.DisplayMode = "virtual_primary";
+            CmbDisplayMode.SelectedIndex = on ? 2 : 1;
+            _settings.Save();
+            UpdateHomeFeatureCardsUi();
+            if (_sunshine.IsClientStreaming)
+            {
+                if (!PrivacyCurtainOverlay.SetEnabled(on))
+                {
+                    c.PrivacyBlackScreen = false;
+                    SwPrivacyBlackScreen.IsChecked = false;
+                    SwConsolePrivacy.IsChecked = false;
+                    _settings.Save();
+                }
+            }
+            else
+            {
+                await _sunshine.RestartAsync();
+            }
+        }
+    }
+
+    // ==================== LIVE STATUS & ULTRALINK v8 POLLING ====================
 
     private Task PollWanStatusAsync()
     {
@@ -1013,18 +1062,31 @@ public partial class MainWindow : Window
         {
             TopDotStatus.Fill = _dotGreen;
             string privTag = _isAdminCached ? "高权限" : "普通权限";
-            BtnTopStatusBell.ToolTip = $"UltraLink v7 就绪 ({privTag}) · {_wan.StatusBadgeText} · 点击查看日志";
+            BtnTopStatusBell.ToolTip = $"UltraLink v8 就绪 ({privTag}) · {_wan.StatusBadgeText} · 点击查看日志";
+            if (LblConsoleEngineState != null) LblConsoleEngineState.Text = _sunshine.IsClientStreaming ? "STREAMING" : "RUNNING";
         }
         else if (_sunshine.IsRunning)
         {
             TopDotStatus.Fill = _dotAmber;
             BtnTopStatusBell.ToolTip = "串流内核初始化中...";
+            if (LblConsoleEngineState != null) LblConsoleEngineState.Text = "STARTING";
         }
         else
         {
             TopDotStatus.Fill = _dotRed;
             BtnTopStatusBell.ToolTip = "串流内核未运行";
+            if (LblConsoleEngineState != null) LblConsoleEngineState.Text = "OFFLINE";
         }
+
+        if (LblTopLiveBadge != null)
+        {
+            string routeTag = !string.IsNullOrWhiteSpace(_wan.PublicIpv6)
+                ? "IPv6 直连 · AES-256"
+                : (_settings.Current.EnableWanDirect ? "STUN 直连 · AES-256" : "LAN 直连 · AES-256");
+            LblTopLiveBadge.Text = routeTag;
+        }
+        if (LblConsoleEncoder != null) LblConsoleEncoder.Text = _sunshine.DetectedEncoderSummary;
+        if (LblConsoleWanRoute != null) LblConsoleWanRoute.Text = _wan.StatusBadgeText;
 
         LblSetEncoderBadge.Text = $"● {_sunshine.DetectedEncoderSummary}";
         TxtVddGpuEncoder.Text = $"硬件编码器：{_sunshine.DetectedEncoderSummary}";
@@ -1104,6 +1166,10 @@ public partial class MainWindow : Window
         {
             LblHeroVddPill.Text = _settings.Current.AutoCloseVirtualDisplayOnDisconnect ? "自动" : "手动";
         }
+        if (SwConsoleAutoVdd != null) SwConsoleAutoVdd.IsChecked = _settings.Current.AutoCloseVirtualDisplayOnDisconnect;
+        if (SwConsoleHdr != null) SwConsoleHdr.IsChecked = _settings.Current.EnableHdr;
+        if (SwConsole444 != null) SwConsole444.IsChecked = _settings.Current.EnableTrueColor444;
+        if (SwConsolePrivacy != null) SwConsolePrivacy.IsChecked = _settings.Current.PrivacyBlackScreen;
     }
 
     private void QuickTogglePrivacyMenu_Click(object sender, RoutedEventArgs e) => QuickTogglePrivacy_Click(sender, null!);
@@ -1157,7 +1223,7 @@ public partial class MainWindow : Window
             : "[自动虚拟屏] 已切回手动控制");
     }
 
-    // ==================== DEVICES & HOME CONSOLE ====================
+    // ==================== DEVICES & CONSOLE PAIRED CARDS ====================
 
     private void RefreshAllDevices_Click(object sender, RoutedEventArgs e) => _ = RefreshAllDevicesAsync();
 
@@ -1181,7 +1247,6 @@ public partial class MainWindow : Window
         var localIps = CollectLocalHostAddresses();
         string primaryIp = LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() ?? "127.0.0.1";
 
-        // 1. Self PC (shown in All Devices management, strictly excluded from PageHome & Screen Wall)
         list.Add(new DeviceCardModel
         {
             Id = "self",
@@ -1196,7 +1261,6 @@ public partial class MainWindow : Window
             LastSeenUtc = DateTime.UtcNow
         });
 
-        // 2. Other discovered LAN PCs (strictly excluding this local PC)
         foreach (var h in _lanHosts.Where(x => !x.IsSelf && !IsLocalMachineTarget(x.LanIp, x.DeviceId, localIps)))
         {
             if (list.Any(x => !string.IsNullOrEmpty(h.DeviceId) && x.DeviceCode == h.DeviceId)) continue;
@@ -1213,7 +1277,6 @@ public partial class MainWindow : Window
             });
         }
 
-        // 2b. Manually added other PCs from Screen Wall hosts (excluding local PC)
         foreach (var sw in _settings.Current.ScreenWallHosts)
         {
             if (sw == null || string.IsNullOrWhiteSpace(sw.Host)) continue;
@@ -1233,7 +1296,6 @@ public partial class MainWindow : Window
             });
         }
 
-        // 3. Persisted KnownDevices (paired/connected phones, tablets & previously connected remote PCs)
         bool activeStreaming = _sunshine.IsClientStreaming;
         string activeCid = _sunshine.ActiveClientId ?? "";
         string activeCname = _sunshine.ActiveClientName ?? "";
@@ -1274,7 +1336,6 @@ public partial class MainWindow : Window
             });
         }
 
-        // 4. Any paired clients not yet in KnownDevices
         foreach (var pc in _pairedClients)
         {
             if (usedUuids.Contains(pc.Uuid)) continue;
@@ -1309,7 +1370,6 @@ public partial class MainWindow : Window
         int pcs = all.Count(d => d.IsPc);
         int mobiles = total - pcs;
 
-        // KPI Updates
         KpiAllDevices.Text = total.ToString();
         KpiAllDevicesSub.Text = AppI18n.ActiveLang switch
         {
@@ -1322,14 +1382,12 @@ public partial class MainWindow : Window
         KpiPcDevices.Text = pcs.ToString();
         KpiMobileDevices.Text = mobiles.ToString();
 
-        // PageHome & Sidebar「我的设备」ONLY show OTHER PCs (strictly excluding this local PC!)
         var remotePcList = all.Where(d => d.IsPc && !d.IsSelf).ToList();
         _heroDevice = (_heroDevice != null ? remotePcList.FirstOrDefault(d => d.Id == _heroDevice.Id) : null)
                       ?? remotePcList.FirstOrDefault();
-        RenderSidebarMyDevices(remotePcList);
         RenderSelectedDeviceHero();
+        RenderConsolePairedDevices(all);
 
-        // Device Management filtered list
         string q = (TxtDevSearch.Text ?? "").Trim();
         var filtered = all.Where(d =>
         {
@@ -1343,145 +1401,112 @@ public partial class MainWindow : Window
             return true;
         }).ToList();
 
-        // Always refresh _selectedDevice from fresh `all` list so online status & LastSeenUtc never go stale!
         _selectedDevice = (_selectedDevice != null ? all.FirstOrDefault(d => d.Id == _selectedDevice.Id) : null)
                           ?? all.FirstOrDefault();
 
         DeviceCardsWrap.Children.Clear();
         foreach (var dev in filtered)
         {
-            DeviceCardsWrap.Children.Add(BuildDeviceCardElement(dev, width: 242));
+            DeviceCardsWrap.Children.Add(BuildDeviceCardElement(dev, width: 248));
         }
 
         HighlightFilterPills();
         RenderDeviceDetailDrawer();
     }
 
-    private void RenderSidebarMyDevices(List<DeviceCardModel>? remotePcs = null)
+    private void RenderConsolePairedDevices(List<DeviceCardModel> all)
     {
-        if (SidebarMyDevicesPanel == null) return;
-        remotePcs ??= BuildUnifiedDeviceList().Where(d => d.IsPc && !d.IsSelf).ToList();
-        _heroDevice = (_heroDevice != null ? remotePcs.FirstOrDefault(d => d.Id == _heroDevice.Id) : null)
-                      ?? remotePcs.FirstOrDefault();
-
-        SidebarMyDevicesPanel.Children.Clear();
-        var activeBg = (System.Windows.Media.Brush)Resources["SidebarActiveBrush"];
-        var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
-        var textPrimary = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
-        var textSecondary = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-        var onlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 119, 255));
-        var offlineIconBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 178, 193));
-
-        // When no other PC is connected/discovered, show a clean "其他电脑" nav item leading to empty PageHome
-        if (remotePcs.Count == 0)
+        if (ConsolePairedDevicesPanel == null) return;
+        ConsolePairedDevicesPanel.Children.Clear();
+        var others = all.Where(d => !d.IsSelf).OrderByDescending(d => d.IsStreamingNow).ThenByDescending(d => d.IsOnline).Take(4).ToList();
+        if (others.Count == 0)
         {
-            bool isSelected = _currentPage == 0;
-            var wrapper = new Grid { Margin = new Thickness(0, 1.5, 0, 1.5) };
-            if (isSelected)
+            ConsolePairedDevicesPanel.Children.Add(new TextBlock
             {
-                wrapper.Children.Add(new Border
-                {
-                    Width = 3, Height = 18, CornerRadius = new CornerRadius(1.5), Background = accent,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(-10, 0, 0, 0)
-                });
-            }
-            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new Border
-            {
-                Width = 15, Height = 15, CornerRadius = new CornerRadius(3), Background = offlineIconBrush, Margin = new Thickness(0, 0, 10, 0),
-                Child = new System.Windows.Shapes.Path
-                {
-                    Data = Geometry.Parse("M3,3 L7,3 L7,7 L3,7 Z M9,3 L13,3 L13,7 L9,7 Z M3,9 L7,9 L7,13 L3,13 Z M9,9 L13,9 L13,13 L9,13 Z"),
-                    Fill = System.Windows.Media.Brushes.White, Width = 9, Height = 9, Stretch = Stretch.Uniform,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                }
+                Text = "暂未配对手机或其他电脑\n请使用手机扫码左侧二维码一键配对",
+                FontSize = 11.8,
+                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(4, 24, 4, 16),
+                TextWrapping = TextWrapping.Wrap
             });
-            row.Children.Add(new TextBlock
-            {
-                Text = AppI18n.T("其他电脑"),
-                FontSize = 13,
-                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = isSelected ? textPrimary : textSecondary,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            var btn = new System.Windows.Controls.Button
-            {
-                Style = (Style)FindResource("UuNavBtn"),
-                Background = isSelected ? activeBg : System.Windows.Media.Brushes.Transparent,
-                Content = row
-            };
-            btn.Click += (_, _) => { SwitchPage(0); RenderSelectedDeviceHero(); };
-            wrapper.Children.Add(btn);
-            SidebarMyDevicesPanel.Children.Add(wrapper);
             return;
         }
 
-        foreach (var pc in remotePcs)
+        foreach (var dev in others)
         {
-            bool isSelected = _currentPage == 0 && _heroDevice != null && _heroDevice.Id == pc.Id;
-            var wrapper = new Grid { Margin = new Thickness(0, 1.5, 0, 1.5) };
-
-            if (isSelected)
+            bool active = dev.IsStreamingNow || dev.IsOnline;
+            var card = new Border
             {
-                wrapper.Children.Add(new Border
-                {
-                    Width = 3,
-                    Height = 18,
-                    CornerRadius = new CornerRadius(1.5),
-                    Background = accent,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(-10, 0, 0, 0)
-                });
-            }
+                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
+                BorderBrush = (System.Windows.Media.Brush)Resources[dev.IsStreamingNow ? "AccentBrush" : "BorderSubtleBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 7),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var winBadge = new Border
+            var ico = new TextBlock
             {
-                Width = 15,
-                Height = 15,
-                CornerRadius = new CornerRadius(3),
-                Background = pc.IsOnline ? onlineIconBrush : offlineIconBrush,
-                Margin = new Thickness(0, 0, 10, 0),
-                Child = new System.Windows.Shapes.Path
+                Text = dev.IsPc ? "🖥" : "📱",
+                FontSize = 15,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 9, 0)
+            };
+            g.Children.Add(ico);
+
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new TextBlock
+            {
+                Text = dev.Name,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            sp.Children.Add(new TextBlock
+            {
+                Text = $"{dev.OsType} · {(string.IsNullOrWhiteSpace(dev.Address) ? dev.Version : dev.Address)}",
+                FontSize = 10.5,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            Grid.SetColumn(sp, 1);
+            g.Children.Add(sp);
+
+            var badge = new Border
+            {
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(7, 2.5, 7, 2.5),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = active ? (System.Windows.Media.Brush)Resources["SecondarySoftBrush"] : (System.Windows.Media.Brush)Resources["PillBgBrush"],
+                Child = new TextBlock
                 {
-                    Data = Geometry.Parse("M3,3 L7,3 L7,7 L3,7 Z M9,3 L13,3 L13,7 L9,7 Z M3,9 L7,9 L7,13 L3,13 Z M9,9 L13,9 L13,13 L9,13 Z"),
-                    Fill = System.Windows.Media.Brushes.White,
-                    Width = 9,
-                    Height = 9,
-                    Stretch = Stretch.Uniform,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
+                    Text = dev.IsStreamingNow ? "ACTIVE" : (dev.IsOnline ? "ONLINE" : "OFFLINE"),
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.Bold,
+                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    Foreground = active ? (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"] : (System.Windows.Media.Brush)Resources["TextSecondaryBrush"]
                 }
             };
-            row.Children.Add(winBadge);
-            row.Children.Add(new TextBlock
-            {
-                Text = pc.Name,
-                FontSize = 13,
-                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = textPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 130,
-                VerticalAlignment = VerticalAlignment.Center
-            });
+            Grid.SetColumn(badge, 2);
+            g.Children.Add(badge);
 
-            var btn = new System.Windows.Controls.Button
+            card.Child = g;
+            var captured = dev;
+            card.MouseLeftButtonUp += (_, _) =>
             {
-                Style = (Style)FindResource("UuNavBtn"),
-                Background = isSelected ? activeBg : System.Windows.Media.Brushes.Transparent,
-                Content = row
+                _selectedDevice = captured;
+                SwitchPage(1);
             };
-            var captured = pc;
-            btn.Click += (_, _) =>
-            {
-                _heroDevice = captured;
-                SwitchPage(0);
-                RenderSelectedDeviceHero();
-            };
-            wrapper.Children.Add(btn);
-            SidebarMyDevicesPanel.Children.Add(wrapper);
+            ConsolePairedDevicesPanel.Children.Add(card);
         }
     }
 
@@ -1498,18 +1523,17 @@ public partial class MainWindow : Window
         LblHeroDeviceName.Text = dev.Name;
         if (dev.IsOnline)
         {
-            BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(232, 255, 234));
+            BadgeHeroStatus.Background = (System.Windows.Media.Brush)Resources["SecondarySoftBrush"];
             LblHeroStatus.Text = AppI18n.T("在线");
-            LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 180, 42));
+            LblHeroStatus.Foreground = (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"];
         }
         else
         {
-            BadgeHeroStatus.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 239, 243));
+            BadgeHeroStatus.Background = (System.Windows.Media.Brush)Resources["PillBgBrush"];
             LblHeroStatus.Text = AppI18n.T("离线");
-            LblHeroStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 144, 156));
+            LblHeroStatus.Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
         }
 
-        // Never leak local PC's custom wallpaper onto another PC's card
         if (HeroPreviewImage != null) HeroPreviewImage.Source = null;
         if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Visible;
         if (BtnPickCover != null) BtnPickCover.Visibility = Visibility.Collapsed;
@@ -1533,101 +1557,9 @@ public partial class MainWindow : Window
             QuickLaunchWrapPanel.Visibility = Visibility.Collapsed;
             return;
         }
-
         QuickLaunchEmptyState.Visibility = Visibility.Collapsed;
         QuickLaunchWrapPanel.Visibility = Visibility.Visible;
         QuickLaunchWrapPanel.Children.Clear();
-
-        var cardBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
-        var border = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
-        var textPrimary = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
-        var textSub = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-
-        foreach (var app in apps.ToList())
-        {
-            var tile = new Border
-            {
-                Width = 96,
-                Height = 96,
-                Background = cardBg,
-                BorderBrush = border,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 0, 12, 12),
-                Padding = new Thickness(8),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = $"{app.Name}\n左键启动 · 右键移除"
-            };
-            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-            sp.Children.Add(new Border
-            {
-                Width = 38, Height = 38, CornerRadius = new CornerRadius(10),
-                Background = (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = string.IsNullOrWhiteSpace(app.IconEmoji) ? "🚀" : app.IconEmoji,
-                    FontSize = 18,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            });
-            sp.Children.Add(new TextBlock
-            {
-                Text = app.Name,
-                FontSize = 11.5,
-                Foreground = textPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 80,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                Margin = new Thickness(0, 8, 0, 0)
-            });
-            tile.Child = sp;
-
-            var captured = app;
-            tile.MouseLeftButtonUp += (_, _) =>
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo { FileName = captured.ExePath, Arguments = captured.Args ?? "", UseShellExecute = true });
-                    AppendLog($"[快速启动] 已启动 {captured.Name}");
-                }
-                catch (Exception ex)
-                {
-                    System.Windows.MessageBox.Show($"启动 {captured.Name} 失败：{ex.Message}", "快速启动", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            };
-            var ctx = new ContextMenu();
-            var delItem = new MenuItem { Header = $"移除「{captured.Name}」" };
-            delItem.Click += (_, _) =>
-            {
-                _settings.Current.QuickLaunchApps.RemoveAll(x => x.Id == captured.Id);
-                _settings.Save();
-                RenderQuickLaunchUi();
-            };
-            ctx.Items.Add(delItem);
-            tile.ContextMenu = ctx;
-            QuickLaunchWrapPanel.Children.Add(tile);
-        }
-
-        // Trailing compact "+ 添加" tile
-        var addTile = new Border
-        {
-            Width = 96,
-            Height = 96,
-            Background = System.Windows.Media.Brushes.Transparent,
-            BorderBrush = border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Margin = new Thickness(0, 0, 12, 12),
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        var addSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-        addSp.Children.Add(new TextBlock { Text = "+", FontSize = 22, Foreground = textSub, HorizontalAlignment = System.Windows.HorizontalAlignment.Center });
-        addSp.Children.Add(new TextBlock { Text = "添加", FontSize = 11.5, Foreground = textSub, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
-        addTile.Child = addSp;
-        addTile.MouseLeftButtonUp += AddQuickLaunchApp_Click;
-        QuickLaunchWrapPanel.Children.Add(addTile);
     }
 
     private void AddQuickLaunchApp_Click(object sender, MouseButtonEventArgs e)
@@ -1660,7 +1592,7 @@ public partial class MainWindow : Window
             Background = (System.Windows.Media.Brush)Resources["BgCardBrush"],
             BorderBrush = (System.Windows.Media.Brush)Resources[isSelected ? "AccentBrush" : "BorderSubtleBrush"],
             BorderThickness = new Thickness(isSelected ? 1.8 : 1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(14),
             Margin = new Thickness(0, 0, 10, 10),
             Cursor = System.Windows.Input.Cursors.Hand
@@ -1670,7 +1602,7 @@ public partial class MainWindow : Window
         var topRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
         topRow.Children.Add(new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(10),
+            Width = 38, Height = 38, CornerRadius = new CornerRadius(11),
             Background = (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
             Child = new TextBlock
             {
@@ -1693,7 +1625,7 @@ public partial class MainWindow : Window
             Text = $"{cardStatus}  ·  {(dev.IsSelf ? "本机" : (dev.IsPc ? "电脑" : "手机"))}",
             FontSize = 11.5,
             Foreground = dev.IsOnline
-                ? (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"]
+                ? (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"]
                 : (System.Windows.Media.Brush)Resources["TextSecondaryBrush"]
         });
         topRow.Children.Add(titleCol);
@@ -1775,7 +1707,7 @@ public partial class MainWindow : Window
         if (_selectedDevice.IsSelf || !_selectedDevice.IsPc)
         {
             SwitchPage(2);
-            QrAssistCard.Visibility = Visibility.Visible;
+            if (QrAssistCard != null) QrAssistCard.Visibility = Visibility.Visible;
             return;
         }
         await StartDesktopStreamAsync(_selectedDevice.Address, _selectedDevice.DeviceCode, "");
@@ -1807,7 +1739,7 @@ public partial class MainWindow : Window
     {
         if (_selectedDevice == null || _selectedDevice.IsSelf) return;
         var res = System.Windows.MessageBox.Show(
-            $"确定移除并解绑设备「{_selectedDevice.Name}」吗？\n如已配对 Sunshine 证书也将同步撤销，下次连接会自动重新安全配对。",
+            $"确定移除并解绑设备「{_selectedDevice.Name}」吗？\n如已配对证书也将同步撤销，下次连接会自动重新安全配对。",
             "解绑设备", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (res != MessageBoxResult.Yes) return;
 
@@ -1828,7 +1760,7 @@ public partial class MainWindow : Window
     private async void UnpairAllClients_Click(object sender, RoutedEventArgs e)
     {
         var res = System.Windows.MessageBox.Show(
-            "确定清空所有 Sunshine 已配对客户端证书吗？\n清空后可彻底解决历史证书冲突，所有手机/电脑下次点连接会自动无感重新配对。",
+            "确定清空所有已配对客户端证书吗？\n清空后可彻底解决历史证书冲突，所有手机/电脑下次点连接会自动无感重新配对。",
             "清空全部已配对设备", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (res != MessageBoxResult.Yes) return;
 
@@ -1853,14 +1785,17 @@ public partial class MainWindow : Window
             if (st.HasActiveVirtualDisplay)
             {
                 LblSetVddBadge.Text = $"● 已开启 ({st.ActiveVirtualMode})";
+                if (LblConsoleVddMode != null) LblConsoleVddMode.Text = st.ActiveVirtualMode;
             }
             else if (st.DriverNodeInstalled)
             {
                 LblSetVddBadge.Text = "○ 待机中 (连接自动开启)";
+                if (LblConsoleVddMode != null) LblConsoleVddMode.Text = "待机 · 连接自动唤醒";
             }
             else
             {
                 LblSetVddBadge.Text = "○ 未安装";
+                if (LblConsoleVddMode != null) LblConsoleVddMode.Text = "未安装驱动";
             }
 
             DisplayOutputsPanel.Children.Clear();
@@ -1871,7 +1806,7 @@ public partial class MainWindow : Window
                     Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
                     BorderBrush = (System.Windows.Media.Brush)Resources[o.IsVirtual ? "AccentBrush" : "BorderSubtleBrush"],
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(10),
+                    CornerRadius = new CornerRadius(12),
                     Padding = new Thickness(14, 10, 14, 10),
                     Margin = new Thickness(0, 0, 0, 8)
                 };
@@ -1910,12 +1845,12 @@ public partial class MainWindow : Window
             bool ok;
             if (SystemIntegrationService.IsRunningAsAdministrator())
             {
-                AppendLog("正在配置并启用 2K 120Hz / 手机满屏虚拟显示器...");
+                AppendLog("正在配置并启用 4K/2K 120Hz 虚拟显示器...");
                 ok = await Task.Run(() => VirtualDisplayManager.RunElevatedSetup(_extractor.VddDir, AppendLog) == 0);
             }
             else
             {
-                AppendLog("正在请求管理员权限以创建/启用 2K 120Hz 虚拟显示器...");
+                AppendLog("正在请求管理员权限以创建/启用虚拟显示器...");
                 ok = await VirtualDisplayManager.LaunchElevatedActionAsync($"--vdd-setup \"{_extractor.VddDir}\"", AppendLog);
             }
             await Task.Delay(1000);
@@ -1924,7 +1859,6 @@ public partial class MainWindow : Window
             if (st.HasActiveVirtualDisplay)
             {
                 _settings.Current.UseVirtualDisplay = true;
-                // Keep saved GUID if we already have one; SunshineHostManager will cleanly bind on single reload
                 if (_settings.Current.DisplayMode == "physical")
                 {
                     _settings.Current.DisplayMode = "virtual_active";
@@ -1934,12 +1868,12 @@ public partial class MainWindow : Window
                 await _sunshine.RestartAsync();
                 RefreshDisplayUi();
                 System.Windows.MessageBox.Show(
-                    $"虚拟显示器已激活并绑定成功！\n输出端口：{st.ActiveVirtualDisplayName}\n当前分辨率：{st.ActiveVirtualMode}\n\n现在手机直接点击秒连即可享受 2K 120Hz / 手机满屏！",
+                    $"虚拟显示器已激活并绑定成功！\n输出端口：{st.ActiveVirtualDisplayName}\n当前分辨率：{st.ActiveVirtualMode}",
                     "虚拟屏就绪", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else if (ok)
             {
-                System.Windows.MessageBox.Show("虚拟屏驱动与 2K 120Hz 配置已写入，若未立即出现请在 Windows 显示设置中确认。", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
+                System.Windows.MessageBox.Show("虚拟屏驱动与配置已写入，若未立即出现请在 Windows 显示设置中确认。", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
         catch (Exception ex)
@@ -1963,7 +1897,7 @@ public partial class MainWindow : Window
         var st = VirtualDisplayManager.InspectStatus();
         if (!st.HasActiveVirtualDisplay || string.IsNullOrEmpty(st.ActiveVirtualDisplayName))
         {
-            System.Windows.MessageBox.Show("请先点击「一键创建 / 启用 2K 120Hz 虚拟屏」激活虚拟显示器。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("请先点击「手动开启虚拟屏」激活虚拟显示器。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         bool ok = VirtualDisplayManager.ApplyDisplayMode(st.ActiveVirtualDisplayName, w, h, hz);
@@ -2036,7 +1970,7 @@ public partial class MainWindow : Window
             RefreshDisplayUi();
             UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
-            AppendLog("已关闭虚拟显示器并重载 Sunshine");
+            AppendLog("已关闭虚拟显示器并重载串流引擎");
         }
         catch (Exception ex) { AppendLog("关闭虚拟屏失败或取消: " + ex.Message); }
         finally { BtnVddDisable.IsEnabled = true; }
@@ -2090,13 +2024,14 @@ public partial class MainWindow : Window
             _settings.Current.EnableHdr = ChkDefaultHdr.IsChecked == true;
             _settings.Current.EnableTrueColor444 = ChkDefaultTrueColor444.IsChecked == true;
             _settings.Save();
+            UpdateHomeFeatureCardsUi();
             await _sunshine.RestartAsync();
             RefreshDisplayUi();
-            System.Windows.MessageBox.Show("显示策略已保存，Sunshine 串流内核已重载生效！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("显示策略已保存，串流内核已重载生效！", "NovaLink", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            AppendLog("重载 Sunshine 失败: " + ex.Message);
+            AppendLog("重载串流引擎失败: " + ex.Message);
             System.Windows.MessageBox.Show("保存或重载失败：\n" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally { BtnSaveDisplayPolicy.IsEnabled = true; }
@@ -2151,7 +2086,7 @@ public partial class MainWindow : Window
                 Height = 38,
                 CornerRadius = new CornerRadius(10),
                 Background = isRecv
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 16, 185, 129))
+                    ? (System.Windows.Media.Brush)Resources["SecondarySoftBrush"]
                     : (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
                 Margin = new Thickness(0, 0, 11, 0),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2174,24 +2109,24 @@ public partial class MainWindow : Window
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"],
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 340
+                MaxWidth = 360
             });
             var dirPill = new Border
             {
                 CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(6, 1, 6, 1),
+                Padding = new Thickness(7, 1.5, 7, 1.5),
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = isRecv
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 16, 185, 129))
-                    : new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 37, 99, 235)),
+                    ? (System.Windows.Media.Brush)Resources["SecondarySoftBrush"]
+                    : (System.Windows.Media.Brush)Resources["AccentSoftBrush"],
                 Child = new TextBlock
                 {
                     Text = isRecv ? "已接收" : "共享中",
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = isRecv
-                        ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(5, 150, 105))
+                        ? (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"]
                         : (System.Windows.Media.Brush)Resources["AccentBrush"]
                 }
             };
@@ -2332,11 +2267,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ToggleQrPanel_Click(object sender, RoutedEventArgs e)
-    {
-        QrAssistCard.Visibility = QrAssistCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-    }
-
     private void RefreshQr_Click(object sender, RoutedEventArgs e)
     {
         _coordinator.RefreshQrToken();
@@ -2410,12 +2340,11 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("请先输入对方电脑 IP 或 9 位识别码");
             }
 
-            AppendLog($"[UltraLink v7] 正在建立直连通道 ({(cleanDevId.Length == 9 ? cleanDevId : targetIp)})...");
+            AppendLog($"[UltraLink v8] 正在建立直连通道 ({(cleanDevId.Length == 9 ? cleanDevId : targetIp)})...");
             var transport = await _wan.PunchToRemoteDeviceAsync(cleanDevId, targetIp, knownIpv6, udpPort, authSecret: auth);
-            AppendLog($"[UltraLink v7] 直连成功 ({transport.RouteTag}, RTT={transport.InitialRttMs}ms)，启动 2K 120Hz 画面...");
+            AppendLog($"[UltraLink v8] 直连成功 ({transport.RouteTag}, RTT={transport.InitialRttMs}ms)，启动 4K 120Hz 画面...");
 
             string title = !string.IsNullOrEmpty(cleanDevId) ? $"电脑 {cleanDevId}" : targetIp;
-            // Record this remote PC so it shows up cleanly in PageHome (我的设备) and All Devices (excluding local PC)
             var localIps = CollectLocalHostAddresses();
             if (!IsLocalMachineTarget(targetIp, cleanDevId, localIps))
             {
@@ -2430,7 +2359,6 @@ public partial class MainWindow : Window
                 });
                 RenderDevicesAndHomeUi();
             }
-            // Independent top-level window (Owner = null) so Windows DWM gives true 100% taskbar-covering Fullscreen!
             var viewer = new RemoteViewerWindow(transport, auth ?? "", "", title, qualIdx, _settings.Current.AutoFullscreenOnConnect, _settings);
             viewer.Show();
         }
@@ -2612,7 +2540,7 @@ public partial class MainWindow : Window
                         Margin = new Thickness(0, 0, 0, 6),
                         BorderThickness = new Thickness(1)
                     };
-                    row.SetResourceReference(Border.BackgroundProperty, "SidebarHoverBrush");
+                    row.SetResourceReference(Border.BackgroundProperty, "BgSubCardBrush");
                     row.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
 
                     var g = new Grid();
@@ -2647,9 +2575,9 @@ public partial class MainWindow : Window
                         Margin = new Thickness(10, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    badge.SetResourceReference(Border.BackgroundProperty, "AccentSoftBrush");
+                    badge.SetResourceReference(Border.BackgroundProperty, "SecondarySoftBrush");
                     var badgeTb = new TextBlock { Text = d.PassTag, FontSize = 10.5, FontWeight = FontWeights.SemiBold };
-                    badgeTb.SetResourceReference(TextBlock.ForegroundProperty, "AccentSoftTextBrush");
+                    badgeTb.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryAccentBrush");
                     badge.Child = badgeTb;
                     Grid.SetColumn(badge, 2);
                     g.Children.Add(badge);
@@ -2695,7 +2623,6 @@ public partial class MainWindow : Window
         }
         _settings.Current.RunAsAdminForGameInput = true;
         _settings.Save();
-        // Release single-instance ports & relaunch elevated cleanly
         if (SystemIntegrationService.TryRelaunchAsAdministrator("--elevated"))
         {
             ForceExit();
@@ -2808,7 +2735,7 @@ public partial class MainWindow : Window
     {
         _settings.Current.FixedPassword = (TxtFixedPassword.Text ?? "").Trim();
         _settings.Save();
-        LblFixedPassState.Text = string.IsNullOrWhiteSpace(_settings.Current.FixedPassword) ? "未设置" : "已启用固定密码";
+        LblFixedPassState.Text = string.IsNullOrWhiteSpace(_settings.Current.FixedPassword) ? "未设置固定密码" : "已启用固定密码";
         System.Windows.MessageBox.Show(
             string.IsNullOrWhiteSpace(_settings.Current.FixedPassword) ? "已清除固定密码。" : "固定访问密码已保存！",
             "安全设置", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2876,7 +2803,7 @@ public partial class MainWindow : Window
         SystemIntegrationService.ConfigureLidCloseNoSleep(on);
     }
 
-    // ==================== ULTRALINK v7 ZERO-VPN DIRECT WAN CENTER ====================
+    // ==================== ULTRALINK v8 ZERO-VPN DIRECT WAN CENTER ====================
 
     private async void TunnelMode_Click(object sender, RoutedEventArgs e)
     {
@@ -2917,26 +2844,12 @@ public partial class MainWindow : Window
         if (LblVpnClientCountInfo != null)
         {
             LblVpnClientCountInfo.Text = wanOn
-                ? $"加密信令节点：{_wan.SignalingSummary} · 输入 9 位识别码或扫码即可 2K 120Hz 直连"
-                : "点击上方「开启 UltraLink v7 异地直连」即可免 VPN 跨网 2K 120Hz 直连";
+                ? $"加密信令节点：{_wan.SignalingSummary} · 输入 9 位识别码或扫码即可 4K 120Hz 直连"
+                : "点击上方「开启异地直连」即可免 VPN 跨网 4K 120Hz 直连";
         }
 
-        var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
-        var subBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
-        var subFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-        var border = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
-
-        (System.Windows.Controls.Button Btn, bool On)[] modeBtns =
-        {
-            (BtnTunModeP2p, wanOn),
-            (BtnTunModeOff, !wanOn)
-        };
-        foreach (var (btn, on) in modeBtns)
-        {
-            btn.Background = on ? accent : subBg;
-            btn.Foreground = on ? System.Windows.Media.Brushes.White : subFg;
-            btn.BorderBrush = on ? accent : border;
-        }
+        StylePillGroup(new[] { BtnTunModeP2p, BtnTunModeOff }, btn =>
+            (btn == BtnTunModeP2p && wanOn) || (btn == BtnTunModeOff && !wanOn));
         UpdateHomeP2pSummaryUi();
     }
 
@@ -2957,7 +2870,7 @@ public partial class MainWindow : Window
         await _wan.ProbeHostStunAsync();
         RefreshTunnelUi();
         UpdateStatusPills();
-        AppendLog("[UltraLink v7] 已重建零VPN双栈直连套接字并刷新 STUN 映射");
+        AppendLog("[UltraLink v8] 已重建双栈直连套接字并刷新 STUN 映射");
     }
 
     private async void BenchmarkRelays_Click(object sender, RoutedEventArgs e)
@@ -2968,8 +2881,8 @@ public partial class MainWindow : Window
         {
             string report = await _wan.RunNetworkDiagnosticAsync();
             RefreshTunnelUi();
-            AppendLog("[UltraLink v7 网络诊断]\n" + report);
-            System.Windows.MessageBox.Show(report, "UltraLink v7 异地直连网络诊断", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppendLog("[UltraLink v8 网络诊断]\n" + report);
+            System.Windows.MessageBox.Show(report, "UltraLink v8 异地直连网络诊断", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         finally
         {
@@ -2990,7 +2903,7 @@ public partial class MainWindow : Window
         await _wan.ProbeHostStunAsync();
         RefreshQrVisual();
         RefreshTunnelUi();
-        AppendLog("[UltraLink v7] 已保存信令与中继配置并重载直连引擎");
+        AppendLog("[UltraLink v8] 已保存信令与中继配置并重载直连引擎");
     }
 
     private void ResetRelays_Click(object sender, RoutedEventArgs e)
@@ -3007,7 +2920,7 @@ public partial class MainWindow : Window
         try
         {
             System.Windows.Clipboard.SetText(script);
-            System.Windows.MessageBox.Show("已复制 UltraRelay v7 极速纯 UDP 中继部署脚本到剪贴板！\n\n（95% 场景走 IPv6/IPv4 直连打洞无需中继，仅双方严格对称内网时使用）", "自建 UDP 中继指引", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show("已复制 UltraRelay 极速纯 UDP 中继部署脚本到剪贴板！", "自建 UDP 中继指引", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }
     }
@@ -3046,7 +2959,7 @@ public partial class MainWindow : Window
         {
             PortForwardRulesPanel.Children.Add(new TextBlock
             {
-                Text = "暂无自定义端口映射规则（串流必需的 47984/47989/47991/48010 等端口已内置自动映射）。",
+                Text = "暂无自定义端口映射规则。",
                 FontSize = 12.5,
                 Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
                 Margin = new Thickness(0, 8, 0, 8)
@@ -3107,17 +3020,20 @@ public partial class MainWindow : Window
 
     private void StylePillGroup(System.Windows.Controls.Button[] btns, Func<System.Windows.Controls.Button, bool> isSelected)
     {
+        var activeBg = (System.Windows.Media.Brush)Resources["AccentGradientBrush"];
+        var activeFg = (System.Windows.Media.Brush)Resources["AccentFgBrush"];
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
         var subBg = (System.Windows.Media.Brush)Resources["BgSubCardBrush"];
         var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
         var borderIdle = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
         foreach (var b in btns)
         {
+            if (b == null) continue;
             bool active = isSelected(b);
-            b.Background = active ? accent : subBg;
-            b.Foreground = active ? System.Windows.Media.Brushes.White : idleFg;
+            b.Background = active ? activeBg : subBg;
+            b.Foreground = active ? activeFg : idleFg;
             b.BorderBrush = active ? accent : borderIdle;
-            b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            b.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
         }
     }
 
@@ -3273,7 +3189,7 @@ public partial class MainWindow : Window
         RefreshDisplayUi();
         RefreshTunnelUi();
         string msg =
-            $"UltraLink v7 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
+            $"UltraLink v8 串流内核：{(sunOk ? "✅ 就绪" : "❌ 未就绪")}\n" +
             $"硬件编码器：{_sunshine.DetectedEncoderSummary}\n" +
             $"{wanReport}\n" +
             $"虚拟显示器：{vdd.StatusSummary}";
@@ -3307,7 +3223,7 @@ public partial class MainWindow : Window
         return win.ShowDialog() == true ? tb.Text : null;
     }
 
-    // ==================== CUSTOM COVER IMAGE (REPLACES SCREEN WALL) ====================
+    // ==================== CUSTOM COVER IMAGE ====================
 
     private void LoadCustomCoverImage()
     {
@@ -3445,7 +3361,6 @@ public partial class MainWindow : Window
         try { _virtualKeyPad?.Close(); } catch { }
         try { _tray?.Dispose(); } catch { }
 
-        // Hard-exit watchdog so a slow network/Kestrel socket can NEVER leave a zombie process behind
         _ = Task.Run(async () =>
         {
             await Task.Delay(2500).ConfigureAwait(false);
@@ -3477,7 +3392,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    // ==================== PC SCREEN WALL (OTHER PCs ONLY, MULTI-QUALITY & 5~60FPS LIVE, EXCLUDES LOCAL PC) ====================
+    // ==================== PC SCREEN WALL (CINEMA GALLERY + FLOATING KINETIC DOCK) ====================
 
     private static readonly HttpClient _wallHttpClient = new(new SocketsHttpHandler
     {
@@ -3503,9 +3418,9 @@ public partial class MainWindow : Window
     }
 
     private readonly List<WallTileHandle> _activeWallTiles = new();
-    private string _screenWallLayout = "grid2"; // single | grid2 | grid3 | list
-    private string _screenWallQuality = "standard"; // low | standard | high | ultra
-    private int _screenWallFps = 30; // 5 | 15 | 30 | 60
+    private string _screenWallLayout = "grid2";
+    private string _screenWallQuality = "standard";
+    private int _screenWallFps = 30;
     private bool _screenWallPaused = false;
 
     private static string FormatWallQualityDisplay(string q) => q switch
@@ -3550,15 +3465,14 @@ public partial class MainWindow : Window
 
         if (BtnWallPause != null)
         {
-            BtnWallPause.Content = _screenWallPaused ? AppI18n.T("恢复") : AppI18n.T("暂停");
+            BtnWallPause.Content = _screenWallPaused ? AppI18n.T("▶ 恢复") : AppI18n.T("⏸ 暂停");
         }
         if (LblScreenWallSubtitle != null)
         {
             string qLabel = FormatWallQualityDisplay(_screenWallQuality);
-            string baseHint = AppI18n.T("实时监控其他电脑的桌面状态（仅显示其他电脑，不显示本机屏幕）");
             LblScreenWallSubtitle.Text = _screenWallPaused
                 ? $"{AppI18n.T("已暂停预览")} · {qLabel} · {_screenWallFps} FPS"
-                : $"{qLabel} · {_screenWallFps} FPS · {baseHint}";
+                : $"{qLabel} · {_screenWallFps} FPS · 0-RTT 全通道加密预览";
         }
     }
 
@@ -3726,7 +3640,6 @@ public partial class MainWindow : Window
         string deviceIdPart = "";
         int port = 47991;
 
-        // Detect pure 9-digit UltraLink Device ID (with optional spaces/dashes, no IPv4/IPv6 separators)
         string digitsOnly = new string(rawHost.Where(char.IsDigit).ToArray());
         if (!rawHost.Contains('.') && !rawHost.Contains(':') && digitsOnly.Length == 9)
         {
@@ -3823,7 +3736,6 @@ public partial class MainWindow : Window
         var targets = new List<(string Name, string Host, int Port, string DeviceId, string Auth, bool Removable)>();
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Auto-discovered LAN PCs (strictly excluding this local PC!)
         foreach (var lan in _lanHosts)
         {
             if (lan.IsSelf || IsLocalMachineTarget(lan.LanIp, lan.DeviceId, localIps)) continue;
@@ -3845,13 +3757,11 @@ public partial class MainWindow : Window
             ));
         }
 
-        // 2. User-added remote PCs for Screen Wall (supports LAN IP, IPv6, and WAN 9-digit DeviceId!)
         foreach (var item in _settings.Current.ScreenWallHosts)
         {
             if (item == null) continue;
             string cleanHost = (item.Host ?? "").Trim();
             string cleanId = new string((item.DeviceId ?? "").Where(char.IsDigit).ToArray());
-            // Auto-migrate legacy entries where a 9-digit DeviceId was stored in Host
             if (cleanId.Length != 9 && !cleanHost.Contains('.') && !cleanHost.Contains(':'))
             {
                 string hostDigits = new string(cleanHost.Where(char.IsDigit).ToArray());
@@ -3934,40 +3844,38 @@ public partial class MainWindow : Window
 
         var card = new Border
         {
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(18),
             Background = (System.Windows.Media.Brush)Resources["BgCardBrush"],
-            BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
-            BorderThickness = new Thickness(1),
+            BorderBrush = (System.Windows.Media.Brush)Resources["KineticRimBrush"],
+            BorderThickness = new Thickness(1.1),
             Margin = isList || isSingle ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 12, 12),
             ClipToBounds = true
         };
         card.MouseEnter += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["AccentBrush"];
-        card.MouseLeave += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"];
+        card.MouseLeave += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["KineticRimBrush"];
 
-        // Shared Live Preview Canvas
         var previewWrap = new Grid
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(8, 13, 26)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 13, 20)),
             ClipToBounds = true,
             Cursor = System.Windows.Input.Cursors.Hand
         };
         var img = new System.Windows.Controls.Image
         {
-            // Single Cinema mode shows 100% of the remote screen including taskbar; compact tiles fill cleanly
             Stretch = isSingle ? Stretch.Uniform : Stretch.UniformToFill
         };
         RenderOptions.SetBitmapScalingMode(img,
             (_screenWallQuality is "high" or "ultra") ? BitmapScalingMode.Fant : BitmapScalingMode.Linear);
         previewWrap.Children.Add(img);
 
-        // Specular Frosted Live Telemetry Pill (FPS · Resolution · Bitrate)
+        // Obsidian Kinetic Floating Telemetry Pill
         var pill = new Border
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(182, 8, 14, 28)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(88, 255, 255, 255)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(204, 11, 14, 21)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 232, 198, 132)),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 3.5, 10, 3.5),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(10, 4, 11, 4),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(10, 10, 0, 0)
@@ -3984,8 +3892,9 @@ public partial class MainWindow : Window
         var statusTxt = new TextBlock
         {
             Text = AppI18n.T("连接画面中..."),
-            Foreground = System.Windows.Media.Brushes.White,
+            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 218, 162)),
             FontSize = isGrid3 ? 10.5 : 11,
+            FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -4074,14 +3983,15 @@ public partial class MainWindow : Window
                     ? $"ID {deviceId} · UltraLink P2P"
                     : (string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host}:{port} · ID {deviceId}"),
                 FontSize = 12,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
                 Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
                 Margin = new Thickness(0, 4, 0, 0)
             });
             infoStack.Children.Add(new TextBlock
             {
-                Text = AppI18n.T("点击预览画面即可一键发起 2K 120Hz 远控"),
+                Text = AppI18n.T("点击预览画面即可一键发起 4K 120Hz 远控"),
                 FontSize = 11.5,
-                Foreground = (System.Windows.Media.Brush)Resources["AccentSoftTextBrush"],
+                Foreground = (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"],
                 Margin = new Thickness(0, 8, 0, 0)
             });
             Grid.SetColumn(infoStack, 2);
@@ -4093,9 +4003,8 @@ public partial class MainWindow : Window
             return (card, img, dot, statusTxt);
         }
 
-        // Cinema (single) / Grid-2 / Grid-3 Card Layout
         var rootGrid = new Grid();
-        double previewHeight = isSingle ? 420 : (isGrid3 ? 156 : 220);
+        double previewHeight = isSingle ? 400 : (isGrid3 ? 156 : 216);
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(previewHeight) });
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -4118,6 +4027,7 @@ public partial class MainWindow : Window
                 ? $"ID {deviceId} · P2P"
                 : (string.IsNullOrWhiteSpace(deviceId) ? $"{host}:{port}" : $"{host} · ID {deviceId}"),
             FontSize = isGrid3 ? 11 : 11.5,
+            FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
             Margin = new Thickness(0, 2, 0, 0)
         });
@@ -4152,7 +4062,6 @@ public partial class MainWindow : Window
         {
             bool httpSucceeded = false;
 
-            // Tier 1: Direct LAN / IPv6 HTTP MJPEG stream (up to 60Hz)
             if (hasDirectHost)
             {
                 try
@@ -4241,7 +4150,6 @@ public partial class MainWindow : Window
 
             if (ct.IsCancellationRequested) break;
 
-            // Tier 2: UltraLink v7.2 Encrypted P2P UDP fallback for WAN Screen Wall (works across NAT/5G/remote PCs!)
             if (!httpSucceeded && cleanId.Length == 9)
             {
                 bool authBlocked = await RunPcScreenWallWanUdpLoopAsync(
@@ -4447,7 +4355,6 @@ public partial class MainWindow : Window
 
         try
         {
-            // Mandatory UltraLink v7.2 ECDH P-256 + HKDF-SHA256 M7SE Key Exchange (KEX3)
             var (cliEc, cliPubHex) = SignalingCrypto.CreateEphemeralP256KeyPair();
             using var _ecDispose = cliEc;
             string cNonceHex = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
@@ -4633,9 +4540,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// High-throughput buffered MJPEG parser (eliminates per-byte async ReadAsync state-machine overhead at 60fps).
-    /// </summary>
     private sealed class FastMjpegReader
     {
         private readonly Stream _stream;
