@@ -1,47 +1,120 @@
 import SwiftUI
 import UIKit
 
-/// Apple HIG Dual-Tier Design System for iOS:
-/// - Navigation & Floating Controls (Tab Bar, Circular Toolbar Orbs, HUD Capsules, Pickers):
-///   Authentic Apple Liquid Glass (`glassEffect` on iOS 26+ / `.ultraThinMaterial` on iOS 16–25).
-/// - Content Layer (Grouped Cards, Lists, Forms):
-///   Native Apple System Grouped surfaces (`systemGroupedBackground` / `secondarySystemGroupedBackground`)
-///   per Apple HIG §6.1 ("Do not use Liquid Glass in the content layer").
+/// NovaLink Obsidian Kinetic (暗曜钛金) & Porcelain Silk (凝脂暖金) Dual-Theme Design System.
+/// - Dark Mode: Matte obsidian & smoked titanium surfaces with warm brushed champagne gold + iridescent cyan-emerald kinetic light.
+/// - Light Mode: Warm porcelain alabaster & frosted silk surfaces with burnished bronze-gold + deep jade-emerald kinetic light.
+/// - Preserves 100% API compatibility across iOS 16–26+.
 public enum NovaTheme {
-    // Authentic Apple System Semantic Colors (auto-adapt across Light, Dark & Increase Contrast)
-    public static let accentDark = Color(uiColor: .systemBlue)
-    public static let accentLight = Color(uiColor: .systemBlue)
-    public static let accent = Color(uiColor: .systemBlue)
-    public static let cyan = Color(uiColor: .systemTeal)
-    public static let sky = Color(uiColor: .systemBlue)
-    public static let emerald = Color(uiColor: .systemGreen)
-    public static let amber = Color(uiColor: .systemOrange)
-    public static let crimson = Color(uiColor: .systemRed)
-    public static let violet = Color(uiColor: .systemIndigo)
+    // Core Obsidian Kinetic & Porcelain Silk Palette
+    public static let champagneGold = Color(red: 0.910, green: 0.776, blue: 0.518)      // #E8C684
+    public static let champagneGoldBright = Color(red: 0.961, green: 0.855, blue: 0.635) // #F5DAA2
+    public static let bronzeGold = Color(red: 0.722, green: 0.525, blue: 0.180)         // #B8862E (high-contrast on Light)
+    public static let bronzeGoldDeep = Color(red: 0.596, green: 0.420, blue: 0.125)     // #986B20
+    public static let kineticCyan = Color(red: 0.247, green: 0.890, blue: 0.773)        // #3FE3C5
+    public static let kineticJade = Color(red: 0.051, green: 0.580, blue: 0.533)        // #0D9488 (high-contrast on Light)
 
-    public static func accent(dark: Bool) -> Color { Color(uiColor: .systemBlue) }
-    public static func eyebrow(dark: Bool) -> Color { Color(uiColor: .systemBlue) }
-    public static func textPrimary(dark: Bool) -> Color { Color(uiColor: .label) }
-    public static func textSecondary(dark: Bool) -> Color { Color(uiColor: .secondaryLabel) }
-    public static func accentSoft(dark: Bool) -> Color { Color(uiColor: .systemBlue).opacity(dark ? 0.22 : 0.12) }
-    public static func pillBg(dark: Bool) -> Color { Color(uiColor: .tertiarySystemFill) }
-    public static func inputBg(dark: Bool) -> Color { Color(uiColor: .tertiarySystemFill) }
-    public static func borderColor(dark: Bool) -> Color { Color(uiColor: .separator) }
+    // Semantic Tokens (compatible with all legacy callers)
+    public static let accentDark = champagneGold
+    public static let accentLight = bronzeGold
+    public static let accent = champagneGold
+    public static let cyan = kineticCyan
+    public static let sky = Color(red: 0.345, green: 0.824, blue: 0.875)
+    public static let emerald = Color(red: 0.204, green: 0.827, blue: 0.600)
+    public static let amber = Color(red: 0.953, green: 0.714, blue: 0.318)
+    public static let crimson = Color(red: 0.945, green: 0.357, blue: 0.380)
+    public static let violet = Color(red: 0.647, green: 0.545, blue: 0.961)
+
+    public static func accent(dark: Bool) -> Color {
+        dark ? champagneGold : bronzeGold
+    }
+
+    public static func secondaryAccent(dark: Bool) -> Color {
+        dark ? kineticCyan : kineticJade
+    }
+
+    public static func eyebrow(dark: Bool) -> Color {
+        dark ? kineticCyan : kineticJade
+    }
+
+    public static func textPrimary(dark: Bool) -> Color {
+        dark ? Color(red: 0.957, green: 0.961, blue: 0.973) : Color(red: 0.086, green: 0.102, blue: 0.133)
+    }
+
+    public static func textSecondary(dark: Bool) -> Color {
+        dark ? Color(red: 0.584, green: 0.616, blue: 0.678) : Color(red: 0.380, green: 0.404, blue: 0.459)
+    }
+
+    public static func onAccentText(dark: Bool) -> Color {
+        dark ? Color(red: 0.055, green: 0.067, blue: 0.094) : Color.white
+    }
+
+    public static func canvasColor(dark: Bool) -> Color {
+        dark ? Color(red: 0.039, green: 0.047, blue: 0.067) : Color(red: 0.961, green: 0.953, blue: 0.933)
+    }
+
+    public static func surfaceColor(dark: Bool) -> Color {
+        dark ? Color(red: 0.082, green: 0.094, blue: 0.129) : Color.white
+    }
+
+    public static func subSurfaceColor(dark: Bool) -> Color {
+        dark ? Color(red: 0.059, green: 0.071, blue: 0.102) : Color(red: 0.937, green: 0.925, blue: 0.898)
+    }
+
+    public static func accentSoft(dark: Bool) -> Color {
+        dark ? champagneGold.opacity(0.16) : bronzeGold.opacity(0.12)
+    }
+
+    public static func cyanSoft(dark: Bool) -> Color {
+        dark ? kineticCyan.opacity(0.15) : kineticJade.opacity(0.11)
+    }
+
+    public static func pillBg(dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.08) : Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.07)
+    }
+
+    public static func inputBg(dark: Bool) -> Color {
+        dark ? Color(red: 0.055, green: 0.067, blue: 0.098) : Color(red: 0.945, green: 0.937, blue: 0.914)
+    }
+
+    public static func borderColor(dark: Bool) -> Color {
+        dark ? champagneGold.opacity(0.18) : bronzeGold.opacity(0.18)
+    }
 
     public static let primaryGradient = LinearGradient(
-        colors: [Color(uiColor: .systemBlue), Color(uiColor: .systemBlue)],
+        colors: [champagneGoldBright, Color(red: 0.831, green: 0.643, blue: 0.325)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     public static let darkPrimaryGradient = LinearGradient(
-        colors: [Color(uiColor: .systemBlue), Color(uiColor: .systemBlue)],
+        colors: [champagneGoldBright, Color(red: 0.831, green: 0.643, blue: 0.325)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
+    public static func buttonGradient(dark: Bool) -> LinearGradient {
+        LinearGradient(
+            colors: dark
+                ? [champagneGoldBright, Color(red: 0.824, green: 0.635, blue: 0.314)]
+                : [Color(red: 0.780, green: 0.584, blue: 0.227), bronzeGoldDeep],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    public static func kineticAuraGradient(dark: Bool) -> LinearGradient {
+        LinearGradient(
+            colors: dark
+                ? [champagneGold, kineticCyan]
+                : [bronzeGold, kineticJade],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     public static let goldBadgeGradient = LinearGradient(
-        colors: [Color(uiColor: .systemBlue).opacity(0.16), Color(uiColor: .systemBlue).opacity(0.16)],
+        colors: [champagneGold.opacity(0.24), kineticCyan.opacity(0.16)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -92,19 +165,111 @@ public enum NovaTheme {
     }
 }
 
-// MARK: - Native Apple Grouped Canvas (HIG §6.1: clean neutral background behind content)
+// MARK: - Kinetic Breathing Dual-Theme Canvas (Obsidian Dark / Porcelain Silk Light)
 
 public struct AmbientBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+
     public init() {}
 
     public var body: some View {
-        Color(uiColor: .systemGroupedBackground)
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+        let dark = (scheme == .dark)
+        GeometryReader { geo in
+            let maxSide = max(geo.size.width, geo.size.height)
+            ZStack {
+                NovaTheme.canvasColor(dark: dark)
+
+                // Top-left Champagne Gold breathing ambient light
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (dark ? NovaTheme.champagneGold : NovaTheme.bronzeGold).opacity(dark ? 0.14 : 0.12),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: maxSide * 0.45
+                        )
+                    )
+                    .frame(width: maxSide * 0.85, height: maxSide * 0.85)
+                    .offset(
+                        x: -geo.size.width * 0.34 + (drift ? 22 : -14),
+                        y: -geo.size.height * 0.32 + (drift ? 16 : -12)
+                    )
+
+                // Bottom-right Iridescent Cyan-Emerald breathing ambient light
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (dark ? NovaTheme.kineticCyan : NovaTheme.kineticJade).opacity(dark ? 0.11 : 0.08),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: maxSide * 0.44
+                        )
+                    )
+                    .frame(width: maxSide * 0.82, height: maxSide * 0.82)
+                    .offset(
+                        x: geo.size.width * 0.36 + (drift ? -20 : 14),
+                        y: geo.size.height * 0.34 + (drift ? -18 : 12)
+                    )
+            }
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 6.5).repeatForever(autoreverses: true)) {
+                    drift = true
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 
-// MARK: - Glass Effect Grouping Container (Morphs & shares lighting on iOS 26+)
+// MARK: - Kinetic Pulsing Status Dot (Radar Breathing Halo)
+
+public struct KineticPulseDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let color: Color
+    let size: CGFloat
+    let active: Bool
+    @State private var pulsing = false
+
+    public init(color: Color, size: CGFloat = 7, active: Bool = true) {
+        self.color = color
+        self.size = size
+        self.active = active
+    }
+
+    public var body: some View {
+        ZStack {
+            if active && !reduceMotion {
+                Circle()
+                    .fill(color.opacity(pulsing ? 0.0 : 0.48))
+                    .frame(width: size, height: size)
+                    .scaleEffect(pulsing ? 2.45 : 1.0)
+            }
+            Circle()
+                .fill(color)
+                .frame(width: size, height: size)
+                .shadow(color: active ? color.opacity(0.65) : .clear, radius: 4, x: 0, y: 0)
+        }
+        .frame(width: size + 4, height: size + 4)
+        .onAppear {
+            guard active && !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
+// MARK: - Glass Effect Grouping Container
 
 public struct NovaGlassContainer<Content: View>: View {
     let spacing: CGFloat
@@ -130,7 +295,7 @@ public struct NovaGlassContainer<Content: View>: View {
     }
 }
 
-// MARK: - Optical Liquid Glass Card & Shape Modifiers
+// MARK: - Obsidian Kinetic & Porcelain Silk Architectural Card Modifier
 
 public struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
@@ -142,119 +307,95 @@ public struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     let tint: Color?
     let clearStyle: Bool
 
-    private func resolvedGlassTint(dark: Bool) -> Color? {
-        if let tint = tint { return tint }
-        if forceDark {
-            return Color(red: 0.07, green: 0.08, blue: 0.11).opacity(0.78)
-        }
-        if isNavBar {
-            return dark ? Color(red: 0.10, green: 0.11, blue: 0.14).opacity(0.60) : Color.white.opacity(0.32)
-        }
-        return nil
-    }
-
     @ViewBuilder
     public func body(content: Content) -> some View {
         let dark = forceDark || (scheme == .dark)
-        // Apple HIG §6.1: Reserve Liquid Glass for floating navigation/control layers (NavBar, Orbs, Capsules, HUDs).
-        // Standard content cards use clean native Apple Grouped surfaces for optimal hierarchy & readability.
-        let useGlassLayer = isNavBar || forceDark || clearStyle || tint != nil || (S.self == Circle.self) || (S.self == Capsule.self)
-
-        if !useGlassLayer {
-            let fillCol = isSubCard
-                ? Color(uiColor: .tertiarySystemGroupedBackground)
-                : Color(uiColor: .secondarySystemGroupedBackground)
-            content
-                .background(
-                    shape
-                        .fill(fillCol)
-                        .overlay(
-                            shape.strokeBorder(Color(uiColor: .separator).opacity(dark ? 0.36 : 0.28), lineWidth: 0.5)
-                        )
-                        .allowsHitTesting(false)
-                )
-                .clipShape(shape)
-                .contentShape(shape)
-        } else {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                let baseGlass: Glass = clearStyle ? .clear : .regular
-                let tintedGlass: Glass = resolvedGlassTint(dark: dark).map { baseGlass.tint($0) } ?? baseGlass
-                let finalGlass: Glass = interactive ? tintedGlass.interactive() : tintedGlass
-
-                if forceDark {
-                    content
-                        .environment(\.colorScheme, .dark)
-                        .glassEffect(finalGlass, in: shape)
-                        .contentShape(shape)
-                } else {
-                    content
-                        .glassEffect(finalGlass, in: shape)
-                        .contentShape(shape)
-                }
-            } else {
-                fallbackMaterialBody(content: content, dark: dark)
-            }
-            #else
-            fallbackMaterialBody(content: content, dark: dark)
-            #endif
-        }
-    }
-
-    private func fallbackMaterialBody(content: Content, dark: Bool) -> some View {
         let topFill: Color
         let botFill: Color
         if let tint = tint {
-            topFill = tint.opacity(forceDark ? 0.84 : (dark ? 0.56 : 0.42))
-            botFill = tint.opacity(forceDark ? 0.78 : (dark ? 0.42 : 0.30))
+            topFill = tint.opacity(forceDark ? 0.86 : (dark ? 0.42 : 0.24))
+            botFill = tint.opacity(forceDark ? 0.78 : (dark ? 0.28 : 0.14))
         } else if forceDark {
-            topFill = Color(red: 0.08, green: 0.09, blue: 0.12).opacity(0.84)
-            botFill = Color(red: 0.05, green: 0.06, blue: 0.09).opacity(0.80)
+            topFill = Color(red: 0.082, green: 0.098, blue: 0.133).opacity(0.88)
+            botFill = Color(red: 0.047, green: 0.059, blue: 0.086).opacity(0.84)
         } else if isNavBar {
-            topFill = dark ? Color(red: 0.067, green: 0.106, blue: 0.196).opacity(0.62) : Color.white.opacity(0.62)
-            botFill = dark ? Color(red: 0.043, green: 0.075, blue: 0.145).opacity(0.56) : Color(red: 0.94, green: 0.96, blue: 1.0).opacity(0.54)
+            topFill = dark
+                ? Color(red: 0.098, green: 0.114, blue: 0.153).opacity(0.86)
+                : Color.white.opacity(0.88)
+            botFill = dark
+                ? Color(red: 0.063, green: 0.075, blue: 0.106).opacity(0.90)
+                : Color(red: 0.976, green: 0.969, blue: 0.949).opacity(0.92)
         } else if isSubCard {
-            topFill = dark ? Color(red: 0.106, green: 0.165, blue: 0.290).opacity(0.44) : Color.white.opacity(0.52)
-            botFill = dark ? Color(red: 0.075, green: 0.122, blue: 0.227).opacity(0.36) : Color(red: 0.93, green: 0.96, blue: 1.0).opacity(0.44)
+            topFill = dark
+                ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.92)
+                : Color(red: 0.953, green: 0.945, blue: 0.925).opacity(0.92)
+            botFill = dark
+                ? Color(red: 0.051, green: 0.063, blue: 0.090).opacity(0.94)
+                : Color(red: 0.933, green: 0.922, blue: 0.898).opacity(0.94)
         } else {
-            topFill = dark ? Color(red: 0.090, green: 0.145, blue: 0.267).opacity(0.52) : Color.white.opacity(0.62)
-            botFill = dark ? Color(red: 0.055, green: 0.098, blue: 0.188).opacity(0.44) : Color(red: 0.95, green: 0.97, blue: 1.0).opacity(0.52)
+            topFill = dark
+                ? Color(red: 0.102, green: 0.118, blue: 0.157).opacity(0.86)
+                : Color.white.opacity(0.94)
+            botFill = dark
+                ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.90)
+                : Color(red: 0.984, green: 0.976, blue: 0.961).opacity(0.92)
         }
 
-        return content
+        let rimColors: [Color] = dark
+            ? [
+                NovaTheme.champagneGold.opacity(isNavBar ? 0.36 : 0.24),
+                Color.white.opacity(0.08),
+                NovaTheme.kineticCyan.opacity(isNavBar ? 0.28 : 0.18)
+            ]
+            : [
+                NovaTheme.bronzeGold.opacity(isNavBar ? 0.30 : 0.20),
+                Color.white.opacity(0.90),
+                NovaTheme.kineticJade.opacity(isNavBar ? 0.20 : 0.14)
+            ]
+
+        content
             .background(
                 ZStack {
-                    shape.fill(isNavBar ? .thinMaterial : .ultraThinMaterial)
-                    shape.fill(LinearGradient(colors: [topFill, botFill], startPoint: .top, endPoint: .bottom))
-                    // Upper Specular Sheen Glaze
+                    if isNavBar || forceDark || clearStyle {
+                        shape.fill(dark ? .ultraThinMaterial : .regularMaterial)
+                    }
+                    shape.fill(LinearGradient(colors: [topFill, botFill], startPoint: .topLeading, endPoint: .bottomTrailing))
+
+                    // Delicate upper architectural specular glaze
                     LinearGradient(
-                        colors: [Color.white.opacity(dark ? 0.16 : 0.48), Color.white.opacity(dark ? 0.03 : 0.08), .clear],
+                        colors: [
+                            (dark ? NovaTheme.champagneGold : Color.white).opacity(dark ? 0.08 : 0.65),
+                            .clear
+                        ],
                         startPoint: .top,
                         endPoint: .center
                     )
                     .clipShape(shape)
-                    // Caustic Rim Border
+
+                    // Signature Champagne-Gold -> Cyan-Emerald hairline rim
                     shape.strokeBorder(
-                        LinearGradient(
-                            colors: dark
-                                ? [Color.white.opacity(0.36), Color.white.opacity(0.11), NovaTheme.sky.opacity(0.26)]
-                                : [Color.white.opacity(0.95), Color(red: 0.76, green: 0.82, blue: 0.90).opacity(0.55), Color(red: 0.54, green: 0.74, blue: 0.98).opacity(0.65)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.9
+                        LinearGradient(colors: rimColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: isNavBar ? 1.0 : 0.85
                     )
                 }
                 .allowsHitTesting(false)
             )
             .clipShape(shape)
+            .shadow(
+                color: dark
+                    ? Color.black.opacity(isNavBar ? 0.50 : 0.28)
+                    : Color(red: 0.24, green: 0.20, blue: 0.14).opacity(isNavBar ? 0.12 : 0.06),
+                radius: isNavBar ? 18 : 10,
+                x: 0,
+                y: isNavBar ? 8 : 4
+            )
             .contentShape(shape)
     }
 }
 
 public extension View {
     func liquidGlassCard(
-        cornerRadius: CGFloat = 18,
+        cornerRadius: CGFloat = 20,
         isNavBar: Bool = false,
         isSubCard: Bool = false,
         interactive: Bool = false,
@@ -307,7 +448,6 @@ public extension View {
         ))
     }
 
-    /// Applies soft optical scroll-edge fade under Liquid Glass toolbars on iOS 26+.
     @ViewBuilder
     func novaSoftScrollEdges(_ edges: Edge.Set = .all) -> some View {
         #if compiler(>=6.2)
@@ -321,18 +461,13 @@ public extension View {
         #endif
     }
 
-    /// Bottom breathing room so scrollable content always clears the tab bar cleanly.
     @ViewBuilder
     func novaTabScrollBottomPadding() -> some View {
-        if #available(iOS 26.0, *) {
-            self.padding(.bottom, 28)
-        } else {
-            self.padding(.bottom, 20)
-        }
+        self.padding(.bottom, 26)
     }
 }
 
-// MARK: - Procedural Win11 Wavy Hero Fallback Wallpaper
+// MARK: - Procedural Obsidian-Gold-Cyan Kinetic Hero Wallpaper Fallback
 
 public struct Win11WallpaperView: View {
     let muted: Bool
@@ -343,25 +478,26 @@ public struct Win11WallpaperView: View {
 
     public var body: some View {
         GeometryReader { geo in
+            let maxSide = max(geo.size.width, geo.size.height)
             ZStack {
                 LinearGradient(
                     colors: muted
-                        ? [Color(red: 0.118, green: 0.161, blue: 0.231), Color(red: 0.200, green: 0.255, blue: 0.333), Color(red: 0.278, green: 0.333, blue: 0.412)]
-                        : [Color(red: 0.051, green: 0.094, blue: 0.212), Color(red: 0.086, green: 0.200, blue: 0.424), Color(red: 0.145, green: 0.388, blue: 0.922), Color(red: 0.220, green: 0.741, blue: 0.973)],
+                        ? [Color(red: 0.08, green: 0.09, blue: 0.12), Color(red: 0.12, green: 0.14, blue: 0.18)]
+                        : [Color(red: 0.045, green: 0.055, blue: 0.082), Color(red: 0.078, green: 0.098, blue: 0.142), Color(red: 0.055, green: 0.078, blue: 0.110)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [Color(red: 0.388, green: 0.400, blue: 0.945).opacity(muted ? 0.40 : 0.67), .clear],
-                    center: UnitPoint(x: 0.28, y: 0.78),
+                    colors: [NovaTheme.champagneGold.opacity(muted ? 0.18 : 0.42), .clear],
+                    center: UnitPoint(x: 0.24, y: 0.72),
                     startRadius: 0,
-                    endRadius: max(geo.size.width, geo.size.height) * 0.60
+                    endRadius: maxSide * 0.58
                 )
                 RadialGradient(
-                    colors: [Color(red: 0.220, green: 0.741, blue: 0.973).opacity(muted ? 0.33 : 0.73), .clear],
-                    center: UnitPoint(x: 0.78, y: 0.22),
+                    colors: [NovaTheme.kineticCyan.opacity(muted ? 0.15 : 0.38), .clear],
+                    center: UnitPoint(x: 0.78, y: 0.24),
                     startRadius: 0,
-                    endRadius: max(geo.size.width, geo.size.height) * 0.50
+                    endRadius: maxSide * 0.55
                 )
             }
         }
@@ -369,7 +505,7 @@ public struct Win11WallpaperView: View {
     }
 }
 
-// MARK: - Accessible Liquid Glass Toggle Switch (Full-capsule Button hit area)
+// MARK: - Kinetic Fluid Toggle Switch (Champagne Gold / Cyan Glow)
 
 public struct TogglePillSwitch: View {
     @Environment(\.colorScheme) private var scheme
@@ -386,23 +522,43 @@ public struct TogglePillSwitch: View {
             if reduceMotion {
                 isOn.toggle()
             } else {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                     isOn.toggle()
                 }
             }
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(isOn
-                          ? Color(uiColor: .systemGreen)
-                          : (dark ? Color(uiColor: .systemFill) : Color(red: 0.85, green: 0.85, blue: 0.88)))
-                    .frame(width: 51, height: 31)
+                    .fill(
+                        isOn
+                        ? AnyShapeStyle(LinearGradient(
+                            colors: dark
+                                ? [NovaTheme.champagneGold, NovaTheme.kineticCyan]
+                                : [NovaTheme.bronzeGold, NovaTheme.kineticJade],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        : AnyShapeStyle(dark ? Color.white.opacity(0.12) : Color.black.opacity(0.10))
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            isOn
+                            ? Color.white.opacity(dark ? 0.35 : 0.25)
+                            : NovaTheme.borderColor(dark: dark),
+                            lineWidth: 0.8
+                        )
+                    )
+                    .frame(width: 52, height: 30)
+                    .shadow(
+                        color: isOn ? (dark ? NovaTheme.kineticCyan.opacity(0.32) : NovaTheme.kineticJade.opacity(0.22)) : .clear,
+                        radius: 6, x: 0, y: 2
+                    )
 
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 27, height: 27)
-                    .shadow(color: Color.black.opacity(0.16), radius: 2, x: 0, y: 1)
-                    .padding(2)
+                    .frame(width: 24, height: 24)
+                    .shadow(color: Color.black.opacity(0.22), radius: 2.5, x: 0, y: 1)
+                    .padding(3)
             }
             .contentShape(Capsule())
         }
@@ -412,7 +568,7 @@ public struct TogglePillSwitch: View {
     }
 }
 
-// MARK: - Spring Press Button Style
+// MARK: - Elastic Spring Press Button Style
 
 public struct NovaSpringButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -421,14 +577,15 @@ public struct NovaSpringButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect((configuration.isPressed && !reduceMotion) ? scale : 1.0)
-            .opacity(configuration.isPressed ? 0.90 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.80), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 
-// MARK: - Apple HIG Large Title Header Helper
+// MARK: - Architectural Kinetic Title Header
 
 public struct EditorialHeaderView: View {
+    @Environment(\.colorScheme) private var scheme
     let eyebrow: String
     let title: String
 
@@ -438,12 +595,21 @@ public struct EditorialHeaderView: View {
     }
 
     public var body: some View {
-        Text(title)
-            .font(.system(size: 32, weight: .bold))
-            .tracking(-0.4)
-            .foregroundColor(Color(uiColor: .label))
-            .lineLimit(1)
-            .minimumScaleFactor(0.78)
-            .accessibilityAddTraits(.isHeader)
+        let dark = (scheme == .dark)
+        VStack(alignment: .leading, spacing: 2) {
+            if !eyebrow.isEmpty {
+                Text(eyebrow.uppercased())
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .tracking(1.6)
+                    .foregroundColor(NovaTheme.accent(dark: dark))
+            }
+            Text(title)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .tracking(-0.4)
+                .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }

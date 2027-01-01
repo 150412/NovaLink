@@ -2,7 +2,10 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-/// 1:1 SwiftUI port of Android Tab 0 (星驰工作台) + Full-Screen Slide-In DeviceDetailOverlayView.
+/// Redesigned NovaLink Devices Hub (Obsidian Kinetic Dark / Porcelain Silk Light):
+/// - Breathing kinetic online status capsule + one-tap Theme & QR orbs
+/// - Live 60Hz Screen Wall Hero Card with ambient champagne-gold/cyan edge glow
+/// - Magnetic workstation cards with spring feedback + full-screen DeviceDetailOverlayView
 public struct DevicesTabView: View {
     @EnvironmentObject private var store: AppStore
 
@@ -42,63 +45,111 @@ private struct DevicesTabContent: View {
         ZStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Apple HIG Large Title + Top-Right 44pt Liquid Glass Action Orbs
-                    HStack(alignment: .center) {
-                        EditorialHeaderView(title: "设备")
-                        Spacer()
-                        HStack(spacing: 10) {
-                            NovaGlassContainer(spacing: 10) {
-                                HStack(spacing: 10) {
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.42)) { refreshSpinAngle += 360 }
-                                        showToast("正在扫描在线电脑...")
-                                        Task { await store.scanLan() }
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 16.5, weight: .semibold))
-                                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                                            .rotationEffect(.degrees(refreshSpinAngle))
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Circle())
-                                            .liquidGlassCircle(interactive: true)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("刷新设备列表")
+                    // Brand Kinetic Header + Theme / Refresh / QR Orbs
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("NovaLink")
+                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .tracking(-0.3)
+                                .foregroundStyle(NovaTheme.kineticAuraGradient(dark: dark))
+                            Text("4K 120Hz · UltraLink v8")
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                        }
 
-                                    Button { showQrScanner = true } label: {
-                                        Image(systemName: "qrcode.viewfinder")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundColor(Color(uiColor: .systemBlue))
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Circle())
-                                            .liquidGlassCircle(interactive: true)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("扫码配对")
+                        Spacer()
+
+                        HStack(spacing: 8) {
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                    store.darkTheme.toggle()
                                 }
+                            } label: {
+                                Image(systemName: dark ? "sun.max.fill" : "moon.stars.fill")
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundColor(NovaTheme.accent(dark: dark))
+                                    .frame(width: 40, height: 40)
+                                    .contentShape(Circle())
+                                    .liquidGlassCircle(interactive: true)
                             }
+                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .accessibilityLabel("切换浅色与暗色外观")
+
+                            Button {
+                                withAnimation(.easeOut(duration: 0.48)) { refreshSpinAngle += 360 }
+                                showToast("正在扫描在线电脑...")
+                                Task { await store.scanLan() }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                                    .rotationEffect(.degrees(refreshSpinAngle))
+                                    .frame(width: 40, height: 40)
+                                    .contentShape(Circle())
+                                    .liquidGlassCircle(interactive: true)
+                            }
+                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .accessibilityLabel("刷新设备列表")
+
+                            Button { showQrScanner = true } label: {
+                                Image(systemName: "qrcode.viewfinder")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(NovaTheme.secondaryAccent(dark: dark))
+                                    .frame(width: 40, height: 40)
+                                    .contentShape(Circle())
+                                    .liquidGlassCircle(interactive: true)
+                            }
+                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .accessibilityLabel("扫码配对")
                         }
                     }
-                    .padding(.horizontal, 2)
                     .padding(.top, 4)
+                    .padding(.bottom, 12)
+
+                    // Breathing Online Node Status Banner
+                    HStack(spacing: 8) {
+                        KineticPulseDot(
+                            color: store.onlineHosts.isEmpty ? NovaTheme.amber : NovaTheme.secondaryAccent(dark: dark),
+                            size: 7,
+                            active: !store.onlineHosts.isEmpty
+                        )
+                        Text(store.onlineHosts.isEmpty
+                             ? "等待主机上线 · AES-256-GCM 端到端加密"
+                             : "在线工作站就绪 · \(store.onlineHosts.count) 台可控 · 0-RTT 直连")
+                            .font(.system(size: 11.8, weight: .semibold))
+                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if store.isScanning {
+                            ProgressView().scaleEffect(0.72)
+                        } else if !store.localIPv6.isEmpty {
+                            Text("IPv6")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundColor(NovaTheme.secondaryAccent(dark: dark))
+                                .padding(.horizontal, 7).padding(.vertical, 2.5)
+                                .background(Capsule().fill(NovaTheme.cyanSoft(dark: dark)))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .liquidGlassCard(cornerRadius: 14, isSubCard: true)
                     .padding(.bottom, 16)
 
                     // Collapsible Section 1: 在线工作站
                     Button {
-                        withAnimation(.easeOut(duration: 0.20)) { onlineExpanded.toggle() }
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) { onlineExpanded.toggle() }
                     } label: {
                         HStack(spacing: 7) {
-                            Circle().fill(NovaTheme.emerald).frame(width: 7, height: 7)
-                            Text("在线工作站 · \(store.onlineHosts.count)")
-                                .font(.system(size: 12.2, weight: .bold))
-                                .tracking(0.5)
+                            Text("我的设备 · 在线 \(store.onlineHosts.count)")
+                                .font(.system(size: 12, weight: .bold))
+                                .tracking(0.6)
                                 .foregroundColor(NovaTheme.textSecondary(dark: dark))
                             Image(systemName: "chevron.up")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(NovaTheme.accent(dark: dark))
                                 .rotationEffect(.degrees(onlineExpanded ? 0 : 180))
                             Spacer()
-                            if store.isScanning { ProgressView().scaleEffect(0.75) }
                         }
                         .padding(.horizontal, 2)
                         .padding(.bottom, 10)
@@ -135,15 +186,15 @@ private struct DevicesTabContent: View {
                     // Collapsible Section 2: 离线设备
                     if !store.offlineHosts.isEmpty {
                         Button {
-                            withAnimation(.easeOut(duration: 0.20)) { offlineExpanded.toggle() }
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) { offlineExpanded.toggle() }
                         } label: {
                             HStack(spacing: 6) {
-                                Text("离线设备 · \(store.offlineHosts.count)")
-                                    .font(.system(size: 12.2, weight: .bold))
-                                    .tracking(0.5)
+                                Text("离线待唤醒 · \(store.offlineHosts.count)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .tracking(0.6)
                                     .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                 Image(systemName: "chevron.up")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 10.5, weight: .bold))
                                     .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                     .rotationEffect(.degrees(offlineExpanded ? 0 : 180))
                                 Spacer()
@@ -170,7 +221,7 @@ private struct DevicesTabContent: View {
                         }
                     }
 
-                    // Local Network Permission Denied Banner (actionable iOS Settings jump)
+                    // Local Network Permission Denied Banner
                     if store.localNetworkDenied && store.lanHosts.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
@@ -193,12 +244,12 @@ private struct DevicesTabContent: View {
                                 } label: {
                                     Label("前往系统设置", systemImage: "gearshape.fill")
                                         .font(.system(size: 12.5, weight: .bold))
-                                        .foregroundColor(.white)
+                                        .foregroundColor(NovaTheme.onAccentText(dark: dark))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(Capsule().fill(Color(uiColor: .systemBlue)))
+                                        .background(Capsule().fill(NovaTheme.buttonGradient(dark: dark)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(NovaSpringButtonStyle())
 
                                 Button {
                                     Task { await store.scanLan() }
@@ -210,23 +261,29 @@ private struct DevicesTabContent: View {
                                         .padding(.vertical, 8)
                                         .background(Capsule().fill(NovaTheme.pillBg(dark: dark)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(NovaSpringButtonStyle())
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
-                        .liquidGlassCard(cornerRadius: 18)
+                        .liquidGlassCard(cornerRadius: 20)
                         .padding(.bottom, 12)
                     }
 
-                    // Empty State (Privacy-First: QR Scan or Pairing Code Required)
+                    // Empty State (Luminous Kinetic Ring)
                     if store.onlineHosts.isEmpty && store.offlineHosts.isEmpty && !store.localNetworkDenied {
-                        VStack(spacing: 12) {
-                            Image(systemName: "lock.shield.fill")
-                                .font(.system(size: 30, weight: .semibold))
-                                .foregroundColor(Color(uiColor: .systemBlue))
+                        VStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .stroke(NovaTheme.kineticAuraGradient(dark: dark), lineWidth: 2.2)
+                                    .frame(width: 66, height: 66)
+                                    .shadow(color: NovaTheme.accent(dark: dark).opacity(0.35), radius: 10)
+                                Image(systemName: "lock.shield.fill")
+                                    .font(.system(size: 26, weight: .semibold))
+                                    .foregroundStyle(NovaTheme.kineticAuraGradient(dark: dark))
+                            }
                             Text("尚未配对任何电脑")
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(NovaTheme.textPrimary(dark: dark))
                             Text("为保护局域网隐私，已禁止自动扫描陌生电脑。\n首次连接请扫描电脑二维码，或前往「直连」输入 9 位识别码与 6 位配对码。")
                                 .font(.system(size: 12.5))
@@ -238,37 +295,37 @@ private struct DevicesTabContent: View {
                                     showQrScanner = true
                                 } label: {
                                     Label("扫码配对", systemImage: "qrcode.viewfinder")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 9)
-                                        .background(Capsule().fill(Color(uiColor: .systemBlue)))
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(NovaTheme.onAccentText(dark: dark))
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 10)
+                                        .background(Capsule().fill(NovaTheme.buttonGradient(dark: dark)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(NovaSpringButtonStyle())
 
                                 Button {
                                     store.selectedTab = 2
                                 } label: {
-                                    Label("输入配对码", systemImage: "key.fill")
+                                    Label("输入识别码", systemImage: "key.fill")
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 9)
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 10)
                                         .background(Capsule().fill(NovaTheme.pillBg(dark: dark)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(NovaSpringButtonStyle())
                             }
                             .padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 22)
-                        .padding(.vertical, 28)
-                        .liquidGlassCard(cornerRadius: 20)
+                        .padding(.vertical, 32)
+                        .liquidGlassCard(cornerRadius: 24)
                         .padding(.top, 8)
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 12)
+                .padding(.top, 10)
                 .novaTabScrollBottomPadding()
             }
             .novaSoftScrollEdges()
@@ -284,7 +341,7 @@ private struct DevicesTabContent: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
-                        .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.62))
+                        .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.70))
                         .padding(.bottom, 22)
                 }
                 .allowsHitTesting(false)
@@ -320,9 +377,10 @@ private struct DevicesTabContent: View {
     }
 }
 
-// MARK: - 220pt Hero Workstation Card (Live MJPEG Preview / Custom Cover / Win11 Wallpaper)
+// MARK: - 232pt Obsidian-Gold Live Hero Workstation Card
 
 private struct HeroWorkstationCard: View {
+    @Environment(\.colorScheme) private var scheme
     let endpoint: HostEndpoint
     let feed: ScreenWallFeedState?
     let coverRevision: Int
@@ -346,6 +404,7 @@ private struct HeroWorkstationCard: View {
     }
 
     var body: some View {
+        let dark = (scheme == .dark)
         ZStack {
             Win11WallpaperView(muted: false)
 
@@ -361,30 +420,29 @@ private struct HeroWorkstationCard: View {
                 .allowsHitTesting(false)
             }
 
-            // Bottom Scrim + Top Pills
             VStack {
                 HStack {
-                    HStack(spacing: 6) {
-                        Circle().fill(NovaTheme.emerald).frame(width: 7, height: 7)
+                    HStack(spacing: 5) {
+                        KineticPulseDot(color: NovaTheme.kineticCyan, size: 6.5, active: true)
                         Text(statusBadgeText)
-                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                            .font(.system(size: 11, weight: .bold).monospacedDigit())
                             .foregroundColor(.white)
                             .lineLimit(1)
                     }
-                    .padding(.leading, 10).padding(.trailing, 11).padding(.vertical, 5)
-                    .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.45), clearStyle: true)
+                    .padding(.leading, 9).padding(.trailing, 11).padding(.vertical, 5)
+                    .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.54), clearStyle: true)
 
                     Spacer()
 
                     Button(action: onDetail) {
                         Text("详情 ⋮")
                             .font(.system(size: 10.8, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(NovaTheme.champagneGoldBright)
                             .padding(.horizontal, 11).padding(.vertical, 5)
                             .contentShape(Capsule())
-                            .liquidGlassCapsule(interactive: true, forceDark: true, tint: Color.black.opacity(0.38), clearStyle: true)
+                            .liquidGlassCapsule(interactive: true, forceDark: true, tint: Color.black.opacity(0.46), clearStyle: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NovaSpringButtonStyle(scale: 0.92))
                 }
                 .padding(12)
 
@@ -393,47 +451,63 @@ private struct HeroWorkstationCard: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(endpoint.displayTitle)
-                            .font(.system(size: 19.5, weight: .bold))
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                             .lineLimit(1)
-                        Text("2K 120Hz · HEVC · UltraLink v7")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(red: 0.796, green: 0.835, blue: 0.882).opacity(0.75))
+                        Text("4K 120Hz · HDR10 · UltraLink v8")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundColor(NovaTheme.champagneGold.opacity(0.88))
                     }
                     Spacer()
                     Button(action: onConnect) {
-                        Label("连接", systemImage: "play.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 18)
+                        Label("一键连接", systemImage: "bolt.fill")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(Color(red: 0.055, green: 0.067, blue: 0.094))
+                            .padding(.horizontal, 17)
                             .frame(minHeight: 40)
-                            .background(Capsule().fill(Color(uiColor: .systemBlue)))
+                            .background(Capsule().fill(NovaTheme.primaryGradient))
+                            .shadow(color: NovaTheme.champagneGold.opacity(0.42), radius: 10, x: 0, y: 3)
                     }
                     .buttonStyle(NovaSpringButtonStyle())
                 }
-                .padding(.leading, 16).padding(.trailing, 14).padding(.top, 26).padding(.bottom, 15)
+                .padding(.leading, 16).padding(.trailing, 14).padding(.top, 28).padding(.bottom, 15)
                 .background(
                     LinearGradient(
-                        colors: [Color(red: 0.024, green: 0.031, blue: 0.055).opacity(0), Color(red: 0.027, green: 0.039, blue: 0.071).opacity(0.73), Color(red: 0.027, green: 0.039, blue: 0.071).opacity(0.95)],
+                        colors: [
+                            Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0),
+                            Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.76),
+                            Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.96)
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
             }
         }
-        .frame(height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(height: 232)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.9)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [NovaTheme.champagneGold.opacity(0.62), NovaTheme.kineticCyan.opacity(0.45)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.15
+                )
                 .allowsHitTesting(false)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(
+            color: (dark ? NovaTheme.champagneGold : NovaTheme.bronzeGold).opacity(dark ? 0.18 : 0.14),
+            radius: 18, x: 0, y: 8
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onTapGesture(perform: onDetail)
     }
 }
 
-// MARK: - 88pt Compact Workstation Card (108x68pt Preview Thumbnail)
+// MARK: - 90pt Magnetic Compact Workstation Card
 
 private struct CompactWorkstationCard: View {
     @Environment(\.colorScheme) private var scheme
@@ -466,12 +540,16 @@ private struct CompactWorkstationCard: View {
                         .allowsHitTesting(false)
                 }
                 Circle()
-                    .fill(isOnline ? NovaTheme.emerald : Color(red: 0.392, green: 0.455, blue: 0.545))
-                    .frame(width: 8, height: 8)
+                    .fill(isOnline ? NovaTheme.kineticCyan : Color(red: 0.45, green: 0.48, blue: 0.54))
+                    .frame(width: 7.5, height: 7.5)
                     .padding(6)
             }
             .frame(width: 108, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(NovaTheme.borderColor(dark: dark), lineWidth: 0.7)
+            )
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(endpoint.displayTitle)
@@ -482,12 +560,12 @@ private struct CompactWorkstationCard: View {
                     let route = endpoint.liveRouteTag.isEmpty ? "局域网" : endpoint.liveRouteTag
                     let rtt = endpoint.liveLatencyMs > 0 ? " · \(endpoint.liveLatencyMs)ms" : ""
                     Text("\(route)\(rtt)")
-                        .font(.system(size: 11.2))
+                        .font(.system(size: 11.2, weight: .semibold))
                         .foregroundColor(NovaTheme.eyebrow(dark: dark))
                         .lineLimit(1)
                 } else {
                     Text("已离线 · \(endpoint.formattedCode)")
-                        .font(.system(size: 11.2))
+                        .font(.system(size: 11.2, design: .monospaced))
                         .foregroundColor(NovaTheme.textSecondary(dark: dark))
                         .lineLimit(1)
                 }
@@ -499,24 +577,30 @@ private struct CompactWorkstationCard: View {
 
             Button(action: onPrimary) {
                 Text(isOnline ? "连接" : "唤醒")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(isOnline ? .white : NovaTheme.textSecondary(dark: dark))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(isOnline ? AnyShapeStyle(NovaTheme.primaryGradient) : AnyShapeStyle(NovaTheme.pillBg(dark: dark))))
+                    .font(.system(size: 12.2, weight: .bold))
+                    .foregroundColor(isOnline ? NovaTheme.onAccentText(dark: dark) : NovaTheme.textPrimary(dark: dark))
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 8.5)
+                    .background(
+                        Capsule().fill(
+                            isOnline
+                            ? AnyShapeStyle(NovaTheme.buttonGradient(dark: dark))
+                            : AnyShapeStyle(NovaTheme.pillBg(dark: dark))
+                        )
+                    )
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NovaSpringButtonStyle())
         }
         .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 10)
-        .frame(height: 88)
-        .liquidGlassCard(cornerRadius: 18)
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(height: 90)
+        .liquidGlassCard(cornerRadius: 20)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture(perform: onDetail)
     }
 }
 
-// MARK: - Full-Screen Device Detail Overlay (1:1 Android detailOverlay)
+// MARK: - Full-Screen Device Detail Overlay
 
 public struct DeviceDetailOverlayView: View {
     @EnvironmentObject private var store: AppStore
@@ -557,41 +641,37 @@ public struct DeviceDetailOverlayView: View {
         let previewImg = feed?.image ?? CoverImageStore.loadCover(for: ep.stableKey)
 
         ZStack {
-            Color(uiColor: .systemGroupedBackground)
-                .ignoresSafeArea()
+            AmbientBackground()
 
             VStack(spacing: 0) {
-                // Top Bar (44x44pt Apple HIG touch targets)
+                // Top Bar
                 HStack(spacing: 10) {
-                    Button {
-                        closeDetail()
-                    } label: {
+                    Button { closeDetail() } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.system(size: 16.5, weight: .bold))
                             .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 42)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
                     .liquidGlassCircle(interactive: true)
-                    .contentShape(Circle())
                     .layoutPriority(2)
                     .accessibilityLabel("返回")
 
                     HStack(spacing: 5) {
-                        Circle().fill(ep.isOnline ? NovaTheme.emerald : Color.gray).frame(width: 7, height: 7)
+                        KineticPulseDot(color: ep.isOnline ? NovaTheme.kineticCyan : Color.gray, size: 6.5, active: ep.isOnline)
                         Text(ep.isOnline ? "在线 · \(ep.liveRouteTag.isEmpty ? "局域网" : ep.liveRouteTag)" : "离线")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(ep.isOnline ? .white : NovaTheme.textSecondary(dark: dark))
+                            .font(.system(size: 11.2, weight: .bold))
+                            .foregroundColor(ep.isOnline ? NovaTheme.secondaryAccent(dark: dark) : NovaTheme.textSecondary(dark: dark))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .liquidGlassCapsule(forceDark: ep.isOnline, tint: ep.isOnline ? Color.black.opacity(0.56) : nil)
+                    .liquidGlassCapsule(interactive: false)
                     .fixedSize(horizontal: false, vertical: true)
 
                     Text(ep.displayTitle)
-                        .font(.system(size: 17.5, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundColor(NovaTheme.textPrimary(dark: dark))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -600,14 +680,13 @@ public struct DeviceDetailOverlayView: View {
 
                     Button { showMoreMenu = true } label: {
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.system(size: 16.5, weight: .bold))
                             .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 42)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
                     .liquidGlassCircle(interactive: true)
-                    .contentShape(Circle())
                     .layoutPriority(2)
                     .accessibilityLabel("更多操作")
                 }
@@ -618,7 +697,7 @@ public struct DeviceDetailOverlayView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
-                        // Cinema Hero Card (224pt)
+                        // Cinema Hero Card (228pt)
                         ZStack {
                             Win11WallpaperView(muted: !ep.isOnline)
                             if let img = previewImg {
@@ -634,42 +713,47 @@ public struct DeviceDetailOverlayView: View {
                                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
                                         Label("更换封面", systemImage: "photo")
                                             .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(NovaTheme.champagneGoldBright)
                                             .padding(.horizontal, 12).padding(.vertical, 7)
-                                            .liquidGlassCapsule(interactive: true, forceDark: true, tint: Color.black.opacity(0.45), clearStyle: true)
+                                            .liquidGlassCapsule(interactive: true, forceDark: true, tint: Color.black.opacity(0.50), clearStyle: true)
                                     }
                                 }
                                 .padding(12)
                                 Spacer()
                                 Button { store.connect(to: ep) } label: {
-                                    Label("进入远程桌面 · 2K 120Hz", systemImage: "play.fill")
-                                        .font(.system(size: 15.5, weight: .semibold))
-                                        .foregroundColor(.white)
+                                    Label("进入远程桌面 · 4K 120Hz", systemImage: "bolt.fill")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundColor(Color(red: 0.055, green: 0.067, blue: 0.094))
                                         .frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: .systemBlue)))
+                                        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(NovaTheme.primaryGradient))
+                                        .shadow(color: NovaTheme.champagneGold.opacity(0.38), radius: 12, x: 0, y: 4)
                                 }
                                 .buttonStyle(NovaSpringButtonStyle())
                                 .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
                                 .background(
-                                    LinearGradient(colors: [Color(red: 0.024, green: 0.031, blue: 0.055).opacity(0), Color(red: 0.027, green: 0.039, blue: 0.071).opacity(0.80), Color(red: 0.027, green: 0.039, blue: 0.071).opacity(0.95)], startPoint: .top, endPoint: .bottom)
+                                    LinearGradient(colors: [Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0), Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.80), Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.96)], startPoint: .top, endPoint: .bottom)
                                     .allowsHitTesting(false)
                                 )
                             }
                         }
-                        .frame(height: 224)
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.9).allowsHitTesting(false))
-                        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .frame(height: 228)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(NovaTheme.kineticAuraGradient(dark: true).opacity(0.55), lineWidth: 1.0)
+                                .allowsHitTesting(false)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                         .onTapGesture { store.connect(to: ep) }
 
-                        // 2x2 Bento Quick-Action Grid
+                        // 2x2 Magnetic Quick-Action Grid
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                            bentoTile(icon: "folder.badge.gearshape", color: NovaTheme.accentLight, title: "文件传输") {
+                            bentoTile(icon: "arrow.up.arrow.down", color: NovaTheme.accent(dark: dark), title: "文件互传") {
                                 store.selectedTransferHost = ep
                                 store.selectedTab = 3
                                 closeDetail()
                             }
-                            bentoTile(icon: "play.display", color: NovaTheme.cyan, title: "远程桌面") {
+                            bentoTile(icon: "play.display", color: NovaTheme.secondaryAccent(dark: dark), title: "远程桌面") {
                                 store.connect(to: ep)
                             }
                             bentoTile(icon: "terminal", color: NovaTheme.violet, title: "远程终端") {
@@ -680,9 +764,9 @@ public struct DeviceDetailOverlayView: View {
                             }
                         }
 
-                        // 快速启动应用 Section (Dashed Box)
+                        // 快速启动应用 Section
                         Text("快速启动应用")
-                            .font(.system(size: 15.5, weight: .bold))
+                            .font(.system(size: 14.5, weight: .bold))
                             .foregroundColor(NovaTheme.textPrimary(dark: dark))
                             .padding(.top, 8)
 
@@ -691,15 +775,15 @@ public struct DeviceDetailOverlayView: View {
                                 VStack(spacing: 8) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 20, weight: .semibold))
-                                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                                        .foregroundColor(NovaTheme.accent(dark: dark))
                                         .frame(width: 46, height: 46)
-                                        .background(Circle().fill(NovaTheme.pillBg(dark: dark)))
+                                        .background(Circle().fill(NovaTheme.accentSoft(dark: dark)))
                                     Text("添加应用")
-                                        .font(.system(size: 12.5))
-                                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(NovaTheme.textPrimary(dark: dark))
                                     Text("在电脑端 NovaLink 添加快速启动程序后自动同步到此")
                                         .font(.caption2)
-                                        .foregroundColor(NovaTheme.textSecondary(dark: dark).opacity(0.8))
+                                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 26)
@@ -718,17 +802,17 @@ public struct DeviceDetailOverlayView: View {
                                             Text("启动 ›").font(.caption.bold()).foregroundColor(NovaTheme.accent(dark: dark))
                                         }
                                         .padding(.horizontal, 12).padding(.vertical, 10)
-                                        .liquidGlassCard(cornerRadius: 12, isSubCard: true)
+                                        .liquidGlassCard(cornerRadius: 14, isSubCard: true)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(NovaSpringButtonStyle())
                                 }
                             }
                         }
                         .padding(14)
                         .frame(minHeight: 150)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(dark ? Color(red: 0.58, green: 0.64, blue: 0.72).opacity(0.24) : Color(red: 0.796, green: 0.835, blue: 0.882), style: StrokeStyle(lineWidth: 1.2, dash: [8, 6]))
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(NovaTheme.borderColor(dark: dark), style: StrokeStyle(lineWidth: 1.2, dash: [8, 6]))
                         )
                     }
                     .padding(.horizontal, 18)
@@ -742,7 +826,7 @@ public struct DeviceDetailOverlayView: View {
                     Spacer()
                     Text(msg).font(.caption.bold()).foregroundColor(.white)
                         .padding(.horizontal, 16).padding(.vertical, 9)
-                        .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.62))
+                        .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.68))
                         .padding(.bottom, 24)
                 }
                 .allowsHitTesting(false)
@@ -856,21 +940,21 @@ public struct DeviceDetailOverlayView: View {
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .semibold))
                     .foregroundColor(color)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(dark ? 0.18 : 0.11)))
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(dark ? 0.16 : 0.11)))
                 Text(title)
-                    .font(.system(size: 14.5, weight: .bold))
+                    .font(.system(size: 14.2, weight: .bold))
                     .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                    .padding(.top, 10)
+                    .padding(.top, 11)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .liquidGlassCard(cornerRadius: 18, interactive: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NovaSpringButtonStyle())
     }
 
     private func showToast(_ msg: String) {
