@@ -210,7 +210,7 @@ public struct StreamSessionView: View {
                             .foregroundColor(.white)
                             .padding(.horizontal, 15)
                             .padding(.vertical, 7)
-                            .liquidGlassCapsule(forceDark: true, tint: NovaTheme.sky.opacity(0.24))
+                            .liquidGlassCapsule(forceDark: true, tint: NovaTheme.champagneGold.opacity(0.24))
                             .padding(.top, 12)
                         Spacer()
                     }
@@ -323,7 +323,7 @@ public struct StreamSessionView: View {
                                     .tint(.white)
                             }
                         } else {
-                            ProgressView().scaleEffect(1.25).tint(NovaTheme.sky)
+                            ProgressView().scaleEffect(1.25).tint(NovaTheme.champagneGold)
                             Text(endpoint.displayTitle).font(.headline).foregroundColor(.white)
                             Text(statusText).font(.caption).foregroundColor(.white.opacity(0.82)).multilineTextAlignment(.center).padding(.horizontal, 24)
                             Button("取消连接") { exitGracefully(openTransferTab: false) }
@@ -815,7 +815,7 @@ public struct StreamSessionView: View {
             // Virtual Display Resolution, DPI Scaling, HDR, True Color, Codec
             panelCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("虚拟屏分辨率 · \(lockedRes.width)×\(lockedRes.height)").font(.caption.bold()).foregroundColor(NovaTheme.sky)
+                    Text("虚拟屏分辨率 · \(lockedRes.width)×\(lockedRes.height)").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
 
                     Picker("虚拟屏分辨率", selection: Binding(get: { store.vddLockMode }, set: { mode in
                         store.vddLockMode = mode
@@ -868,7 +868,7 @@ public struct StreamSessionView: View {
                         HStack {
                             Text("系统缩放").font(.caption.bold()).foregroundColor(.white)
                             Spacer()
-                            Text("\(hostDpiScale)%").font(.caption2.bold()).foregroundColor(NovaTheme.sky)
+                            Text("\(hostDpiScale)%").font(.caption2.bold()).foregroundColor(NovaTheme.champagneGold)
                         }
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             ForEach([100, 125, 150, 175, 200, 250], id: \.self) { scale in
@@ -916,14 +916,14 @@ public struct StreamSessionView: View {
                             Text("H.264").tag("h264")
                         }
                         .pickerStyle(.menu)
-                        .tint(NovaTheme.sky)
+                        .tint(NovaTheme.champagneGold)
                     }
                 }
             }
 
             panelCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(pcDisplayName).font(.caption.bold()).foregroundColor(NovaTheme.sky)
+                    Text(pcDisplayName).font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                     Text("画面比例").font(.caption2).foregroundColor(.gray)
                     Picker("画面比例", selection: $store.scaleMode) {
                         ForEach(VideoScaleMode.allCases) { m in
@@ -1003,7 +1003,7 @@ public struct StreamSessionView: View {
                             .font(.caption.bold()).foregroundColor(.white)
                         Spacer()
                         Text("\(peripherals.devices.count) 台")
-                            .font(.caption2.bold()).foregroundColor(NovaTheme.sky)
+                            .font(.caption2.bold()).foregroundColor(NovaTheme.champagneGold)
                     }
                     if peripherals.devices.isEmpty {
                         Text("未检测到外接设备")
@@ -1012,7 +1012,7 @@ public struct StreamSessionView: View {
                         ForEach(peripherals.devices) { d in
                             HStack(spacing: 8) {
                                 Image(systemName: d.sfSymbol)
-                                    .font(.caption.bold()).foregroundColor(NovaTheme.sky)
+                                    .font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(d.name).font(.caption2.bold()).foregroundColor(.white).lineLimit(1)
                                     Text(d.detail).font(.system(size: 9.5)).foregroundColor(.gray).lineLimit(1)
@@ -1139,7 +1139,7 @@ public struct StreamSessionView: View {
                             HStack {
                                 Text(m.title).font(.caption).foregroundColor(.white)
                                 Spacer()
-                                if store.toolbarHideMode == m { Image(systemName: "checkmark").foregroundColor(NovaTheme.sky) }
+                                if store.toolbarHideMode == m { Image(systemName: "checkmark").foregroundColor(NovaTheme.champagneGold) }
                             }
                             .padding(.vertical, 4)
                         }
@@ -1235,7 +1235,7 @@ public struct StreamSessionView: View {
                         store.trackpadConfig = TrackpadConfig()
                         showToast("已恢复 Windows 默认触控板设置")
                     }
-                    .font(.caption.bold()).foregroundColor(NovaTheme.sky).frame(maxWidth: .infinity).padding(.top, 4)
+                    .font(.caption.bold()).foregroundColor(NovaTheme.champagneGold).frame(maxWidth: .infinity).padding(.top, 4)
                 }
             }
         }
@@ -1305,7 +1305,7 @@ public struct StreamSessionView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Text("已选:[\(sel.label)] \(Int(sel.scale * 100))% · \(sel.isInvisibleInPlay ? "隐形(0%)" : "透明\(Int(sel.opacity * 100))%")")
-                            .font(.caption2.bold()).foregroundColor(NovaTheme.sky)
+                            .font(.caption2.bold()).foregroundColor(NovaTheme.champagneGold)
                         editorPill("缩小") { adjustSelectedScale(-0.15) }
                         editorPill("放大") { adjustSelectedScale(0.15) }
                         editorPill(sel.isInvisibleInPlay ? "👻 隐形:开" : "👻 隐形:关") { toggleSelectedInvisible() }

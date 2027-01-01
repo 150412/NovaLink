@@ -152,9 +152,9 @@ public class StreamActivity extends Activity {
     private static final int COL_RAIL_BG        = 0xEE060912;
     private static final int COL_CARD_BG        = 0xDC111829;
     private static final int COL_CARD_SUB       = 0xFF0D1424;
-    private static final int COL_CARD_STROKE    = 0x26FFFFFF;
-    private static final int COL_ACCENT_BLUE    = 0xFF3B82F6;
-    private static final int COL_ACCENT_TEAL    = 0xFF06B6D4;
+    private static final int COL_CARD_STROKE    = 0x36E8C684;
+    private static final int COL_ACCENT_BLUE    = 0xFFE8C684;
+    private static final int COL_ACCENT_TEAL    = 0xFF3FE3C5;
     private static final int COL_TEXT_PRIMARY   = 0xFFF8FAFC;
     private static final int COL_TEXT_SECONDARY = 0xFF94A3B8;
     private static final int COL_DIVIDER        = 0x16FFFFFF;
@@ -1475,9 +1475,9 @@ public class StreamActivity extends Activity {
         uuModeHudPill.setTypeface(null, Typeface.BOLD);
         uuModeHudPill.setPadding(dp(14), dp(6), dp(14), dp(6));
         GradientDrawable hudBg = new GradientDrawable();
-        hudBg.setColor(0xDD1E3A5F);
+        hudBg.setColor(0xDD1E2231);
         hudBg.setCornerRadius(dp(16));
-        hudBg.setStroke(dp(1), 0xFF60A5FA);
+        hudBg.setStroke(dp(1), 0xFFF5DAA2);
         uuModeHudPill.setBackground(hudBg);
         uuModeHudPill.setVisibility(View.GONE);
         uuModeHudPill.setOnClickListener(v -> {
@@ -1546,7 +1546,7 @@ public class StreamActivity extends Activity {
         trackpadGestureHud.setTextColor(Color.WHITE);
         trackpadGestureHud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
         trackpadGestureHud.setTypeface(null, Typeface.BOLD);
-        trackpadGestureHud.setBackground(roundedBg(0xDD0F172A, 18, 0x6638BDF8));
+        trackpadGestureHud.setBackground(roundedBg(0xDD0D1017, 18, 0x663FE3C5));
         trackpadGestureHud.setPadding(dp(14), dp(6), dp(14), dp(6));
         trackpadGestureHud.setClickable(false);
         trackpadGestureHud.setFocusable(false);
@@ -1563,7 +1563,7 @@ public class StreamActivity extends Activity {
         statusBox = new LinearLayout(this);
         statusBox.setOrientation(LinearLayout.VERTICAL);
         statusBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        statusBox.setBackground(roundedBg(0xEB131823, 18, 0x4438BDF8));
+        statusBox.setBackground(roundedBg(0xEB131823, 18, 0x443FE3C5));
         statusBox.setPadding(dp(24), dp(18), dp(24), dp(18));
 
         statusOverlay = new TextView(this);
@@ -1772,7 +1772,7 @@ public class StreamActivity extends Activity {
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xD81B2E52, 0xDC0B1428});
         ftBg.setShape(GradientDrawable.OVAL);
-        ftBg.setStroke(dp(1.4f), 0x9938BDF8);
+        ftBg.setStroke(dp(1.4f), 0x993FE3C5);
         miniFloatToggle.setBackground(ftBg);
         miniFloatToggle.setElevation(0f);
 
@@ -1835,7 +1835,7 @@ public class StreamActivity extends Activity {
         dockHandleTab = new View(this);
         GradientDrawable tabBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xCC3B82F6, 0xCC06B6D4});
+                new int[]{0xCCE8C684, 0xCC3FE3C5});
         tabBg.setCornerRadii(new float[]{dp(6), dp(6), 0, 0, 0, 0, dp(6), dp(6)});
         dockHandleTab.setBackground(tabBg);
         dockHandleTab.setVisibility(View.GONE);
@@ -2007,7 +2007,7 @@ public class StreamActivity extends Activity {
             scheduleDockAutoHide();
         }
         if (dockOpTile != null) {
-            dockOpTile.setBackground(open ? roundedBg(0x3338BDF8, 10, 0) : null);
+            dockOpTile.setBackground(open ? roundedBg(0x333FE3C5, 10, 0) : null);
         }
     }
 
@@ -2183,7 +2183,7 @@ public class StreamActivity extends Activity {
         Button btnOpenSchemes = new Button(this);
         btnOpenSchemes.setText("📚 方案库 / 分享码");
         btnOpenSchemes.setAllCaps(false);
-        btnOpenSchemes.setTextColor(0xFF93C5FD);
+        btnOpenSchemes.setTextColor(0xFFF5DAA2);
         btnOpenSchemes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         btnOpenSchemes.setTypeface(null, Typeface.BOLD);
         btnOpenSchemes.setMinHeight(0); btnOpenSchemes.setMinimumHeight(0);
@@ -2203,7 +2203,7 @@ public class StreamActivity extends Activity {
         btnQuickEdit.setTypeface(null, Typeface.BOLD);
         btnQuickEdit.setMinHeight(0); btnQuickEdit.setMinimumHeight(0);
         btnQuickEdit.setPadding(dp(8), dp(6), dp(8), dp(6));
-        btnQuickEdit.setBackground(makeUuPillBg(0xFF2563EB, 8, 0xFF60A5FA));
+        btnQuickEdit.setBackground(makeUuPillBg(0xFFD4A553, 8, 0xFFF5DAA2));
         btnQuickEdit.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             if (virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
@@ -2604,7 +2604,7 @@ public class StreamActivity extends Activity {
         GradientDrawable rd = new GradientDrawable();
         rd.setShape(GradientDrawable.OVAL);
         rd.setColor(COL_ACCENT_BLUE);
-        rd.setStroke(dp(3.5f), 0x440EA5E9);
+        rd.setStroke(dp(3.5f), 0x443FE3C5);
         radioDot.setBackground(rd);
         lblPcDisplayTitle = new TextView(this);
         lblPcDisplayTitle.setText(pcDisplayName);
@@ -2855,10 +2855,10 @@ public class StreamActivity extends Activity {
         Button btnSchemeLib = new Button(this);
         btnSchemeLib.setText("📚 官方游戏方案库（原神/永劫/鸣潮/黑神话）与分享码导入");
         btnSchemeLib.setAllCaps(false);
-        btnSchemeLib.setTextColor(0xFF93C5FD);
+        btnSchemeLib.setTextColor(0xFFF5DAA2);
         btnSchemeLib.setTypeface(null, Typeface.BOLD);
         btnSchemeLib.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
-        btnSchemeLib.setBackground(makeUuPillBg(0xFF1E293B, 11, 0xFF3B82F6));
+        btnSchemeLib.setBackground(makeUuPillBg(0xFF1E293B, 11, 0xFFE8C684));
         btnSchemeLib.setPadding(dp(12), dp(9), dp(12), dp(9));
         btnSchemeLib.setOnClickListener(v -> {
             setPanelOpen(false);
@@ -4294,7 +4294,7 @@ public class StreamActivity extends Activity {
         for (com.moonshinelink.app.input.PeripheralInputManager.DeviceInfo d : devices) {
             TextView row = new TextView(this);
             row.setText(d.icon() + " " + d.name + "  [" + d.badge + "]");
-            row.setTextColor(0xFF93C5FD);
+            row.setTextColor(0xFFF5DAA2);
             row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.3f);
             row.setPadding(dp(2), dp(2), dp(2), dp(2));
             peripheralsDeviceListBox.addView(row);

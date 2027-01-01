@@ -458,32 +458,32 @@ public class MainActivity extends Activity {
     private void applyThemePalette() {
         if (darkTheme) {
             // Apple HIG Dark Semantic Palette (True black canvas + elevated graphite cards + System Blue Dark)
-            cBg = 0xFF000000;
-            cCard = 0xFF1C1C1E;
-            cSubCard = 0xFF2C2C2E;
-            cPillBg = 0xFF2C2C2E;
-            cBorder = 0xFF2C2C2E;
-            cText = 0xFFF5F5F7;
-            cSubText = 0xFF98989D;
-            cAccent = 0xFF0A84FF;
-            cAccentDark = 0xFF409CFF;
-            cAccentSoft = 0x2E0A84FF;
-            cInput = 0xFF2C2C2E;
-            cNavBg = 0xE61C1C1E;
+            cBg = 0xFF0A0C11;
+            cCard = 0xFF121621;
+            cSubCard = 0xFF0E121B;
+            cPillBg = 0x1AFFFFFF;
+            cBorder = 0x30E8C684;
+            cText = 0xFFF4F5F8;
+            cSubText = 0xFF8E96A4;
+            cAccent = 0xFFE8C684;
+            cAccentDark = 0xFFF5DAA2;
+            cAccentSoft = 0x26E8C684;
+            cInput = 0xFF0E121B;
+            cNavBg = 0xE6141824;
         } else {
             // Apple HIG Light Semantic Palette (System Grouped #F2F2F7 + Pure White Cards + System Blue #007AFF)
-            cBg = 0xFFF2F2F7;
+            cBg = 0xFFF5F3EE;
             cCard = 0xFFFFFFFF;
-            cSubCard = 0xFFF2F2F7;
-            cPillBg = 0xFFE5E5EA;
-            cBorder = 0xFFE5E5EA;
-            cText = 0xFF1C1C1E;
-            cSubText = 0xFF6E6E73;
-            cAccent = 0xFF007AFF;
-            cAccentDark = 0xFF0066D6;
-            cAccentSoft = 0x1F007AFF;
-            cInput = 0xFFF2F2F7;
-            cNavBg = 0xF0FFFFFF;
+            cSubCard = 0xFFF0ECE4;
+            cPillBg = 0x121E2028;
+            cBorder = 0x2CB8862E;
+            cText = 0xFF161A22;
+            cSubText = 0xFF5E6472;
+            cAccent = 0xFFB8862E;
+            cAccentDark = 0xFF986B20;
+            cAccentSoft = 0x1DB8862E;
+            cInput = 0xFFF1EDE5;
+            cNavBg = 0xF0FCFBF8;
         }
     }
 
@@ -1077,13 +1077,13 @@ public class MainActivity extends Activity {
         presetRow.setOrientation(LinearLayout.HORIZONTAL);
 
         lblWallQualPillVal = new TextView(this);
-        LinearLayout qualCapsule = makeWallPresetCapsule(StreamIcons.QUALITY, 0xFF3B82F6, "画质", lblWallQualPillVal, v -> showWallQualityPickerDialog());
+        LinearLayout qualCapsule = makeWallPresetCapsule(StreamIcons.QUALITY, 0xFFE8C684, "画质", lblWallQualPillVal, v -> showWallQualityPickerDialog());
         LinearLayout.LayoutParams qpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         qpLp.rightMargin = dp(5);
         presetRow.addView(qualCapsule, qpLp);
 
         lblWallFpsPillVal = new TextView(this);
-        LinearLayout fpsCapsule = makeWallPresetCapsule(StreamIcons.BOOST, 0xFF06B6D4, "帧率", lblWallFpsPillVal, v -> showWallFpsPickerDialog());
+        LinearLayout fpsCapsule = makeWallPresetCapsule(StreamIcons.BOOST, 0xFF3FE3C5, "帧率", lblWallFpsPillVal, v -> showWallFpsPickerDialog());
         LinearLayout.LayoutParams fpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         fpLp.leftMargin = dp(5);
         presetRow.addView(fpsCapsule, fpLp);
@@ -1144,7 +1144,7 @@ public class MainActivity extends Activity {
         lLp.leftMargin = dp(7);
         pill.addView(tvLbl, lLp);
 
-        valView.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        valView.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         valView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         valView.setTypeface(null, Typeface.BOLD);
         valView.setGravity(Gravity.END);
@@ -1494,7 +1494,7 @@ public class MainActivity extends Activity {
                 ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                 : "局域网";
         tvRoute.setText(rt);
-        tvRoute.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        tvRoute.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         tvRoute.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
         tvRoute.setSingleLine(true);
         tvRoute.setPadding(0, dp(2), 0, 0);
@@ -1582,7 +1582,7 @@ public class MainActivity extends Activity {
                 ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                 : "局域网";
         badgeTv.setText(formatInitialWallBadge(ep.stableKey(), rt, false));
-        badgeTv.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        badgeTv.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
         badgeTv.setTypeface(null, Typeface.BOLD);
         badgeTv.setPadding(0, dp(4), 0, 0);
@@ -1709,7 +1709,7 @@ public class MainActivity extends Activity {
         scrim.setOrientation(LinearLayout.HORIZONTAL);
         scrim.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable scBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x0006080E, 0xBB070A12, 0xF2070A12});
+                new int[]{0x000A0C11, 0xBB070A12, 0xF2070A12});
         scrim.setBackground(scBg);
         scrim.setPadding(dp(16), dp(26), dp(14), dp(15));
 
@@ -1827,7 +1827,7 @@ public class MainActivity extends Activity {
                     ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
                     : "局域网";
             subTv.setText(rt + lat);
-            subTv.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+            subTv.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         } else {
             subTv.setText("已离线 · " + ep.displayCode());
             subTv.setTextColor(cSubText);
@@ -1953,7 +1953,7 @@ public class MainActivity extends Activity {
         LinearLayout scrim = new LinearLayout(this);
         scrim.setOrientation(LinearLayout.VERTICAL);
         scrim.setGravity(Gravity.CENTER_HORIZONTAL);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x0006080E, 0xCC070A12, 0xF2070A12}));
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x000A0C11, 0xCC070A12, 0xF2070A12}));
         scrim.setPadding(dp(16), dp(26), dp(16), dp(16));
 
         TextView enterBtn = new TextView(this);
@@ -1980,12 +1980,12 @@ public class MainActivity extends Activity {
         // 2x2 Luxury Bento Quick-Action Grid
         LinearLayout bento1 = new LinearLayout(this);
         bento1.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout bFile = makeBentoActionCard(StreamIcons.FILE_XFER, 0xFF2563EB, "文件传输", "", v -> {
+        LinearLayout bFile = makeBentoActionCard(StreamIcons.FILE_XFER, 0xFFD4A553, "文件传输", "", v -> {
             if (detailDevice != null) activeTransferHost = detailDevice;
             closeDeviceDetail();
             switchTab(3);
         });
-        LinearLayout bWatch = makeBentoActionCard(StreamIcons.PLAY_SCREEN, 0xFF06B6D4, "远程桌面", "", v -> {
+        LinearLayout bWatch = makeBentoActionCard(StreamIcons.PLAY_SCREEN, 0xFF3FE3C5, "远程桌面", "", v -> {
             if (detailDevice != null) connectEndpointOneTap(detailDevice);
         });
         LinearLayout.LayoutParams bl1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -2351,11 +2351,11 @@ public class MainActivity extends Activity {
         // Quick 2-Column Spatial Action Tiles: 扫码秒连 + 口令直连
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout tileScan = makeBentoActionCard(StreamIcons.SCAN, 0xFF3B82F6, "扫码连接", "", v -> {
+        LinearLayout tileScan = makeBentoActionCard(StreamIcons.SCAN, 0xFFE8C684, "扫码连接", "", v -> {
             startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
             overridePendingTransition(R.anim.page_slide_in_right, R.anim.page_fade_out);
         });
-        LinearLayout tileLink = makeBentoActionCard(StreamIcons.LINK, 0xFF06B6D4, "口令直连", "", v -> showQuickLinkConnectDialog());
+        LinearLayout tileLink = makeBentoActionCard(StreamIcons.LINK, 0xFF3FE3C5, "口令直连", "", v -> showQuickLinkConnectDialog());
         LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         q1.rightMargin = dp(10);
         quickRow.addView(tileScan, q1);
@@ -2368,11 +2368,11 @@ public class MainActivity extends Activity {
 
         lblVpnCardStatus = new TextView(this);
         lblVpnCardStatus.setText("直连已就绪");
-        lblVpnCardStatus.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        lblVpnCardStatus.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         lblVpnCardStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
         lblVpnCardStatus.setTypeface(null, Typeface.BOLD);
         GradientDrawable stBg = roundedBg(cAccentSoft, 12);
-        stBg.setStroke(dp(0.8f), darkTheme ? 0x3538BDF8 : 0x302563EB);
+        stBg.setStroke(dp(0.8f), darkTheme ? 0x353FE3C5 : 0x30D4A553);
         lblVpnCardStatus.setBackground(stBg);
         lblVpnCardStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
         tunnelCard.addView(lblVpnCardStatus, topLp(10));
@@ -2468,7 +2468,7 @@ public class MainActivity extends Activity {
         Button btnPickHost = new Button(this);
         btnPickHost.setText("切换电脑 ▾");
         btnPickHost.setAllCaps(false);
-        btnPickHost.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        btnPickHost.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         btnPickHost.setTypeface(null, Typeface.BOLD);
         btnPickHost.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         btnPickHost.setBackground(roundedBg(cAccentSoft, 12));
@@ -2645,8 +2645,8 @@ public class MainActivity extends Activity {
 
         LinearLayout bentoR1 = new LinearLayout(this);
         bentoR1.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout btQual = makeBentoSelectorTile(StreamIcons.QUALITY, 0xFF3B82F6, "默认画质", lblRowQualityVal, v -> showQualityPickerDialog());
-        LinearLayout btTouch = makeBentoSelectorTile(StreamIcons.TOUCH, 0xFF06B6D4, "默认触控", lblRowTouchVal, v -> showTouchModePickerDialog());
+        LinearLayout btQual = makeBentoSelectorTile(StreamIcons.QUALITY, 0xFFE8C684, "默认画质", lblRowQualityVal, v -> showQualityPickerDialog());
+        LinearLayout btTouch = makeBentoSelectorTile(StreamIcons.TOUCH, 0xFF3FE3C5, "默认触控", lblRowTouchVal, v -> showTouchModePickerDialog());
         LinearLayout.LayoutParams br1a = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         br1a.rightMargin = dp(10);
         bentoR1.addView(btQual, br1a);
@@ -2671,9 +2671,9 @@ public class MainActivity extends Activity {
         langCard.setElevation(0f);
         langCard.setPadding(dp(16), dp(14), dp(14), dp(14));
         FrameLayout langIconBox = new FrameLayout(this);
-        langIconBox.setBackground(roundedBg(0x220EA5E9, 10));
+        langIconBox.setBackground(roundedBg(0x223FE3C5, 10));
         ImageView langIv = new ImageView(this);
-        langIv.setImageDrawable(StreamIcons.create(StreamIcons.NETWORK, 0xFF0EA5E9, dp(18)));
+        langIv.setImageDrawable(StreamIcons.create(StreamIcons.NETWORK, 0xFF3FE3C5, dp(18)));
         langIconBox.addView(langIv, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         langCard.addView(langIconBox, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
@@ -2687,7 +2687,7 @@ public class MainActivity extends Activity {
 
         TextView langVal = new TextView(this);
         langVal.setText(I18n.getSettingDisplayLabel() + "  ›");
-        langVal.setTextColor(darkTheme ? 0xFF38BDF8 : cAccent);
+        langVal.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
         langVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f);
         langVal.setTypeface(null, Typeface.BOLD);
         langCard.addView(langVal);
@@ -3724,7 +3724,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void draw(Canvas canvas) {
-            baseP.setColor(dark ? 0xFF000000 : 0xFFF2F2F7);
+            baseP.setColor(dark ? 0xFF000000 : 0xFFF5F3EE);
             canvas.drawRect(getBounds(), baseP);
         }
 
@@ -3964,7 +3964,7 @@ public class MainActivity extends Activity {
             if (w <= 0 || h <= 0) return;
             int[] bgCols = muted
                     ? new int[]{0xFF1E293B, 0xFF334155, 0xFF475569}
-                    : new int[]{0xFF0D1836, 0xFF16336C, 0xFF2563EB, 0xFF38BDF8};
+                    : new int[]{0xFF0D1836, 0xFF16336C, 0xFFD4A553, 0xFF3FE3C5};
             base.setShader(new LinearGradient(0, 0, w, h, bgCols, null, Shader.TileMode.CLAMP));
             canvas.drawRect(rect, base);
 
@@ -3973,7 +3973,7 @@ public class MainActivity extends Activity {
             canvas.drawCircle(w * 0.28f, h * 0.78f, Math.max(w, h) * 0.60f, wave1);
 
             wave2.setShader(new RadialGradient(w * 0.78f, h * 0.22f, Math.max(w, h) * 0.50f,
-                    muted ? 0x5538BDF8 : 0xBB38BDF8, 0x0038BDF8, Shader.TileMode.CLAMP));
+                    muted ? 0x553FE3C5 : 0xBB3FE3C5, 0x003FE3C5, Shader.TileMode.CLAMP));
             canvas.drawCircle(w * 0.78f, h * 0.22f, Math.max(w, h) * 0.50f, wave2);
         }
 
@@ -4093,7 +4093,7 @@ public class MainActivity extends Activity {
         FrameLayout med = new FrameLayout(this);
         med.setBackground(roundedBg(cAccentSoft, 10));
         ImageView iv = new ImageView(this);
-        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? 0xFF60A5FA : cAccent, dp(16)));
+        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? 0xFFF5DAA2 : cAccent, dp(16)));
         med.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         row.addView(med, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
@@ -4131,7 +4131,7 @@ public class MainActivity extends Activity {
         FrameLayout med = new FrameLayout(this);
         med.setBackground(roundedBg(cAccentSoft, 10));
         ImageView iv = new ImageView(this);
-        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? 0xFF60A5FA : cAccent, dp(16)));
+        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? 0xFFF5DAA2 : cAccent, dp(16)));
         med.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         row.addView(med, new LinearLayout.LayoutParams(dp(32), dp(32)));
 

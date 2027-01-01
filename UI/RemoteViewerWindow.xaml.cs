@@ -563,7 +563,7 @@ public partial class RemoteViewerWindow : Window
         _liveMbps = (bytes * 8.0) / 1_000_000.0;
 
         string rttStr = _lastRttMs > 0 ? $"{_lastRttMs}ms" : "--ms";
-        var dotColor = _lastRttMs <= 25 ? Color.FromRgb(48, 209, 88)
+        var dotColor = _lastRttMs <= 25 ? Color.FromRgb(0x3F, 0xE3, 0xC5)
             : (_lastRttMs <= 70 ? Color.FromRgb(255, 214, 10) : Color.FromRgb(255, 69, 58));
         var dotBrush = new SolidColorBrush(dotColor);
 
@@ -850,7 +850,7 @@ public partial class RemoteViewerWindow : Window
 
     private void UpdateBarButtonHighlights(System.Windows.Controls.Button? activeBtn)
     {
-        var activeBg = new SolidColorBrush(Color.FromArgb(0x3D, 0x0A, 0x84, 0xFF));
+        var activeBg = new SolidColorBrush(Color.FromArgb(0x3D, 0xE8, 0xC6, 0x84));
         var normalBg = Brushes.Transparent;
         BtnMenuDisplay.Background = ReferenceEquals(activeBtn, BtnMenuDisplay) ? activeBg : normalBg;
         BtnMenuInput.Background = ReferenceEquals(activeBtn, BtnMenuInput) ? activeBg : normalBg;
@@ -988,7 +988,7 @@ public partial class RemoteViewerWindow : Window
     {
         _barPinned = !_barPinned;
         BtnPinBar.Background = _barPinned
-            ? new SolidColorBrush(Color.FromArgb(0x45, 0x0A, 0x84, 0xFF))
+            ? new SolidColorBrush(Color.FromArgb(0x45, 0xE8, 0xC6, 0x84))
             : Brushes.Transparent;
         if (_barPinned)
         {
@@ -1656,7 +1656,7 @@ public partial class RemoteViewerWindow : Window
     {
         if (active)
         {
-            btn.Background = new SolidColorBrush(Color.FromRgb(10, 132, 255));
+            btn.Background = new SolidColorBrush(Color.FromRgb(0xE8, 0xC6, 0x84));
             btn.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 160, 255));
             btn.Foreground = Brushes.White;
         }

@@ -800,8 +800,8 @@ public class VirtualControlsOverlay extends FrameLayout {
         boolean toggled = Boolean.TRUE.equals(toggledItems.get(item.id));
         boolean active = pressed || toggled;
         boolean ghost = editMode && isFullyInvisible(item);
-        int bg = ghost ? 0x551E293B : (active ? 0xEE14B8A6 : item.color);
-        int stroke = selected ? 0xFF38BDF8 : (ghost ? 0xCC94A3B8 : (active ? 0xFFFFFFFF : (item.aimOnDrag ? 0xBB5EEAD4 : 0x9994A3B8)));
+        int bg = ghost ? 0x551E293B : (active ? 0xEE3FE3C5 : item.color);
+        int stroke = selected ? 0xFFE8C684 : (ghost ? 0xCC94A3B8 : (active ? 0xFFFFFFFF : (item.aimOnDrag ? 0xBB5EEAD4 : 0x9994A3B8)));
         int strokePx = selected ? dp(2.5f) : (active ? dp(2f) : dp(1.2f));
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(bg);
@@ -1573,11 +1573,11 @@ public class VirtualControlsOverlay extends FrameLayout {
         centerRow.addView(makeTopBarPill(ctx, "+ 组合键", 0xFF2B303D, Color.WHITE, v ->
                 showStudioModal(VirtualKeyStudioModal.buildComboKeyBuilder(ctx, (lbl, act) -> {
                     ControlItem ci = new ControlItem(VirtualButtonConfig.TYPE_COMBO, lbl, act,
-                            0.5f, 0.5f, Math.max(58, Math.min(96, lbl.length() * 9 + 18)), 42, 0xCC2563EB, false, false, 1f);
+                            0.5f, 0.5f, Math.max(58, Math.min(96, lbl.length() * 9 + 18)), 42, 0xCCD4A553, false, false, 1f);
                     addPickedControlItem(ci);
                 }, this::dismissStudioModal))));
 
-        centerRow.addView(makeTopBarPill(ctx, "+ 功能夹/宏", 0xFF2B303D, 0xFF93C5FD, v ->
+        centerRow.addView(makeTopBarPill(ctx, "+ 功能夹/宏", 0xFF2B303D, 0xFFF5DAA2, v ->
                 showStudioModal(VirtualKeyStudioModal.buildSingleKeyPicker(ctx, 2, this::addPickedControlItem, this::dismissStudioModal))));
 
         centerRow.addView(makeTopBarPill(ctx, "◎ 3D视角控制", 0xFF2B303D, Color.WHITE, v -> openCam3dSettings()));
@@ -1614,7 +1614,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         csLp.rightMargin = dp(6);
         editorTopBarRow.addView(centerScroll, csLp);
 
-        TextView btnSave = makeTopBarPill(ctx, "保存", 0xFF3B82F6, Color.WHITE, v -> {
+        TextView btnSave = makeTopBarPill(ctx, "保存", 0xFFE8C684, Color.WHITE, v -> {
             setEditMode(false);
             Toast.makeText(ctx, "已保存虚拟按键布局", Toast.LENGTH_SHORT).show();
         });
@@ -1651,7 +1651,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
-        tv.setBackground(roundedBg(bgColor, 8, bgColor == 0xFF3B82F6 ? 0xFF60A5FA : 0xFF474E5E));
+        tv.setBackground(roundedBg(bgColor, 8, bgColor == 0xFFE8C684 ? 0xFFF5DAA2 : 0xFF474E5E));
         tv.setPadding(dp(12), dp(7), dp(12), dp(7));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(6);
@@ -1683,7 +1683,7 @@ public class VirtualControlsOverlay extends FrameLayout {
     private LinearLayout buildEditorDock(Context ctx) {
         LinearLayout dock = new LinearLayout(ctx);
         dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackground(roundedBg(0xE8161922, 14, 0xFF3B82F6));
+        dock.setBackground(roundedBg(0xE8161922, 14, 0xFFE8C684));
         dock.setPadding(dp(10), dp(6), dp(10), dp(6));
 
         HorizontalScrollView hsv1 = new HorizontalScrollView(ctx);
@@ -1693,7 +1693,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         row1.setGravity(Gravity.CENTER_VERTICAL);
 
         lblSelectedInfo = new TextView(ctx);
-        lblSelectedInfo.setTextColor(0xFF93C5FD);
+        lblSelectedInfo.setTextColor(0xFFF5DAA2);
         lblSelectedInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         lblSelectedInfo.setTypeface(null, Typeface.BOLD);
         lblSelectedInfo.setPadding(0, 0, dp(8), 0);
@@ -1703,7 +1703,7 @@ public class VirtualControlsOverlay extends FrameLayout {
         row1.addView(makeEditorBtn(ctx, "放大", 0xFF282D38, v -> resizeSelected(+0.15f)));
         btnItemInvisible = makeEditorBtn(ctx, "👻 隐形:关", 0xFF282D38, v -> toggleSelectedInvisible());
         row1.addView(btnItemInvisible);
-        row1.addView(makeEditorBtn(ctx, "⚙ 属性", 0xFF2563EB, v -> {
+        row1.addView(makeEditorBtn(ctx, "⚙ 属性", 0xFFD4A553, v -> {
             if (selectedItem != null) openPropertyInspector(selectedItem);
         }));
         row1.addView(makeEditorBtn(ctx, "⧉ 复制", 0xFF0F766E, v -> duplicateSelected()));
@@ -1838,7 +1838,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             if (btnItemInvisible != null) {
                 boolean inv = isFullyInvisible(selectedItem);
                 btnItemInvisible.setText(inv ? "👻 隐形:开" : "👻 隐形:关");
-                btnItemInvisible.setBackground(roundedBg(inv ? 0xFF0284C7 : 0xFF1E293B, 8, inv ? 0xFF7DD3FC : 0xFF475569));
+                btnItemInvisible.setBackground(roundedBg(inv ? 0xFF0284C7 : 0xFF1E293B, 8, inv ? 0xFF7CF3DE : 0xFF475569));
             }
         } else {
             lblSelectedInfo.setText("拖动调整位置 · 点击选中按键");
@@ -1901,7 +1901,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             setWillNotDraw(false);
             gridPaint.setColor(0x282DD4BF);
             gridPaint.setStrokeWidth(1.5f);
-            guidePaint.setColor(0xDD38BDF8);
+            guidePaint.setColor(0xDDE8C684);
             guidePaint.setStrokeWidth(2.4f);
             guidePaint.setPathEffect(new DashPathEffect(new float[]{10f, 6f}, 0f));
         }
@@ -1977,12 +1977,12 @@ public class VirtualControlsOverlay extends FrameLayout {
             float r = Math.min(cx, cy) - 4f;
 
             fillP.setStyle(Paint.Style.FILL);
-            fillP.setColor(activeWheel != null ? 0xEE14B8A6 : item.color);
+            fillP.setColor(activeWheel != null ? 0xEE3FE3C5 : item.color);
             canvas.drawCircle(cx, cy, r, fillP);
 
             strokeP.setStyle(Paint.Style.STROKE);
             strokeP.setStrokeWidth(selected ? 5.5f : 2.5f);
-            strokeP.setColor(selected ? 0xFF38BDF8 : 0xCC93C5FD);
+            strokeP.setColor(selected ? 0xFFE8C684 : 0xCCF5DAA2);
             canvas.drawCircle(cx, cy, r, strokeP);
 
             txtP.setColor(Color.WHITE);
@@ -2162,7 +2162,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                 float startAngle = -90f + i * sweep - sweep * 0.5f;
                 boolean hi = i == highlighted;
                 sectorP.setStyle(Paint.Style.FILL);
-                sectorP.setColor(hi ? 0xEE3B82F6 : 0xDD1A202E);
+                sectorP.setColor(hi ? 0xEEE8C684 : 0xDD1A202E);
                 canvas.drawArc(oval, startAngle, sweep, true, sectorP);
 
                 strokeP.setStyle(Paint.Style.STROKE);
@@ -2179,7 +2179,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             }
 
             // Center cancel circle
-            sectorP.setColor(highlighted == -1 ? 0xEE0F172A : 0xDD1E293B);
+            sectorP.setColor(highlighted == -1 ? 0xEE0D1017 : 0xDD1E293B);
             canvas.drawCircle(cx, cy, innerR, sectorP);
             strokeP.setColor(0xCC94A3B8);
             canvas.drawCircle(cx, cy, innerR, strokeP);
@@ -2218,7 +2218,7 @@ public class VirtualControlsOverlay extends FrameLayout {
 
         private void refreshBg() {
             boolean open = item.id.equals(activeListFolderId);
-            setBackground(roundedBg(open ? 0xEE3B82F6 : item.color, 10, selected ? 0xFF38BDF8 : 0xAA93C5FD));
+            setBackground(roundedBg(open ? 0xEEE8C684 : item.color, 10, selected ? 0xFFE8C684 : 0xAAF5DAA2));
         }
 
         @Override
@@ -2240,7 +2240,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             Context ctx = getContext();
             LinearLayout panel = new LinearLayout(ctx);
             panel.setOrientation(LinearLayout.VERTICAL);
-            panel.setBackground(roundedBg(0xEB151A25, 12, 0xFF3B82F6));
+            panel.setBackground(roundedBg(0xEB151A25, 12, 0xFFE8C684));
             panel.setPadding(dp(8), dp(8), dp(8), dp(8));
 
             int count = item.subItems != null ? item.subItems.size() : 0;
@@ -2270,10 +2270,10 @@ public class VirtualControlsOverlay extends FrameLayout {
                             String tid = item.id + "_" + sub.id;
                             boolean on = !Boolean.TRUE.equals(toggledItems.get(tid));
                             toggledItems.put(tid, on);
-                            btn.setBackground(roundedBg(on ? 0xEE14B8A6 : 0xFF283042, 8, on ? Color.WHITE : 0xFF475569));
+                            btn.setBackground(roundedBg(on ? 0xEE3FE3C5 : 0xFF283042, 8, on ? Color.WHITE : 0xFF475569));
                             dispatchFolderSubItem(sub, on);
                         } else {
-                            btn.setBackground(roundedBg(0xEE14B8A6, 8, Color.WHITE));
+                            btn.setBackground(roundedBg(0xEE3FE3C5, 8, Color.WHITE));
                             dispatchFolderSubItem(sub, true);
                         }
                         return true;
@@ -2338,12 +2338,12 @@ public class VirtualControlsOverlay extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             float rad = getWidth() * 0.45f;
-            bgP.setColor(activePid != MotionEvent.INVALID_POINTER_ID ? 0xDD14B8A6 : item.color);
+            bgP.setColor(activePid != MotionEvent.INVALID_POINTER_ID ? 0xDD3FE3C5 : item.color);
             canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, bgP);
 
             strokeP.setStyle(Paint.Style.STROKE);
             strokeP.setStrokeWidth(selected ? 5f : 2f);
-            strokeP.setColor(selected ? 0xFF38BDF8 : 0x9994A3B8);
+            strokeP.setColor(selected ? 0xFFE8C684 : 0x9994A3B8);
             canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, strokeP);
 
             txtP.setColor(0xEEFFFFFF);
@@ -2455,11 +2455,11 @@ public class VirtualControlsOverlay extends FrameLayout {
             ringPaint.setStyle(Paint.Style.STROKE);
             ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
             ringPaint.setStrokeWidth(selected ? 6f : (sprintAutoDown ? 5f : 2.8f));
-            ringPaint.setColor(selected ? 0xFF38BDF8 : (sprintAutoDown ? 0xFFFACC15 : 0xAA94A3B8));
+            ringPaint.setColor(selected ? 0xFFE8C684 : (sprintAutoDown ? 0xFFFACC15 : 0xAA94A3B8));
             canvas.drawCircle(cx, cy, r, ringPaint);
             if (editMode && isFullyInvisible(item)) {
                 txtPaint.setTextSize(r * 0.20f);
-                txtPaint.setColor(0xFF7DD3FC);
+                txtPaint.setColor(0xFF7CF3DE);
                 canvas.drawText("隐形", cx, cy + r * 0.08f, txtPaint);
             }
 
@@ -2475,7 +2475,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             canvas.drawText(arrows ? "→" : "D", cx + r * 0.66f, cy + r * 0.08f, txtPaint);
 
             knobPaint.setStyle(Paint.Style.FILL);
-            knobPaint.setColor(sprintAutoDown ? 0xEEFACC15 : ((wDown || aDown || sDown || dDown) ? 0xEE14B8A6 : 0xAA64748B));
+            knobPaint.setColor(sprintAutoDown ? 0xEEFACC15 : ((wDown || aDown || sDown || dDown) ? 0xEE3FE3C5 : 0xAA64748B));
             canvas.drawCircle(drawCx + normX * travel, drawCy + normY * travel, knobR, knobPaint);
         }
 
@@ -2621,7 +2621,7 @@ public class VirtualControlsOverlay extends FrameLayout {
                 return;
             }
             fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(0x4414B8A6);
+            fillPaint.setColor(0x443FE3C5);
             canvas.drawRoundRect(2, 2, getWidth() - 2, getHeight() - 2, rad, rad, fillPaint);
 
             borderPaint.setStrokeWidth(selected ? 6f : 2.5f);
@@ -2749,7 +2749,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             this.item = item;
             this.selected = selected;
             this.listener = listener;
-            knobPaint.setColor(0xDD14B8A6);
+            knobPaint.setColor(0xDD3FE3C5);
             knobPaint.setStyle(Paint.Style.FILL);
             textPaint.setColor(0xEEFFFFFF);
             textPaint.setTextAlign(Paint.Align.CENTER);
@@ -2777,7 +2777,7 @@ public class VirtualControlsOverlay extends FrameLayout {
             ringPaint.setStyle(Paint.Style.STROKE);
             ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
             ringPaint.setStrokeWidth(selected ? 6f : 3f);
-            ringPaint.setColor(selected ? 0xFF38BDF8 : 0xAA64748B);
+            ringPaint.setColor(selected ? 0xFFE8C684 : 0xAA64748B);
             canvas.drawCircle(cx, cy, outerR, ringPaint);
 
             float kx = cx + normX * maxTravel;
