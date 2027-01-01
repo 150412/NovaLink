@@ -2,7 +2,6 @@ package com.moonshinelink.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -53,6 +52,7 @@ import com.google.zxing.Result;
 import com.google.zxing.common.HybridBinarizer;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.I18n;
+import com.moonshinelink.app.ui.NovaTheme;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -134,21 +134,23 @@ public class QrScanActivity extends Activity {
         root.addView(textureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top overlay bar (edge-to-edge WindowInsets aware!)
+        // Top Obsidian Kinetic overlay bar (edge-to-edge WindowInsets aware)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(0xB808181D);
+        topBar.setBackgroundColor(0xCC0A0C11);
         topBar.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         Button btnBack = new Button(this);
         btnBack.setText("← 返回");
         btnBack.setAllCaps(false);
-        btnBack.setTextColor(Color.WHITE);
+        btnBack.setTextColor(NovaTheme.CHAMPAGNE_GOLD_BRIGHT);
         btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        btnBack.setBackground(roundedBg(0xFF163038, 10, 0xFF2B545F));
-        btnBack.setPadding(dp(12), dp(6), dp(12), dp(6));
+        btnBack.setTypeface(null, Typeface.BOLD);
+        btnBack.setBackground(NovaTheme.makeStreamOptionChip(this, false, 12));
+        btnBack.setPadding(dp(13), dp(6.5f), dp(13), dp(6.5f));
         btnBack.setMinWidth(0); btnBack.setMinimumWidth(0);
+        NovaTheme.attachSpring(btnBack, 0.92f);
         btnBack.setOnClickListener(v -> finishWithAnim());
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -159,7 +161,7 @@ public class QrScanActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("扫描电脑端二维码");
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(NovaTheme.CHAMPAGNE_GOLD_BRIGHT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(null, Typeface.BOLD);
         title.setPadding(dp(12), 0, dp(8), 0);
@@ -169,9 +171,11 @@ public class QrScanActivity extends Activity {
         btnTorch.setAllCaps(false);
         btnTorch.setTextColor(Color.WHITE);
         btnTorch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        btnTorch.setBackground(roundedBg(0xFF163038, 10, 0xFF2B545F));
-        btnTorch.setPadding(dp(12), dp(6), dp(12), dp(6));
+        btnTorch.setTypeface(null, Typeface.BOLD);
+        btnTorch.setBackground(NovaTheme.makeStreamOptionChip(this, false, 12));
+        btnTorch.setPadding(dp(13), dp(6.5f), dp(13), dp(6.5f));
         btnTorch.setMinWidth(0); btnTorch.setMinimumWidth(0);
+        NovaTheme.attachSpring(btnTorch, 0.92f);
         btnTorch.setOnClickListener(v -> toggleTorch());
 
         topBar.addView(btnBack);
@@ -180,34 +184,35 @@ public class QrScanActivity extends Activity {
         root.addView(topBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Center crisp teal scan frame + caption
+        // Center Obsidian Kinetic Luminous Scan Frame + Caption
         LinearLayout centerGuide = new LinearLayout(this);
         centerGuide.setOrientation(LinearLayout.VERTICAL);
         centerGuide.setGravity(Gravity.CENTER_HORIZONTAL);
 
         View frame = new View(this);
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0x0D14B8A6);
-        gd.setStroke(dp(3), 0xFF2DD4BF);
-        gd.setCornerRadius(dp(18));
+        gd.setColor(0x0DE8C684);
+        gd.setStroke(dp(2.8f), NovaTheme.KINETIC_CYAN);
+        gd.setCornerRadius(dp(22));
         frame.setBackground(gd);
-        centerGuide.addView(frame, new LinearLayout.LayoutParams(dp(248), dp(248)));
+        centerGuide.addView(frame, new LinearLayout.LayoutParams(dp(252), dp(252)));
 
         TextView tip = new TextView(this);
         tip.setText("将电脑端「NovaLink」二维码放入框内即可自动配对秒连");
-        tip.setTextColor(0xFFE2E8F0);
-        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tip.setBackground(roundedBg(0x9907171B, 10, 0));
-        tip.setPadding(dp(14), dp(6), dp(14), dp(6));
+        tip.setTextColor(NovaTheme.CHAMPAGNE_GOLD_BRIGHT);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+        tip.setTypeface(null, Typeface.BOLD);
+        tip.setBackground(NovaTheme.makeStreamIsland(this, 14));
+        tip.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tipLp.topMargin = dp(16);
+        tipLp.topMargin = dp(18);
         centerGuide.addView(tip, tipLp);
 
         root.addView(centerGuide, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Bottom actions box (edge-to-edge aware!)
+        // Bottom Obsidian Kinetic Actions Box (edge-to-edge aware)
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         bottomBar.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -216,12 +221,13 @@ public class QrScanActivity extends Activity {
         btnClipDetected = new Button(this);
         btnClipDetected.setText("⚡ 检测到剪贴板连接口令 · 一键连接");
         btnClipDetected.setAllCaps(false);
-        btnClipDetected.setTextColor(Color.WHITE);
+        btnClipDetected.setTextColor(NovaTheme.onAccentText(true));
         btnClipDetected.setTypeface(null, Typeface.BOLD);
-        btnClipDetected.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        btnClipDetected.setBackground(roundedBg(0xE60D9488, 12, 0xFF5EEAD4));
-        btnClipDetected.setPadding(dp(18), dp(10), dp(18), dp(10));
+        btnClipDetected.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f);
+        btnClipDetected.setBackground(NovaTheme.makePrimaryGoldButton(this, true, 15));
+        btnClipDetected.setPadding(dp(18), dp(11), dp(18), dp(11));
         btnClipDetected.setVisibility(View.GONE);
+        NovaTheme.attachSpring(btnClipDetected, 0.96f);
         btnClipDetected.setOnClickListener(v -> {
             if (detectedClipLink != null) finishWithResult(detectedClipLink);
         });
@@ -233,10 +239,12 @@ public class QrScanActivity extends Activity {
         Button btnPaste = new Button(this);
         btnPaste.setText("📋 手动粘贴连接口令 / 链接");
         btnPaste.setAllCaps(false);
-        btnPaste.setTextColor(Color.WHITE);
+        btnPaste.setTextColor(NovaTheme.CHAMPAGNE_GOLD_BRIGHT);
+        btnPaste.setTypeface(null, Typeface.BOLD);
         btnPaste.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        btnPaste.setBackground(roundedBg(0xCC11222C, 12, 0xFF2B545F));
-        btnPaste.setPadding(dp(20), dp(11), dp(20), dp(11));
+        btnPaste.setBackground(NovaTheme.makeStreamIsland(this, 15));
+        btnPaste.setPadding(dp(20), dp(12), dp(20), dp(12));
+        NovaTheme.attachSpring(btnPaste, 0.96f);
         btnPaste.setOnClickListener(v -> showManualLinkDialog());
         bottomBar.addView(btnPaste, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -282,7 +290,8 @@ public class QrScanActivity extends Activity {
                     torchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
             captureSession.setRepeatingRequest(previewRequestBuilder.build(), null, bgHandler);
             btnTorch.setText(torchOn ? "🔦 关灯" : "🔦 补光");
-            btnTorch.setBackground(roundedBg(torchOn ? 0xFF0D9488 : 0xFF163038, 10, 0xFF5EEAD4));
+            btnTorch.setTextColor(torchOn ? NovaTheme.onAccentText(true) : Color.WHITE);
+            btnTorch.setBackground(NovaTheme.makeStreamOptionChip(this, torchOn, 12));
         } catch (Exception e) {
             torchOn = false;
         }
@@ -548,14 +557,6 @@ public class QrScanActivity extends Activity {
         if (cameraDevice != null) { try { cameraDevice.close(); } catch (Throwable ignored) {} cameraDevice = null; }
         if (previewSurface != null) { try { previewSurface.release(); } catch (Throwable ignored) {} previewSurface = null; }
         if (imageReader != null) { try { imageReader.close(); } catch (Throwable ignored) {} imageReader = null; }
-    }
-
-    private GradientDrawable roundedBg(int color, int radiusDp, int strokeColor) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(color);
-        gd.setCornerRadius(dp(radiusDp));
-        if (strokeColor != 0) gd.setStroke(dp(1), strokeColor);
-        return gd;
     }
 
     private int dp(float v) {

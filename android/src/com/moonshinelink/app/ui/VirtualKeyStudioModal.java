@@ -32,28 +32,30 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Full-screen dark UU-Remote-grade Pro Studio modals:
+ * Full-screen Obsidian Kinetic Pro Studio modals:
  *  1) Single Key / Mouse / Wheel / ScrollBar / Folder / Function Key Visual Picker
  *  2) 2~4 Key Simultaneous Combo Builder
  *  3) 3D Camera Control (视角控制) Settings Page
  *  4) Visual Macro Step Builder (点击 / 按下 / 松开 / 停顿 + 单次/长按循环/开关循环)
  *  5) Wheel Folder (<=6) & List Folder (<=10) Editor
- *  6) Dark Pro Single-Button Property Inspector (live preview, 0% transparency, 4 trigger modes, aimOnDrag, nudge)
+ *  6) Obsidian Kinetic Single-Button Property Inspector (live preview, 0% transparency, 4 trigger modes, aimOnDrag, nudge)
  */
 public final class VirtualKeyStudioModal {
-    private static final int C_BG       = 0xF514161D;
-    private static final int C_TOPBAR   = 0xFF0E1016;
-    private static final int C_CARD     = 0xFF282C36;
-    private static final int C_SURFACE  = 0xFF1E222B;
-    private static final int C_KEY      = 0xFF343946;
-    private static final int C_KEY_STR  = 0xFF474E5E;
-    private static final int C_BLUE     = 0xFF3B82F6;
-    private static final int C_CYAN     = 0xFF14B8A6;
-    private static final int C_PURPLE   = 0xFF8B5CF6;
-    private static final int C_DANGER   = 0xFFEF4444;
-    private static final int C_TEXT     = 0xFFF1F5F9;
-    private static final int C_SUB      = 0xFF94A3B8;
-    private static final int C_DIV      = 0xFF3B404E;
+    private static final int C_BG          = 0xF70A0C11;
+    private static final int C_TOPBAR      = 0xFF0E121B;
+    private static final int C_CARD        = 0xFF161B28;
+    private static final int C_SURFACE     = 0xFF121621;
+    private static final int C_KEY         = 0xFF1C2230;
+    private static final int C_KEY_STR     = 0x36E8C684;
+    private static final int C_BLUE        = NovaTheme.CHAMPAGNE_GOLD;
+    private static final int C_GOLD_BRIGHT = NovaTheme.CHAMPAGNE_GOLD_BRIGHT;
+    private static final int C_ON_GOLD     = 0xFF0B0E15;
+    private static final int C_CYAN        = NovaTheme.KINETIC_CYAN;
+    private static final int C_PURPLE      = NovaTheme.VIOLET;
+    private static final int C_DANGER      = NovaTheme.DANGER_DARK;
+    private static final int C_TEXT        = 0xFFF4F5F8;
+    private static final int C_SUB         = 0xFF8E96A4;
+    private static final int C_DIV         = 0x2AE8C684;
 
     public interface OnControlPicked {
         void onPicked(ControlItem item);
@@ -106,7 +108,7 @@ public final class VirtualKeyStudioModal {
                 new FrameLayout.LayoutParams(dp(ctx, 40), dp(ctx, 34), Gravity.START | Gravity.CENTER_VERTICAL));
 
         SpannableString titleSp = new SpannableString("点击下方按键 添加对应按键 到主屏");
-        titleSp.setSpan(new ForegroundColorSpan(C_BLUE), 7, 13, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        titleSp.setSpan(new ForegroundColorSpan(C_GOLD_BRIGHT), 7, 13, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(titleSp);
         tvTitle.setTextColor(C_TEXT);
@@ -184,7 +186,7 @@ public final class VirtualKeyStudioModal {
                 new FrameLayout.LayoutParams(dp(ctx, 40), dp(ctx, 34), Gravity.START | Gravity.CENTER_VERTICAL));
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(C_GOLD_BRIGHT);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         topBar.addView(tvTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -254,7 +256,7 @@ public final class VirtualKeyStudioModal {
                 new FrameLayout.LayoutParams(dp(ctx, 40), dp(ctx, 34), Gravity.START | Gravity.CENTER_VERTICAL));
 
         SpannableString titleSp = new SpannableString("点击下方按键 添加2~4个对应按键 添加组合键");
-        titleSp.setSpan(new ForegroundColorSpan(C_BLUE), 7, 17, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        titleSp.setSpan(new ForegroundColorSpan(C_GOLD_BRIGHT), 7, 17, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(titleSp);
         tvTitle.setTextColor(C_TEXT);
@@ -267,7 +269,7 @@ public final class VirtualKeyStudioModal {
         rightBtns.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView btnClear = makePillAction(ctx, "清空", C_KEY, C_TEXT);
-        TextView btnSave = makePillAction(ctx, "保存", 0xFF2B2F3A, C_SUB);
+        TextView btnSave = makePillAction(ctx, "保存", C_SURFACE, C_SUB);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         svLp.leftMargin = dp(ctx, 8);
         rightBtns.addView(btnClear);
@@ -290,7 +292,7 @@ public final class VirtualKeyStudioModal {
                 if (i > 0) {
                     TextView plus = new TextView(ctx);
                     plus.setText("+");
-                    plus.setTextColor(C_SUB);
+                    plus.setTextColor(C_BLUE);
                     plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
                     plus.setTypeface(null, Typeface.BOLD);
                     plus.setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0);
@@ -300,32 +302,31 @@ public final class VirtualKeyStudioModal {
                 boolean filled = i < comboTokens.size();
                 TextView box = new TextView(ctx);
                 box.setText(filled ? comboLabels.get(i) : "请添加");
-                box.setTextColor(filled ? Color.WHITE : C_SUB);
+                box.setTextColor(filled ? C_ON_GOLD : C_SUB);
                 box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                 box.setTypeface(null, Typeface.BOLD);
                 box.setGravity(Gravity.CENTER);
-                GradientDrawable gd = new GradientDrawable();
-                gd.setCornerRadius(dp(ctx, 8));
                 if (filled) {
-                    gd.setColor(C_BLUE);
-                    gd.setStroke(dp(ctx, 1), 0xFF93C5FD);
-                } else {
-                    gd.setColor(0xFF282D38);
-                    gd.setStroke(dp(ctx, 1.2f), i == comboTokens.size() ? C_BLUE : C_KEY_STR, dp(ctx, 4), dp(ctx, 3));
-                }
-                box.setBackground(gd);
-                if (filled) {
+                    box.setBackground(NovaTheme.makePrimaryGoldButton(ctx, true, 9));
                     box.setOnClickListener(v -> {
                         comboTokens.remove(slotIdx);
                         comboLabels.remove(slotIdx);
                         refreshSlots[0].run();
                     });
+                } else {
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setCornerRadius(dp(ctx, 9));
+                    gd.setColor(C_KEY);
+                    gd.setStroke(dp(ctx, 1.2f), i == comboTokens.size() ? C_CYAN : C_KEY_STR, dp(ctx, 4), dp(ctx, 3));
+                    box.setBackground(gd);
                 }
                 slotRow.addView(box, new LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 40)));
             }
             boolean canSave = comboTokens.size() >= 2;
-            btnSave.setBackground(rounded(ctx, canSave ? C_BLUE : 0xFF2B2F3A, 8, canSave ? 0xFF60A5FA : C_KEY_STR));
-            btnSave.setTextColor(canSave ? Color.WHITE : C_SUB);
+            btnSave.setBackground(canSave
+                    ? NovaTheme.makePrimaryGoldButton(ctx, true, 9)
+                    : rounded(ctx, C_KEY, 9, C_KEY_STR));
+            btnSave.setTextColor(canSave ? C_ON_GOLD : C_SUB);
         };
         refreshSlots[0].run();
 
@@ -412,7 +413,7 @@ public final class VirtualKeyStudioModal {
     public static View buildCam3dSettings(Context ctx, final Cam3dConfig cfg, final OnCam3dChanged onChanged, Runnable onClose) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xF51A1D24);
+        root.setBackgroundColor(C_BG);
         root.setClickable(true);
 
         FrameLayout topBar = new FrameLayout(ctx);
@@ -423,7 +424,7 @@ public final class VirtualKeyStudioModal {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText("视角控制");
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(C_GOLD_BRIGHT);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         topBar.addView(tvTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -589,7 +590,7 @@ public final class VirtualKeyStudioModal {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText("⚡ 可视化宏按键编排");
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(C_GOLD_BRIGHT);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         topBar.addView(tvTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -597,7 +598,7 @@ public final class VirtualKeyStudioModal {
         LinearLayout topRight = new LinearLayout(ctx);
         topRight.setOrientation(LinearLayout.HORIZONTAL);
         TextView btnClear = makePillAction(ctx, "清空", C_KEY, C_TEXT);
-        TextView btnSave = makePillAction(ctx, "保存宏", C_BLUE, Color.WHITE);
+        TextView btnSave = makeGoldAction(ctx, "保存宏");
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         svLp.leftMargin = dp(ctx, 8);
         topRight.addView(btnClear);
@@ -625,13 +626,13 @@ public final class VirtualKeyStudioModal {
         etName.setTextColor(C_TEXT);
         etName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         etName.setSingleLine(true);
-        etName.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+        etName.setBackground(NovaTheme.makeInputBox(ctx, true, 9));
         etName.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
         metaRow.addView(etName, new LinearLayout.LayoutParams(dp(ctx, 135), dp(ctx, 36)));
 
         LinearLayout loopSeg = new LinearLayout(ctx);
         loopSeg.setOrientation(LinearLayout.HORIZONTAL);
-        loopSeg.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+        loopSeg.setBackground(rounded(ctx, C_SURFACE, 9, C_KEY_STR));
         loopSeg.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
         final TextView[] loopBtns = new TextView[3];
         String[] loopNames = { "单次执行", "长按循环", "开关循环" };
@@ -657,7 +658,7 @@ public final class VirtualKeyStudioModal {
         leftCol.addView(metaRow);
 
         ScrollView stepScroll = new ScrollView(ctx);
-        stepScroll.setBackground(rounded(ctx, C_SURFACE, 10, C_DIV));
+        stepScroll.setBackground(rounded(ctx, C_SURFACE, 12, C_DIV));
         final LinearLayout stepList = new LinearLayout(ctx);
         stepList.setOrientation(LinearLayout.VERTICAL);
         stepList.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
@@ -685,31 +686,31 @@ public final class VirtualKeyStudioModal {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(rounded(ctx, C_CARD, 8, C_KEY_STR));
+                row.setBackground(rounded(ctx, C_CARD, 9, C_KEY_STR));
                 row.setPadding(dp(ctx, 8), dp(ctx, 6), dp(ctx, 8), dp(ctx, 6));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rlp.bottomMargin = dp(ctx, 6);
 
                 TextView idxTv = new TextView(ctx);
                 idxTv.setText(String.valueOf(i + 1));
-                idxTv.setTextColor(C_SUB);
+                idxTv.setTextColor(C_BLUE);
                 idxTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                 idxTv.setGravity(Gravity.CENTER);
                 row.addView(idxTv, new LinearLayout.LayoutParams(dp(ctx, 20), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-                // Kind pill (tap to cycle CLICK / DOWN / UP for key steps)
                 String kindTxt;
                 int kindCol;
+                int kindFg = Color.WHITE;
                 if (VirtualButtonConfig.STEP_WAIT.equals(st.kind)) {
-                    kindTxt = "⏱ 停顿"; kindCol = 0xFF0F766E;
+                    kindTxt = "⏱ 停顿"; kindCol = 0x263FE3C5; kindFg = C_CYAN;
                 } else if (VirtualButtonConfig.STEP_DOWN.equals(st.kind)) {
-                    kindTxt = "⬇ 按下"; kindCol = 0xFF7C3AED;
+                    kindTxt = "⬇ 按下"; kindCol = 0x2EA58BF5; kindFg = C_PURPLE;
                 } else if (VirtualButtonConfig.STEP_UP.equals(st.kind)) {
-                    kindTxt = "⬆ 松开"; kindCol = 0xFF475569;
+                    kindTxt = "⬆ 松开"; kindCol = 0xFF283042; kindFg = C_TEXT;
                 } else {
-                    kindTxt = "◉ 点击"; kindCol = C_BLUE;
+                    kindTxt = "◉ 点击"; kindCol = C_BLUE; kindFg = C_ON_GOLD;
                 }
-                TextView kindBtn = makePillAction(ctx, kindTxt, kindCol, Color.WHITE);
+                TextView kindBtn = makePillAction(ctx, kindTxt, kindCol, kindFg);
                 if (!VirtualButtonConfig.STEP_WAIT.equals(st.kind)) {
                     kindBtn.setOnClickListener(v -> {
                         if (VirtualButtonConfig.STEP_CLICK.equals(st.kind)) st.kind = VirtualButtonConfig.STEP_DOWN;
@@ -754,7 +755,7 @@ public final class VirtualKeyStudioModal {
                     });
                     addLeftMargin(row, bUp, dp(ctx, 4));
                 }
-                TextView bDel = makeMiniStepBtn(ctx, "✕", 0xFF3F1D24, C_DANGER);
+                TextView bDel = makeMiniStepBtn(ctx, "✕", 0x36FF453A, C_DANGER);
                 bDel.setOnClickListener(v -> {
                     steps.remove(idx);
                     refreshSteps[0].run();
@@ -894,12 +895,12 @@ public final class VirtualKeyStudioModal {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(isWheel ? "☸ 轮盘功能夹配置 (最多6键 · 按住滑动触发)" : "☰ 列表功能夹配置 (最多10键 · 展开2×5面板)");
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(C_GOLD_BRIGHT);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         topBar.addView(tvTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        TextView btnSave = makePillAction(ctx, "保存功能夹", C_BLUE, Color.WHITE);
+        TextView btnSave = makeGoldAction(ctx, "保存功能夹");
         topBar.addView(btnSave, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
         root.addView(topBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 44)));
 
@@ -918,7 +919,7 @@ public final class VirtualKeyStudioModal {
         etName.setTextColor(C_TEXT);
         etName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         etName.setSingleLine(true);
-        etName.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+        etName.setBackground(NovaTheme.makeInputBox(ctx, true, 9));
         etName.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
         bar.addView(etName, new LinearLayout.LayoutParams(dp(ctx, 150), dp(ctx, 36)));
 
@@ -928,14 +929,14 @@ public final class VirtualKeyStudioModal {
         tvCount.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
         bar.addView(tvCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView btnAddKey = makePillAction(ctx, "+ 添加单键", C_BLUE, Color.WHITE);
-        TextView btnAddCombo = makePillAction(ctx, "+ 添加组合键", C_PURPLE, Color.WHITE);
+        TextView btnAddKey = makeGoldAction(ctx, "+ 添加单键");
+        TextView btnAddCombo = makePillAction(ctx, "+ 添加组合键", 0x2EA58BF5, C_PURPLE);
         bar.addView(btnAddKey);
         addLeftMargin(bar, btnAddCombo, dp(ctx, 8));
         body.addView(bar);
 
         ScrollView sv = new ScrollView(ctx);
-        sv.setBackground(rounded(ctx, C_SURFACE, 10, C_DIV));
+        sv.setBackground(rounded(ctx, C_SURFACE, 12, C_DIV));
         final LinearLayout listBox = new LinearLayout(ctx);
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
@@ -965,14 +966,14 @@ public final class VirtualKeyStudioModal {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(rounded(ctx, C_CARD, 8, C_KEY_STR));
+                row.setBackground(rounded(ctx, C_CARD, 9, C_KEY_STR));
                 row.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rlp.bottomMargin = dp(ctx, 6);
 
                 TextView num = new TextView(ctx);
                 num.setText((i + 1) + ".");
-                num.setTextColor(C_SUB);
+                num.setTextColor(C_BLUE);
                 num.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                 row.addView(num, new LinearLayout.LayoutParams(dp(ctx, 24), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -981,7 +982,7 @@ public final class VirtualKeyStudioModal {
                 etLbl.setTextColor(C_TEXT);
                 etLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                 etLbl.setSingleLine(true);
-                etLbl.setBackground(rounded(ctx, C_SURFACE, 6, C_KEY_STR));
+                etLbl.setBackground(NovaTheme.makeInputBox(ctx, true, 7));
                 etLbl.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4));
                 etLbl.addTextChangedListener(new TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -992,15 +993,17 @@ public final class VirtualKeyStudioModal {
 
                 TextView tvAct = new TextView(ctx);
                 tvAct.setText(si.type + " · " + si.action);
-                tvAct.setTextColor(0xFF93C5FD);
+                tvAct.setTextColor(C_CYAN);
                 tvAct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                 tvAct.setPadding(dp(ctx, 10), 0, dp(ctx, 8), 0);
                 row.addView(tvAct, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 if (!isWheel) {
+                    boolean isToggle = si.triggerMode == VirtualButtonConfig.TRIGGER_TOGGLE;
                     TextView btnMode = makeMiniStepBtn(ctx,
-                            si.triggerMode == VirtualButtonConfig.TRIGGER_TOGGLE ? "锁定模式" : "按住模式",
-                            si.triggerMode == VirtualButtonConfig.TRIGGER_TOGGLE ? C_CYAN : C_KEY, Color.WHITE);
+                            isToggle ? "锁定模式" : "按住模式",
+                            isToggle ? 0x283FE3C5 : C_KEY,
+                            isToggle ? C_CYAN : C_TEXT);
                     btnMode.setOnClickListener(v -> {
                         si.triggerMode = si.triggerMode == VirtualButtonConfig.TRIGGER_TOGGLE
                                 ? VirtualButtonConfig.TRIGGER_NORMAL : VirtualButtonConfig.TRIGGER_TOGGLE;
@@ -1009,7 +1012,7 @@ public final class VirtualKeyStudioModal {
                     row.addView(btnMode);
                 }
 
-                TextView bDel = makeMiniStepBtn(ctx, "删除", 0xFF3F1D24, C_DANGER);
+                TextView bDel = makeMiniStepBtn(ctx, "删除", 0x36FF453A, C_DANGER);
                 bDel.setOnClickListener(v -> {
                     list.remove(idx);
                     refresh[0].run();
@@ -1061,7 +1064,7 @@ public final class VirtualKeyStudioModal {
         return overlayWrap;
     }
 
-    // ==================== 6. DARK PRO SINGLE-BUTTON PROPERTY INSPECTOR ====================
+    // ==================== 6. OBSIDIAN KINETIC SINGLE-BUTTON PROPERTY INSPECTOR ====================
 
     public static View buildPropertyInspector(
             final Context ctx,
@@ -1075,14 +1078,14 @@ public final class VirtualKeyStudioModal {
             final Runnable onClose) {
 
         FrameLayout backdrop = new FrameLayout(ctx);
-        backdrop.setBackgroundColor(0x66000000);
+        backdrop.setBackgroundColor(0x70000000);
         backdrop.setClickable(true);
         backdrop.setOnClickListener(v -> onClose.run());
 
-        // Right-docked sleek inspector sheet (360dp wide) so user sees live button preview on the left!
+        // Right-docked sleek inspector sheet (360dp wide) so user sees live button preview on the left
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(rounded(ctx, 0xF7161A24, 14, C_STROKE_LIGHT));
+        sheet.setBackground(NovaTheme.makeStreamDrawer(ctx, 18));
         sheet.setClickable(true);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(dp(ctx, 360), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
         slp.setMargins(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10));
@@ -1096,11 +1099,11 @@ public final class VirtualKeyStudioModal {
         hdr.setBackgroundColor(C_TOPBAR);
         TextView title = new TextView(ctx);
         title.setText("⚙ 按键属性 · " + item.label);
-        title.setTextColor(C_TEXT);
+        title.setTextColor(C_GOLD_BRIGHT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         title.setTypeface(null, Typeface.BOLD);
         hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView btnDone = makePillAction(ctx, "完成", C_BLUE, Color.WHITE);
+        TextView btnDone = makeGoldAction(ctx, "完成");
         btnDone.setOnClickListener(v -> onClose.run());
         hdr.addView(btnDone);
         sheet.addView(hdr);
@@ -1121,7 +1124,7 @@ public final class VirtualKeyStudioModal {
         etLabel.setTextColor(C_TEXT);
         etLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         etLabel.setSingleLine(true);
-        etLabel.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+        etLabel.setBackground(NovaTheme.makeInputBox(ctx, true, 9));
         etLabel.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
         etLabel.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -1135,15 +1138,15 @@ public final class VirtualKeyStudioModal {
         nameRow.addView(etLabel, new LinearLayout.LayoutParams(0, dp(ctx, 36), 1f));
 
         if (VirtualButtonConfig.TYPE_MACRO.equals(item.type)) {
-            TextView bMacro = makePillAction(ctx, "编排宏步骤", C_PURPLE, Color.WHITE);
+            TextView bMacro = makePillAction(ctx, "编排宏步骤", 0x2EA58BF5, C_PURPLE);
             bMacro.setOnClickListener(v -> onOpenMacroEditor.run());
             addLeftMargin(nameRow, bMacro, dp(ctx, 8));
         } else if (VirtualButtonConfig.TYPE_WHEEL_FOLDER.equals(item.type) || VirtualButtonConfig.TYPE_LIST_FOLDER.equals(item.type)) {
-            TextView bFolder = makePillAction(ctx, "编辑子按键", C_CYAN, Color.WHITE);
+            TextView bFolder = makePillAction(ctx, "编辑子按键", 0x283FE3C5, C_CYAN);
             bFolder.setOnClickListener(v -> onOpenFolderEditor.run());
             addLeftMargin(nameRow, bFolder, dp(ctx, 8));
         } else if (VirtualButtonConfig.TYPE_KEY.equals(item.type) || VirtualButtonConfig.TYPE_MOUSE.equals(item.type)) {
-            TextView bBind = makePillAction(ctx, "重绑按键", C_KEY, 0xFF93C5FD);
+            TextView bBind = makePillAction(ctx, "重绑按键", 0x24E8C684, C_GOLD_BRIGHT);
             bBind.setOnClickListener(v -> onOpenKeyRebind.run());
             addLeftMargin(nameRow, bBind, dp(ctx, 8));
         }
@@ -1167,7 +1170,7 @@ public final class VirtualKeyStudioModal {
         });
         body.addView(sbScale);
 
-        // 3. Individual Opacity Slider (0% .. 100% + Complete Transparency 0% preset!)
+        // 3. Individual Opacity Slider (0% .. 100% + Complete Transparency 0% preset)
         final TextView tvOp = makeMiniLabel(ctx, "单键透明度：" + Math.round(item.opacity * 100) + "%"
                 + (item.opacity <= 0.01f ? "（完全透明）" : ""));
         body.addView(tvOp);
@@ -1191,7 +1194,7 @@ public final class VirtualKeyStudioModal {
         String[] opNames = { "完全透明 0%", "25%", "50%", "100%" };
         for (int i = 0; i < opVals.length; i++) {
             final int ov = opVals[i];
-            TextView ob = makeMiniStepBtn(ctx, opNames[i], ov == 0 ? 0xFF1E3A5F : C_KEY, ov == 0 ? 0xFF60A5FA : C_TEXT);
+            TextView ob = makeMiniStepBtn(ctx, opNames[i], ov == 0 ? 0x243FE3C5 : C_KEY, ov == 0 ? C_CYAN : C_TEXT);
             ob.setOnClickListener(v -> {
                 item.opacity = ov / 100f;
                 sbOp.setProgress(ov);
@@ -1214,7 +1217,7 @@ public final class VirtualKeyStudioModal {
             body.addView(makeMiniLabel(ctx, "触发方式"));
             LinearLayout trigSeg = new LinearLayout(ctx);
             trigSeg.setOrientation(LinearLayout.HORIZONTAL);
-            trigSeg.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+            trigSeg.setBackground(rounded(ctx, C_SURFACE, 9, C_KEY_STR));
             trigSeg.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
             final TextView[] trigBtns = new TextView[4];
             String[] tNames = { "按住", "锁定", "连发", "抬起" };
@@ -1323,7 +1326,7 @@ public final class VirtualKeyStudioModal {
         };
         for (int col : palette) {
             View sw = new View(ctx);
-            sw.setBackground(rounded(ctx, col, 14, col == item.color ? Color.WHITE : C_KEY_STR));
+            sw.setBackground(rounded(ctx, col, 14, col == item.color ? C_GOLD_BRIGHT : C_KEY_STR));
             sw.setOnClickListener(v -> {
                 item.color = col;
                 onLiveUpdate.run();
@@ -1360,11 +1363,11 @@ public final class VirtualKeyStudioModal {
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fLp.topMargin = dp(ctx, 12);
 
-        TextView btnDup = makePillAction(ctx, "❐ 复制按键", 0xFF1E3A5F, 0xFF93C5FD);
+        TextView btnDup = makePillAction(ctx, "❐ 复制按键", 0x24E8C684, C_GOLD_BRIGHT);
         btnDup.setGravity(Gravity.CENTER);
         btnDup.setOnClickListener(v -> onDuplicate.run());
 
-        TextView btnDel = makePillAction(ctx, "🗑 删除按键", 0xFF3F1D24, C_DANGER);
+        TextView btnDel = makePillAction(ctx, "🗑 删除按键", 0x36FF453A, C_DANGER);
         btnDel.setGravity(Gravity.CENTER);
         btnDel.setOnClickListener(v -> onDelete.run());
 
@@ -1380,8 +1383,6 @@ public final class VirtualKeyStudioModal {
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return backdrop;
     }
-
-    private static final int C_STROKE_LIGHT = 0xFF3F4758;
 
     // ==================== VISUAL FULL PC KEYBOARD GRID ====================
 
@@ -1433,7 +1434,7 @@ public final class VirtualKeyStudioModal {
 
         LinearLayout modeSeg = new LinearLayout(ctx);
         modeSeg.setOrientation(LinearLayout.HORIZONTAL);
-        modeSeg.setBackground(rounded(ctx, C_SURFACE, 8, C_KEY_STR));
+        modeSeg.setBackground(rounded(ctx, C_SURFACE, 9, C_KEY_STR));
         modeSeg.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
         final TextView[] rightTabs = new TextView[2];
         final FrameLayout rightBody = new FrameLayout(ctx);
@@ -1600,7 +1601,7 @@ public final class VirtualKeyStudioModal {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(ctx, 20), dp(ctx, 10), dp(ctx, 20), dp(ctx, 16));
 
-        body.addView(makeSectionLabel(ctx, "UU 特色功能夹与宏按键"));
+        body.addView(makeSectionLabel(ctx, "特色功能夹与宏按键"));
         LinearLayout row0 = new LinearLayout(ctx);
         row0.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -1640,7 +1641,7 @@ public final class VirtualKeyStudioModal {
         }
         body.addView(row0);
 
-        body.addView(makeSectionLabel(ctx, "UU 实用系统功能键"));
+        body.addView(makeSectionLabel(ctx, "实用系统功能键"));
         LinearLayout row1 = new LinearLayout(ctx);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         TextView tHide = makeTileCard(ctx, "👁 一键隐藏", v -> onPick.onPicked(new ControlItem(
@@ -1700,7 +1701,7 @@ public final class VirtualKeyStudioModal {
     private static TextView makeMiniLabel(Context ctx, String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextColor(C_SUB);
+        tv.setTextColor(C_BLUE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
@@ -1715,7 +1716,8 @@ public final class VirtualKeyStudioModal {
         b.setTypeface(null, Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
-        b.setBackground(rounded(ctx, bg, 6, 0));
+        b.setBackground(rounded(ctx, bg, 7, 0));
+        NovaTheme.attachSpring(b, 0.94f);
         return b;
     }
 
@@ -1750,9 +1752,9 @@ public final class VirtualKeyStudioModal {
 
         TextView valTv = new TextView(ctx);
         valTv.setText(String.format(Locale.US, "%.1fx", initVal));
-        valTv.setTextColor(0xFF93C5FD);
+        valTv.setTextColor(C_CYAN);
         valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        valTv.setTypeface(null, Typeface.BOLD);
+        valTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         valTv.setGravity(Gravity.END);
         row.addView(valTv, new LinearLayout.LayoutParams(dp(ctx, 46), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1804,7 +1806,7 @@ public final class VirtualKeyStudioModal {
     private static LinearLayout makeDarkCard(Context ctx) {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(ctx, C_CARD, 12, C_DIV));
+        card.setBackground(rounded(ctx, C_CARD, 14, C_DIV));
         card.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(ctx, 10);
@@ -1815,7 +1817,7 @@ public final class VirtualKeyStudioModal {
     private static TextView makeSectionLabel(Context ctx, String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextColor(C_SUB);
+        tv.setTextColor(C_BLUE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setPadding(dp(ctx, 4), dp(ctx, 6), 0, dp(ctx, 6));
@@ -1835,9 +1837,10 @@ public final class VirtualKeyStudioModal {
     private static TextView makeBackButton(Context ctx, Runnable onClose) {
         TextView b = new TextView(ctx);
         b.setText("‹");
-        b.setTextColor(C_TEXT);
+        b.setTextColor(C_GOLD_BRIGHT);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
         b.setGravity(Gravity.CENTER);
+        NovaTheme.attachSpring(b, 0.90f);
         b.setOnClickListener(v -> onClose.run());
         return b;
     }
@@ -1849,7 +1852,20 @@ public final class VirtualKeyStudioModal {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         b.setTypeface(null, Typeface.BOLD);
         b.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
-        b.setBackground(rounded(ctx, bg, 8, 0));
+        b.setBackground(rounded(ctx, bg, 9, 0));
+        NovaTheme.attachSpring(b, 0.94f);
+        return b;
+    }
+
+    private static TextView makeGoldAction(Context ctx, String label) {
+        TextView b = new TextView(ctx);
+        b.setText(label);
+        b.setTextColor(C_ON_GOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(ctx, 13), dp(ctx, 6), dp(ctx, 13), dp(ctx, 6));
+        b.setBackground(NovaTheme.makePrimaryGoldButton(ctx, true, 9));
+        NovaTheme.attachSpring(b, 0.94f);
         return b;
     }
 
@@ -1860,7 +1876,8 @@ public final class VirtualKeyStudioModal {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, label.length() > 3 ? 10.5f : 12f);
         b.setTypeface(null, Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(rounded(ctx, C_KEY, 7, C_KEY_STR));
+        b.setBackground(rounded(ctx, C_KEY, 8, C_KEY_STR));
+        NovaTheme.attachSpring(b, 0.94f);
         b.setOnClickListener(v -> onTap.run());
         return b;
     }
@@ -1872,8 +1889,9 @@ public final class VirtualKeyStudioModal {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         b.setTypeface(null, Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(rounded(ctx, C_KEY, 9, C_KEY_STR));
+        b.setBackground(rounded(ctx, C_KEY, 10, C_KEY_STR));
         b.setPadding(dp(ctx, 6), dp(ctx, 4), dp(ctx, 6), dp(ctx, 4));
+        NovaTheme.attachSpring(b, 0.95f);
         b.setOnClickListener(click);
         return b;
     }
@@ -1881,7 +1899,7 @@ public final class VirtualKeyStudioModal {
     private static void selectUnderlineTab(int idx, TextView[] labels, View[] lines, View[] pages) {
         for (int i = 0; i < labels.length; i++) {
             boolean on = i == idx;
-            labels[i].setTextColor(on ? Color.WHITE : C_SUB);
+            labels[i].setTextColor(on ? C_GOLD_BRIGHT : C_SUB);
             lines[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
             pages[i].setVisibility(on ? View.VISIBLE : View.GONE);
         }
@@ -1890,8 +1908,8 @@ public final class VirtualKeyStudioModal {
     private static void highlightSegment(Context ctx, TextView[] btns, int activeIdx) {
         for (int i = 0; i < btns.length; i++) {
             boolean on = i == activeIdx;
-            btns[i].setTextColor(on ? Color.WHITE : C_SUB);
-            btns[i].setBackground(on ? rounded(ctx, C_BLUE, 7, 0) : null);
+            btns[i].setTextColor(on ? C_ON_GOLD : C_SUB);
+            btns[i].setBackground(on ? NovaTheme.makePrimaryGoldButton(ctx, true, 8) : null);
         }
     }
 

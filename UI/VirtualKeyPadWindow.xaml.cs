@@ -50,7 +50,7 @@ public partial class VirtualKeyPadWindow : Window
     {
         KeypadScale.ScaleX = _scale;
         KeypadScale.ScaleY = _scale;
-        Width = Math.Round(580 * _scale);
+        Width = Math.Round(588 * _scale);
         RootBorder.Opacity = _opacity;
         if (_settings != null)
         {
@@ -256,11 +256,11 @@ public partial class VirtualKeyPadWindow : Window
     private static void UpdateModBtn(System.Windows.Controls.Button btn, bool active)
     {
         btn.Background = new SolidColorBrush(active
-            ? System.Windows.Media.Color.FromRgb(56, 189, 248)
-            : System.Windows.Media.Color.FromRgb(30, 41, 59));
+            ? System.Windows.Media.Color.FromRgb(232, 198, 132)
+            : System.Windows.Media.Color.FromArgb(0xCC, 20, 24, 34));
         btn.Foreground = new SolidColorBrush(active
-            ? System.Windows.Media.Color.FromRgb(15, 23, 42)
-            : System.Windows.Media.Color.FromRgb(248, 250, 252));
+            ? System.Windows.Media.Color.FromRgb(11, 14, 21)
+            : System.Windows.Media.Color.FromRgb(244, 245, 248));
     }
 
     private static ushort ParseHexVk(string hex)

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 1. Scheme Library Modal (1:1 Android VirtualKeySchemeModal.java)
+// MARK: - 1. Scheme Library Modal (Obsidian Kinetic 1:1 with Android VirtualKeySchemeModal.java)
 
 public struct VirtualKeySchemeModalView: View {
     @EnvironmentObject private var store: AppStore
@@ -39,21 +39,23 @@ public struct VirtualKeySchemeModalView: View {
 
     public var body: some View {
         ZStack {
-            Color(red: 0.07, green: 0.082, blue: 0.11).ignoresSafeArea()
+            NovaTheme.canvasColor(dark: true).ignoresSafeArea()
 
             VStack(spacing: 0) {
                 // Top Bar (46pt)
                 HStack(spacing: 10) {
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.white)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundColor(NovaTheme.champagneGoldBright)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(Color.white.opacity(0.10)))
+                            .background(Circle().fill(NovaTheme.accentSoft(dark: true)))
                     }
+                    .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+
                     Text("按键方案库")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                     Spacer()
 
                     Button {
@@ -63,11 +65,16 @@ public struct VirtualKeySchemeModalView: View {
                     } label: {
                         Text("📥 导入分享码")
                             .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(Color(red: 0.14, green: 0.17, blue: 0.24)))
+                            .foregroundColor(NovaTheme.kineticCyan)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6.5)
+                            .background(
+                                Capsule()
+                                    .fill(NovaTheme.cyanSoft(dark: true))
+                                    .overlay(Capsule().strokeBorder(NovaTheme.kineticCyan.opacity(0.45), lineWidth: 0.8))
+                            )
                     }
+                    .buttonStyle(NovaSpringButtonStyle())
 
                     Button {
                         newSchemeName = ""
@@ -75,11 +82,12 @@ public struct VirtualKeySchemeModalView: View {
                     } label: {
                         Text("+ 新建空白")
                             .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
+                            .foregroundColor(NovaTheme.onAccentText(dark: true))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6.5)
                             .background(Capsule().fill(NovaTheme.primaryGradient))
                     }
+                    .buttonStyle(NovaSpringButtonStyle())
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -95,14 +103,20 @@ public struct VirtualKeySchemeModalView: View {
                     .frame(maxWidth: 210)
 
                     HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").foregroundColor(.gray).font(.caption)
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(NovaTheme.champagneGold)
+                            .font(.caption)
                         TextField("搜索游戏或方案名称...", text: $searchQuery)
                             .foregroundColor(.white)
                             .font(.caption)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.106, green: 0.122, blue: 0.16)))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(NovaTheme.inputBg(dark: true))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(NovaTheme.borderColor(dark: true), lineWidth: 0.9))
+                    )
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
@@ -112,16 +126,21 @@ public struct VirtualKeySchemeModalView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(OfficialKeymapPresets.categories, id: \.self) { cat in
+                                let sel = (selectedCategory == cat)
                                 Button {
                                     selectedCategory = cat
                                 } label: {
                                     Text(cat)
                                         .font(.caption.weight(.bold))
-                                        .foregroundColor(selectedCategory == cat ? .white : Color(white: 0.72))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 5)
-                                        .background(Capsule().fill(selectedCategory == cat ? AnyShapeStyle(NovaTheme.primaryGradient) : AnyShapeStyle(Color.white.opacity(0.08))))
+                                        .foregroundColor(sel ? NovaTheme.onAccentText(dark: true) : NovaTheme.textSecondary(dark: true))
+                                        .padding(.horizontal, 13)
+                                        .padding(.vertical, 5.5)
+                                        .background(
+                                            Capsule().fill(sel ? AnyShapeStyle(NovaTheme.primaryGradient) : AnyShapeStyle(NovaTheme.surfaceColor(dark: true)))
+                                                .overlay(Capsule().strokeBorder(sel ? Color.clear : NovaTheme.borderColor(dark: true), lineWidth: 0.8))
+                                        )
                                 }
+                                .buttonStyle(NovaSpringButtonStyle())
                             }
                         }
                         .padding(.horizontal, 14)
@@ -145,14 +164,15 @@ public struct VirtualKeySchemeModalView: View {
                     Spacer()
                     Text(t)
                         .font(.caption.weight(.bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
-                        .background(Capsule().fill(Color.black.opacity(0.86)))
+                        .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.75))
                         .padding(.bottom, 22)
                 }
             }
         }
+        .preferredColorScheme(.dark)
         .alert("导入分享码 (NLK1:)", isPresented: $showImportAlert) {
             TextField("粘贴 NLK1:... 分享码", text: $importText)
             Button("取消", role: .cancel) {}
@@ -192,22 +212,22 @@ public struct VirtualKeySchemeModalView: View {
             HStack(spacing: 6) {
                 Text(scheme.name)
                     .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(isActive ? NovaTheme.champagneGoldBright : NovaTheme.textPrimary(dark: true))
                     .lineLimit(1)
                 Spacer()
                 if isActive {
-                    badge("使用中", color: Color(red: 0.23, green: 0.51, blue: 0.96))
+                    badge("使用中", bg: NovaTheme.champagneGold, fg: NovaTheme.onAccentText(dark: true))
                 } else if scheme.official {
-                    badge("官方", color: Color(red: 0.08, green: 0.72, blue: 0.65))
+                    badge("官方", bg: NovaTheme.cyanSoft(dark: true), fg: NovaTheme.kineticCyan)
                 }
                 if scheme.cam3d.enabled {
-                    badge("3D视角", color: Color(red: 0.55, green: 0.36, blue: 0.96))
+                    badge("3D视角", bg: NovaTheme.violet.opacity(0.24), fg: NovaTheme.violet)
                 }
             }
 
             Text("\(scheme.subtitle.isEmpty ? scheme.category : scheme.subtitle) · \(scheme.items.count) 个按键")
                 .font(.caption2)
-                .foregroundColor(Color(white: 0.65))
+                .foregroundColor(NovaTheme.textSecondary(dark: true))
                 .lineLimit(2)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 6)], alignment: .leading, spacing: 6) {
@@ -220,12 +240,14 @@ public struct VirtualKeySchemeModalView: View {
                 } label: {
                     Text(isActive ? "已启用" : "应用")
                         .font(.caption2.weight(.bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(isActive ? NovaTheme.kineticCyan : NovaTheme.onAccentText(dark: true))
                         .frame(maxWidth: .infinity, minHeight: 28)
-                        .background(Capsule().fill(isActive ? AnyShapeStyle(Color(red: 0.06, green: 0.72, blue: 0.51)) : AnyShapeStyle(NovaTheme.primaryGradient)))
+                        .background(
+                            Capsule().fill(isActive ? AnyShapeStyle(NovaTheme.cyanSoft(dark: true)) : AnyShapeStyle(NovaTheme.primaryGradient))
+                        )
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NovaSpringButtonStyle())
 
                 Button {
                     let applied = scheme.official ? store.applyOfficialScheme(scheme) : scheme
@@ -236,7 +258,7 @@ public struct VirtualKeySchemeModalView: View {
                 } label: {
                     smallActionChip("编辑")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NovaSpringButtonStyle())
 
                 Button {
                     if let code = ShareCodeCodec.exportCode(for: scheme) {
@@ -244,9 +266,9 @@ public struct VirtualKeySchemeModalView: View {
                         showToast("已复制「\(scheme.name)」NLK1 分享码（安卓/iOS互通）")
                     }
                 } label: {
-                    smallActionChip("分享码")
+                    smallActionChip("分享码", accentText: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NovaSpringButtonStyle())
 
                 Button {
                     _ = store.duplicateScheme(scheme)
@@ -254,7 +276,7 @@ public struct VirtualKeySchemeModalView: View {
                 } label: {
                     smallActionChip("复制")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NovaSpringButtonStyle())
 
                 if tabIndex == 0 {
                     Button {
@@ -263,47 +285,53 @@ public struct VirtualKeySchemeModalView: View {
                     } label: {
                         smallActionChip("改名")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NovaSpringButtonStyle())
 
                     Button {
                         store.deleteScheme(id: scheme.id)
                     } label: {
                         Image(systemName: "trash")
                             .font(.caption2)
-                            .foregroundColor(.red.opacity(0.9))
+                            .foregroundColor(NovaTheme.crimson)
                             .frame(maxWidth: .infinity, minHeight: 28)
-                            .background(Capsule().fill(Color.red.opacity(0.16)))
+                            .background(Capsule().fill(NovaTheme.crimson.opacity(0.18)))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NovaSpringButtonStyle())
                 }
             }
         }
-        .padding(11)
+        .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isActive ? Color(red: 0.102, green: 0.176, blue: 0.275) : Color(red: 0.137, green: 0.157, blue: 0.212))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(isActive ? Color(red: 0.23, green: 0.51, blue: 0.96) : Color.white.opacity(0.10), lineWidth: isActive ? 1.5 : 0.8))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(isActive ? Color(red: 0.118, green: 0.133, blue: 0.192) : NovaTheme.surfaceColor(dark: true))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(
+                            isActive ? NovaTheme.champagneGold.opacity(0.75) : NovaTheme.borderColor(dark: true),
+                            lineWidth: isActive ? 1.3 : 0.85
+                        )
+                )
         )
     }
 
-    private func badge(_ text: String, color: Color) -> some View {
+    private func badge(_ text: String, bg: Color, fg: Color) -> some View {
         Text(text)
             .font(.system(size: 9.5, weight: .bold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color))
+            .foregroundColor(fg)
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(bg))
     }
 
-    private func smallActionChip(_ text: String) -> some View {
+    private func smallActionChip(_ text: String, accentText: Bool = false) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
-            .foregroundColor(Color(white: 0.88))
+            .foregroundColor(accentText ? NovaTheme.champagneGoldBright : NovaTheme.textPrimary(dark: true))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 28)
-            .background(Capsule().fill(Color.white.opacity(0.12)))
+            .background(Capsule().fill(accentText ? NovaTheme.accentSoft(dark: true) : Color.white.opacity(0.09)))
             .contentShape(Capsule())
     }
 
@@ -335,10 +363,12 @@ public struct KeyPickerStudioSheet: View {
 
     public var body: some View {
         ZStack {
-            Color(red: 0.075, green: 0.09, blue: 0.125).ignoresSafeArea()
+            NovaTheme.canvasColor(dark: true).ignoresSafeArea()
             VStack(spacing: 10) {
                 HStack {
-                    Text("添加虚拟按键 / 轮盘 / 功能夹").font(.headline).foregroundColor(.white)
+                    Text("添加虚拟按键 / 轮盘 / 功能夹")
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                     Spacer()
                     Picker("", selection: $tab) {
                         Text("主键盘").tag(0)
@@ -349,9 +379,10 @@ public struct KeyPickerStudioSheet: View {
                     .frame(maxWidth: 320)
                     Spacer()
                     Button("关闭") { dismiss() }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(NovaTheme.champagneGoldBright)
+                        .padding(.horizontal, 13).padding(.vertical, 6.5)
+                        .background(Capsule().fill(NovaTheme.accentSoft(dark: true)))
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
@@ -368,12 +399,16 @@ public struct KeyPickerStudioSheet: View {
                                             } label: {
                                                 Text(key.0)
                                                     .font(.system(size: 11, weight: .bold))
-                                                    .foregroundColor(.white)
+                                                    .foregroundColor(NovaTheme.textPrimary(dark: true))
                                                     .frame(minWidth: 32 * key.2, maxWidth: .infinity)
                                                     .frame(height: 36)
-                                                    .background(RoundedRectangle(cornerRadius: 7).fill(Color(red: 0.16, green: 0.20, blue: 0.28)))
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                            .fill(NovaTheme.surfaceColor(dark: true))
+                                                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(NovaTheme.borderColor(dark: true), lineWidth: 0.7))
+                                                    )
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(NovaSpringButtonStyle(scale: 0.94))
                                         }
                                     }
                                 }
@@ -401,26 +436,26 @@ public struct KeyPickerStudioSheet: View {
                 } else if tab == 1 {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("鼠标按键（默认开启边按边瞄）").font(.caption.bold()).foregroundColor(.gray)
+                            Text("鼠标按键（默认开启边按边瞄）").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                                 ForEach([("左键","MOUSE_L"),("双击左键","MOUSE_L_DBL"),("右键","MOUSE_R"),("中键","MOUSE_M"),("侧键 X1","MOUSE_X1"),("侧键 X2","MOUSE_X2"),("滚轮↑","WHEEL_UP"),("滚轮↓","WHEEL_DOWN")], id: \.1) { m in
-                                    studioTile(m.0, color: 0xCC0284C7) {
+                                    studioTile(m.0, accent: NovaTheme.kineticCyan) {
                                         addAndDismiss(ControlItem(type: VirtualControlType.mouse, label: m.0, action: m.1, xPct: 0.5, yPct: 0.5, widthDp: 60, heightDp: 60, color: 0xCC1E2634, round: true, aimOnDrag: true))
                                     }
                                 }
                             }
-                            Text("虚拟轮盘 / 视角区 / 滚条").font(.caption.bold()).foregroundColor(.gray)
+                            Text("虚拟轮盘 / 视角区 / 滚条").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                                studioTile("🕹 WASD 轮盘", color: 0xCC2563EB) {
+                                studioTile("🕹 WASD 轮盘", accent: NovaTheme.champagneGold) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.wasd, label: "WASD", action: "WASD", xPct: 0.16, yPct: 0.70, widthDp: 148, heightDp: 148, color: 0x99141923, round: true, sprintLock: true))
                                 }
-                                studioTile("🕹 方向键轮盘", color: 0xCC2563EB) {
+                                studioTile("🕹 方向键轮盘", accent: NovaTheme.champagneGold) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.wasd, label: "方向键", action: "ARROWS", xPct: 0.16, yPct: 0.70, widthDp: 148, heightDp: 148, color: 0x99141923, round: true))
                                 }
-                                studioTile("↕ 滚轮滑条", color: 0xCC0D9488) {
+                                studioTile("↕ 滚轮滑条", accent: NovaTheme.kineticCyan) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.scrollBar, label: "滚轮", action: "SCROLL", xPct: 0.94, yPct: 0.45, widthDp: 38, heightDp: 130, color: 0xAA1E2634))
                                 }
-                                studioTile("🎥 视角滑动区", color: 0xCC0D9488) {
+                                studioTile("🎥 视角滑动区", accent: NovaTheme.kineticCyan) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.lookPad, label: "视角滑动区", action: "CAMERA_MOUSE", xPct: 0.72, yPct: 0.50, widthDp: 240, heightDp: 170, color: 0x2214B8A6))
                                 }
                             }
@@ -430,46 +465,46 @@ public struct KeyPickerStudioSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("功能夹与宏按键").font(.caption.bold()).foregroundColor(.gray)
+                            Text("功能夹与宏按键").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                                studioTile("☸ 轮盘功能夹", color: 0xCC2563EB) {
+                                studioTile("☸ 轮盘功能夹", accent: NovaTheme.champagneGold) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.wheelFolder, label: "轮盘夹", action: "WHEEL", xPct: 0.10, yPct: 0.30, widthDp: 56, heightDp: 56, color: 0xCC2563EB, round: true, subItems: [
                                         FolderSubItem(label: "地图 M", action: "M"), FolderSubItem(label: "背包 B", action: "B"),
                                         FolderSubItem(label: "任务 J", action: "J"), FolderSubItem(label: "菜单", action: "ESC")
                                     ]))
                                 }
-                                studioTile("☰ 列表功能夹", color: 0xCC2563EB) {
+                                studioTile("☰ 列表功能夹", accent: NovaTheme.champagneGold) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.listFolder, label: "列表夹", action: "LIST", xPct: 0.10, yPct: 0.30, widthDp: 68, heightDp: 38, color: 0xCC2563EB, subItems: [
                                         FolderSubItem(label: "F1", action: "F1"), FolderSubItem(label: "F2", action: "F2"),
                                         FolderSubItem(label: "F3", action: "F3"), FolderSubItem(label: "F4", action: "F4")
                                     ]))
                                 }
-                                studioTile("⚡ 宏按键", color: 0xCC6D28D9) {
+                                studioTile("⚡ 宏按键", accent: NovaTheme.violet) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.macro, label: "⚡连招宏", action: "E,WAIT:150,Q", xPct: 0.78, yPct: 0.45, widthDp: 66, heightDp: 38, color: 0xCC6D28D9, macroSteps: [
                                         MacroStep(kind: "CLICK", token: "E", label: "E", ms: 70),
                                         MacroStep(kind: "WAIT", ms: 150),
                                         MacroStep(kind: "CLICK", token: "Q", label: "Q", ms: 80)
                                     ]))
                                 }
-                                studioTile("🎯 屏幕定点点击", color: 0xCC0D9488) {
+                                studioTile("🎯 屏幕定点点击", accent: NovaTheme.kineticCyan) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.screenTap, label: "定点", action: "MOUSE_L", xPct: 0.5, yPct: 0.5, widthDp: 50, heightDp: 50, color: 0xCC0D9488, round: true))
                                 }
                             }
-                            Text("系统功能键").font(.caption.bold()).foregroundColor(.gray)
+                            Text("系统功能键").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                                studioTile("👁 一键隐藏", color: 0xCC334155) {
+                                studioTile("👁 一键隐藏", accent: NovaTheme.textSecondary(dark: true)) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.funcKey, label: "隐键", action: VirtualControlType.funcHideAll, xPct: 0.16, yPct: 0.22, widthDp: 46, heightDp: 34, color: 0x991E2634))
                                 }
-                                studioTile("🔍 放大镜(2x)", color: 0xCC0D9488) {
+                                studioTile("🔍 放大镜(2x)", accent: NovaTheme.kineticCyan) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.funcKey, label: "🔍放大", action: VirtualControlType.funcMagnifier, xPct: 0.22, yPct: 0.55, widthDp: 60, heightDp: 36, color: 0xCC0D9488))
                                 }
-                                studioTile("🖱 右键模式", color: 0xCC0284C7) {
+                                studioTile("🖱 右键模式", accent: NovaTheme.champagneGold) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.funcKey, label: "右键模式", action: VirtualControlType.funcRightClick, xPct: 0.10, yPct: 0.55, widthDp: 68, heightDp: 36, color: 0xCC0284C7, toggleMode: true))
                                 }
-                                studioTile("⌨ 键盘输入", color: 0xCC334155) {
+                                studioTile("⌨ 键盘输入", accent: NovaTheme.textSecondary(dark: true)) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.funcKey, label: "⌨输入法", action: VirtualControlType.funcKeyboard, xPct: 0.30, yPct: 0.55, widthDp: 62, heightDp: 36))
                                 }
-                                studioTile("⇄ Alt+Tab", color: 0xCC0F766E) {
+                                studioTile("⇄ Alt+Tab", accent: NovaTheme.kineticCyan) {
                                     addAndDismiss(ControlItem(type: VirtualControlType.combo, label: "切窗", action: "ALT,TAB", xPct: 0.5, yPct: 0.5, widthDp: 58, heightDp: 38, color: 0xCC0F766E))
                                 }
                             }
@@ -480,6 +515,7 @@ public struct KeyPickerStudioSheet: View {
                 Spacer(minLength: 4)
             }
         }
+        .preferredColorScheme(.dark)
     }
 
     private func gridButtons(_ keys: [(String, String)], cols: Int) -> some View {
@@ -493,24 +529,34 @@ public struct KeyPickerStudioSheet: View {
                     } label: {
                         Text(keys[i].0)
                             .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(NovaTheme.textPrimary(dark: true))
                             .frame(maxWidth: .infinity).frame(height: 32)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.16, green: 0.20, blue: 0.28)))
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(NovaTheme.surfaceColor(dark: true))
+                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(NovaTheme.borderColor(dark: true), lineWidth: 0.7))
+                            )
                     }
+                    .buttonStyle(NovaSpringButtonStyle(scale: 0.94))
                 }
             }
         }
     }
 
-    private func studioTile(_ title: String, color: UInt32, action: @escaping () -> Void) -> some View {
+    private func studioTile(_ title: String, accent: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.caption.weight(.bold))
-                .foregroundColor(.white)
+                .foregroundColor(NovaTheme.textPrimary(dark: true))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(RoundedRectangle(cornerRadius: 11).fill(NovaTheme.color(fromArgb: color)))
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(NovaTheme.surfaceColor(dark: true))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(accent.opacity(0.45), lineWidth: 1.0))
+                )
         }
+        .buttonStyle(NovaSpringButtonStyle(scale: 0.95))
     }
 
     private func addAndDismiss(_ item: ControlItem) {
@@ -536,40 +582,52 @@ public struct ComboBuilderSheet: View {
 
     public var body: some View {
         ZStack {
-            Color(red: 0.075, green: 0.09, blue: 0.125).ignoresSafeArea()
+            NovaTheme.canvasColor(dark: true).ignoresSafeArea()
             VStack(spacing: 12) {
                 HStack {
-                    Button("关闭") { dismiss() }.foregroundColor(.gray)
+                    Button("关闭") { dismiss() }
+                        .foregroundColor(NovaTheme.textSecondary(dark: true))
                     Spacer()
-                    Text("添加 2~4 个按键作为同时触发组合键").font(.subheadline.bold()).foregroundColor(.white)
+                    Text("添加 2~4 个按键作为同时触发组合键")
+                        .font(.subheadline.bold())
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                     Spacer()
-                    Button("清空") { slots.removeAll() }.foregroundColor(.orange)
-                    Button("保存") {
+                    Button("清空") { slots.removeAll() }
+                        .foregroundColor(NovaTheme.amber)
+                    Button {
                         let lbl = slots.map(\.0).joined(separator: "+")
                         let act = slots.map(\.1).joined(separator: ",")
                         onSave(ControlItem(type: VirtualControlType.combo, label: lbl, action: act, xPct: 0.5, yPct: 0.5, widthDp: 68, heightDp: 42, color: 0xCC2563EB))
                         dismiss()
+                    } label: {
+                        Text("保存")
+                            .font(.caption.bold())
+                            .foregroundColor(slots.count >= 2 ? NovaTheme.onAccentText(dark: true) : NovaTheme.textSecondary(dark: true))
+                            .padding(.horizontal, 14).padding(.vertical, 6.5)
+                            .background(Capsule().fill(slots.count >= 2 ? AnyShapeStyle(NovaTheme.primaryGradient) : AnyShapeStyle(NovaTheme.surfaceColor(dark: true))))
                     }
                     .disabled(slots.count < 2)
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(.horizontal, 14).padding(.top, 10)
 
                 HStack(spacing: 8) {
                     ForEach(0..<4, id: \.self) { i in
-                        if i > 0 { Text("+").foregroundColor(.gray).bold() }
+                        if i > 0 { Text("+").foregroundColor(NovaTheme.champagneGold).bold() }
                         if i < slots.count {
                             Button { slots.remove(at: i) } label: {
                                 Text("\(slots[i].0) ✕")
-                                    .font(.caption.bold()).foregroundColor(.white)
+                                    .font(.caption.bold())
+                                    .foregroundColor(NovaTheme.onAccentText(dark: true))
                                     .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(RoundedRectangle(cornerRadius: 9).fill(NovaTheme.accent))
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(NovaTheme.primaryGradient))
                             }
+                            .buttonStyle(NovaSpringButtonStyle())
                         } else {
                             Text(i == slots.count ? "请添加" : "空槽")
-                                .font(.caption).foregroundColor(.gray)
+                                .font(.caption)
+                                .foregroundColor(i == slots.count ? NovaTheme.kineticCyan : NovaTheme.textSecondary(dark: true))
                                 .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(RoundedRectangle(cornerRadius: 9).stroke(i == slots.count ? NovaTheme.cyan : Color.gray.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4])))
+                                .background(RoundedRectangle(cornerRadius: 10).stroke(i == slots.count ? NovaTheme.kineticCyan : NovaTheme.borderColor(dark: true), style: StrokeStyle(lineWidth: 1.2, dash: [4])))
                         }
                     }
                 }
@@ -580,16 +638,23 @@ public struct ComboBuilderSheet: View {
                             if slots.count < 4 { slots.append(tk) }
                         } label: {
                             Text(tk.0)
-                                .font(.caption.bold()).foregroundColor(.white)
+                                .font(.caption.bold())
+                                .foregroundColor(NovaTheme.textPrimary(dark: true))
                                 .frame(maxWidth: .infinity).frame(height: 36)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.16, green: 0.20, blue: 0.28)))
+                                .background(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(NovaTheme.surfaceColor(dark: true))
+                                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(NovaTheme.borderColor(dark: true), lineWidth: 0.8))
+                                )
                         }
+                        .buttonStyle(NovaSpringButtonStyle(scale: 0.94))
                     }
                 }
                 .padding(.horizontal, 14)
                 Spacer()
             }
         }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -630,12 +695,17 @@ public struct Cam3dConfigSheet: View {
                     Toggle("锁视角时禁用背景点击触发左键", isOn: $cam3d.disableBgClick)
                 }
             }
+            .tint(NovaTheme.champagneGold)
             .navigationTitle("3D 视角控制")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                        .foregroundColor(NovaTheme.champagneGoldBright)
+                }
             }
         }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -674,7 +744,7 @@ public struct MacroBuilderSheet: View {
                     List {
                         ForEach(Array(stepsBinding.enumerated()), id: \.offset) { idx, st in
                             HStack(spacing: 8) {
-                                Text("\(idx + 1).").font(.caption.monospaced()).foregroundColor(.secondary)
+                                Text("\(idx + 1).").font(.caption.monospaced()).foregroundColor(NovaTheme.champagneGold)
                                 Button(st.kind == "WAIT" ? "⏱ 停顿" : (st.kind == "DOWN" ? "⬇ 按下" : (st.kind == "UP" ? "⬆ 松开" : "◉ 点击"))) {
                                     if st.kind != "WAIT" {
                                         var arr = stepsBinding
@@ -692,7 +762,7 @@ public struct MacroBuilderSheet: View {
                                 Button("+50") { adjustMs(idx, 50) }.buttonStyle(.bordered).controlSize(.mini)
                                 Button {
                                     var arr = stepsBinding; arr.remove(at: idx); item.macroSteps = arr
-                                } label: { Image(systemName: "trash").foregroundColor(.red) }
+                                } label: { Image(systemName: "trash").foregroundColor(NovaTheme.crimson) }
                                 .buttonStyle(.plain)
                             }
                         }
@@ -703,7 +773,7 @@ public struct MacroBuilderSheet: View {
                 // Right: Quick Adds + 4 Popular Templates
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("添加按键步骤").font(.caption.bold()).foregroundColor(.secondary)
+                        Text("添加按键步骤").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                         HStack {
                             TextField("键名(如 E/MOUSE_L)", text: $newToken)
                                 .textFieldStyle(.roundedBorder)
@@ -715,7 +785,7 @@ public struct MacroBuilderSheet: View {
                             }.buttonStyle(.borderedProminent)
                         }
 
-                        Text("快捷延时").font(.caption.bold()).foregroundColor(.secondary)
+                        Text("快捷延时").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                         HStack(spacing: 6) {
                             ForEach([50, 100, 200, 500], id: \.self) { ms in
                                 Button("+\(ms)ms") {
@@ -725,7 +795,7 @@ public struct MacroBuilderSheet: View {
                         }
 
                         Divider()
-                        Text("热门游戏一键模板").font(.caption.bold()).foregroundColor(.secondary)
+                        Text("热门游戏一键模板").font(.caption.bold()).foregroundColor(NovaTheme.champagneGold)
                         templateBtn("⚡ 原神切2号开大") {
                             item.label = "⚡切2开大"; item.macroLoopMode = 0
                             item.macroSteps = [MacroStep(kind: "CLICK", token: "2", label: "切2", ms: 60), MacroStep(kind: "WAIT", ms: 180), MacroStep(kind: "CLICK", token: "Q", label: "大招Q", ms: 80)]
@@ -748,15 +818,19 @@ public struct MacroBuilderSheet: View {
                 .frame(width: 240)
             }
             .padding(12)
+            .tint(NovaTheme.champagneGold)
             .navigationTitle("可视化宏编排")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存宏") { onSave(item); dismiss() }.bold()
+                    Button("保存宏") { onSave(item); dismiss() }
+                        .bold()
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                 }
             }
         }
+        .preferredColorScheme(.dark)
     }
 
     private func adjustMs(_ idx: Int, _ delta: Int) {
@@ -790,31 +864,38 @@ public struct ButtonPropertyInspectorView: View {
 
     public var body: some View {
         HStack {
-            Color.black.opacity(0.40)
+            Color.black.opacity(0.45)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onClose)
 
             VStack(spacing: 0) {
                 HStack {
                     Text("按键属性 · \(item.type)")
-                        .font(.subheadline.bold()).foregroundColor(.white)
+                        .font(.subheadline.bold())
+                        .foregroundColor(NovaTheme.champagneGoldBright)
                     Spacer()
                     Button("完成", action: onClose)
-                        .font(.caption.bold()).foregroundColor(NovaTheme.cyan)
+                        .font(.caption.bold())
+                        .foregroundColor(NovaTheme.onAccentText(dark: true))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Capsule().fill(NovaTheme.primaryGradient))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Color.white.opacity(0.06))
+                .background(NovaTheme.subSurfaceColor(dark: true))
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         // Display Label + Action
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("显示名称 / 绑定键值").font(.caption).foregroundColor(.gray)
+                            Text("显示名称 / 绑定键值").font(.caption).foregroundColor(NovaTheme.textSecondary(dark: true))
                             HStack {
                                 TextField("按键名", text: $item.label)
                                     .textFieldStyle(.roundedBorder)
                                 if item.type == VirtualControlType.macro {
-                                    Button("编排宏步骤", action: onOpenMacroEditor).buttonStyle(.borderedProminent).controlSize(.small)
+                                    Button("编排宏步骤", action: onOpenMacroEditor)
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(NovaTheme.violet)
+                                        .controlSize(.small)
                                 } else if item.type == VirtualControlType.key || item.type == VirtualControlType.mouse {
                                     TextField("键值", text: $item.action)
                                         .textFieldStyle(.roundedBorder)
@@ -828,27 +909,29 @@ public struct ButtonPropertyInspectorView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("单独缩放：\(Int(item.scale * 100))%").font(.caption).foregroundColor(.white)
                             Slider(value: Binding(get: { Double(item.scale) }, set: { item.scale = Float($0) }), in: 0.5...2.2, step: 0.05)
-                                .tint(NovaTheme.cyan)
+                                .tint(NovaTheme.champagneGold)
                         }
 
                         // Opacity + Quick Presets (0% Invisible!)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("单独透明度：\(Int(item.opacity * 100))%\(item.isInvisibleInPlay ? "（实战完全隐形）" : "")").font(.caption).foregroundColor(.white)
                             Slider(value: Binding(get: { Double(item.opacity) }, set: { item.opacity = Float($0) }), in: 0.0...1.0, step: 0.05)
-                                .tint(NovaTheme.cyan)
+                                .tint(NovaTheme.kineticCyan)
                             HStack(spacing: 6) {
                                 ForEach([(0.0, "隐形 0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.0) { p in
+                                    let on = abs(Double(item.opacity) - p.0) < 0.04
                                     Button(p.1) { item.opacity = Float(p.0) }
-                                        .font(.caption2.bold()).foregroundColor(.white)
-                                        .padding(.horizontal, 8).padding(.vertical, 4)
-                                        .background(Capsule().fill(abs(Double(item.opacity) - p.0) < 0.04 ? NovaTheme.accent : Color.white.opacity(0.12)))
+                                        .font(.caption2.bold())
+                                        .foregroundColor(on ? NovaTheme.onAccentText(dark: true) : .white)
+                                        .padding(.horizontal, 9).padding(.vertical, 4.5)
+                                        .background(Capsule().fill(on ? AnyShapeStyle(NovaTheme.primaryGradient) : AnyShapeStyle(Color.white.opacity(0.10))))
                                 }
                             }
                         }
 
                         if isButtonLike {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("触发方式").font(.caption).foregroundColor(.gray)
+                                Text("触发方式").font(.caption).foregroundColor(NovaTheme.textSecondary(dark: true))
                                 Picker("", selection: Binding(get: { item.triggerMode }, set: { item.triggerMode = $0; item.toggleMode = ($0 == 1) })) {
                                     Text("按住").tag(0)
                                     Text("锁定").tag(1)
@@ -860,6 +943,7 @@ public struct ButtonPropertyInspectorView: View {
                                 if item.triggerMode == VirtualControlType.triggerRapidFire {
                                     Text("连发频率：\(item.rapidRateHz) 次/秒").font(.caption).foregroundColor(.white)
                                     Slider(value: Binding(get: { Double(item.rapidRateHz) }, set: { item.rapidRateHz = Int($0) }), in: 2...20, step: 1)
+                                        .tint(NovaTheme.champagneGold)
                                 }
 
                                 Toggle("按住移动鼠标视角（边按边瞄准）", isOn: $item.aimOnDrag)
@@ -880,6 +964,7 @@ public struct ButtonPropertyInspectorView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(String(format: "拖拽/滚动灵敏度：%.1fx", item.sensitivity)).font(.caption).foregroundColor(.white)
                                 Slider(value: Binding(get: { Double(item.sensitivity) }, set: { item.sensitivity = Float($0) }), in: 0.4...3.5, step: 0.1)
+                                    .tint(NovaTheme.champagneGold)
                             }
                         }
 
@@ -891,14 +976,14 @@ public struct ButtonPropertyInspectorView: View {
                                 Circle()
                                     .fill(NovaTheme.color(fromArgb: c))
                                     .frame(width: 26, height: 26)
-                                    .overlay(Circle().stroke(Color.white, lineWidth: item.colorUInt32 == c ? 2.5 : 0))
+                                    .overlay(Circle().stroke(NovaTheme.champagneGoldBright, lineWidth: item.colorUInt32 == c ? 2.5 : 0))
                                     .onTapGesture { item.color = Int32(bitPattern: c) }
                             }
                         }
 
                         // 1% Precision Nudge
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("位置微调 (1%)").font(.caption).foregroundColor(.gray)
+                            Text("位置微调 (1%)").font(.caption).foregroundColor(NovaTheme.textSecondary(dark: true))
                             HStack(spacing: 8) {
                                 Button("← 左") { item.xPct = max(0.02, item.xPct - 0.01) }.buttonStyle(.bordered)
                                 Button("→ 右") { item.xPct = min(0.98, item.xPct + 0.01) }.buttonStyle(.bordered)
@@ -914,13 +999,14 @@ public struct ButtonPropertyInspectorView: View {
                                 .frame(maxWidth: .infinity)
                             Button("🗑 删除按键", role: .destructive, action: onDelete)
                                 .buttonStyle(.borderedProminent)
-                                .tint(.red)
+                                .tint(NovaTheme.crimson)
                                 .frame(maxWidth: .infinity)
                         }
                     }
                     .padding(14)
                 }
             }
+            .tint(NovaTheme.champagneGold)
             .frame(maxWidth: 348)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .liquidGlassCard(cornerRadius: 20, isNavBar: true, forceDark: true)
