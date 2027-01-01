@@ -1,12 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Native iOS 26 Liquid Glass popover presentation helper.
-/// - iOS 26+: Uses system `.popover` with `.presentationCompactAdaptation(.popover)` and leaves
-///   `.presentationBackground` untouched so Apple's authentic Liquid Glass refraction, lensing,
-///   and morph-from-anchor transition render natively without glass-on-glass artifacts.
-/// - iOS 16.4–25: Uses compact `.popover` backed by `.ultraThinMaterial`.
-/// - iOS 16.0–16.3: Compiles cleanly with native sheet fallback.
+/// Native iOS 16–26 anchored popover presentation helper (Obsidian Kinetic Dark & Porcelain Silk Light).
 extension View {
     @ViewBuilder
     func novaLiquidGlassPopoverPresentation() -> some View {
@@ -33,29 +28,30 @@ extension View {
     }
 }
 
-/// Anchored Liquid Glass popover for selecting Screen Wall preview resolution / quality.
+/// Anchored popover for selecting Screen Wall preview resolution / quality.
 struct ScreenWallQualityPopover: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.colorScheme) private var scheme
     @Binding var isPresented: Bool
 
     var body: some View {
-        let accent = NovaTheme.accentDark
+        let dark = (scheme == .dark)
+        let accent = NovaTheme.accent(dark: dark)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles.tv")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(accent)
                 Text("屏幕墙画质")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Color(uiColor: .label))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(NovaTheme.textPrimary(dark: dark))
                 Spacer(minLength: 6)
                 Text(store.wallQuality.resTag)
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                     .foregroundColor(accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(accent.opacity(scheme == .dark ? 0.20 : 0.12)))
+                    .background(Capsule().fill(accent.opacity(dark ? 0.20 : 0.14)))
             }
             .padding(.horizontal, 14)
             .padding(.top, 13)
@@ -65,7 +61,7 @@ struct ScreenWallQualityPopover: View {
                 .opacity(0.45)
                 .padding(.horizontal, 12)
 
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 ForEach(WallQualityMode.allCases) { q in
                     ScreenWallPopoverOptionRow(
                         title: q.shortTitle,
@@ -85,7 +81,7 @@ struct ScreenWallQualityPopover: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
         }
-        .frame(width: 284)
+        .frame(width: 288)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -99,7 +95,7 @@ struct ScreenWallQualityPopover: View {
     }
 }
 
-/// Anchored Liquid Glass popover for selecting Screen Wall live refresh rate (FPS).
+/// Anchored popover for selecting Screen Wall live refresh rate (FPS).
 struct ScreenWallFpsPopover: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.colorScheme) private var scheme
@@ -113,22 +109,23 @@ struct ScreenWallFpsPopover: View {
     ]
 
     var body: some View {
-        let accent = NovaTheme.cyan
+        let dark = (scheme == .dark)
+        let accent = NovaTheme.secondaryAccent(dark: dark)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "speedometer")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(accent)
                 Text("屏幕墙帧率")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Color(uiColor: .label))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(NovaTheme.textPrimary(dark: dark))
                 Spacer(minLength: 6)
                 Text("\(store.wallFps) FPS")
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                     .foregroundColor(accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(accent.opacity(scheme == .dark ? 0.20 : 0.12)))
+                    .background(Capsule().fill(accent.opacity(dark ? 0.20 : 0.14)))
             }
             .padding(.horizontal, 14)
             .padding(.top, 13)
@@ -138,7 +135,7 @@ struct ScreenWallFpsPopover: View {
                 .opacity(0.45)
                 .padding(.horizontal, 12)
 
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 ForEach(fpsOptions, id: \.value) { opt in
                     ScreenWallPopoverOptionRow(
                         title: opt.label,
@@ -158,13 +155,11 @@ struct ScreenWallFpsPopover: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
         }
-        .frame(width: 284)
+        .frame(width: 288)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Clean transparent-resting option row designed to sit inside native iOS 26 Liquid Glass popovers
-/// without opaque backing layers or glass-on-glass stacking.
 private struct ScreenWallPopoverOptionRow: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -175,15 +170,16 @@ private struct ScreenWallPopoverOptionRow: View {
     let action: () -> Void
 
     var body: some View {
+        let dark = (scheme == .dark)
         Button(action: action) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 15, weight: selected ? .semibold : .medium).monospacedDigit())
-                        .foregroundColor(selected ? accent : Color(uiColor: .label))
+                        .font(.system(size: 14.5, weight: selected ? .bold : .medium).monospacedDigit())
+                        .foregroundColor(selected ? accent : NovaTheme.textPrimary(dark: dark))
                     Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(Color(uiColor: .secondaryLabel))
+                        .font(.system(size: 11.2))
+                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
                         .lineLimit(1)
                 }
 
@@ -191,15 +187,15 @@ private struct ScreenWallPopoverOptionRow: View {
 
                 if let tag = tag {
                     Text(tag)
-                        .font(.system(size: 10.8, weight: .semibold).monospacedDigit())
-                        .foregroundColor(selected ? accent : Color(uiColor: .secondaryLabel))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(selected ? accent : NovaTheme.textSecondary(dark: dark))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(
                             Capsule().fill(
                                 selected
-                                    ? accent.opacity(scheme == .dark ? 0.22 : 0.14)
-                                    : Color(uiColor: .label).opacity(scheme == .dark ? 0.10 : 0.06)
+                                    ? accent.opacity(dark ? 0.22 : 0.14)
+                                    : NovaTheme.pillBg(dark: dark)
                             )
                         )
                 }
@@ -215,11 +211,15 @@ private struct ScreenWallPopoverOptionRow: View {
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected ? accent.opacity(scheme == .dark ? 0.22 : 0.13) : Color.clear)
+                    .fill(selected ? accent.opacity(dark ? 0.18 : 0.12) : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? accent.opacity(0.42) : Color.clear, lineWidth: 0.8)
+                    )
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(ScreenWallPopoverRowButtonStyle(dark: scheme == .dark))
+        .buttonStyle(ScreenWallPopoverRowButtonStyle(dark: dark))
     }
 }
 
@@ -230,9 +230,9 @@ private struct ScreenWallPopoverRowButtonStyle: ButtonStyle {
         configuration.label
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(configuration.isPressed ? Color(uiColor: .label).opacity(dark ? 0.12 : 0.08) : Color.clear)
+                    .fill(configuration.isPressed ? Color(uiColor: .label).opacity(dark ? 0.10 : 0.06) : Color.clear)
             )
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .animation(.spring(response: 0.20, dampingFraction: 0.80), value: configuration.isPressed)
     }
 }

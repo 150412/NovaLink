@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 1:1 SwiftUI port of Android Tab 3 (跨端文件):
-/// Target PC selector, Live Transfer Progress Card (% · done / total · MB/s),
-/// Multi-file upload, Shared Files list with Emoji badges + Remove + Download, and Session Transfer Log.
+/// Redesigned Cross-Device High-Speed File Transfer Hub (Obsidian Kinetic Dark / Porcelain Silk Light):
+/// - Kinetic luminous transfer progress ring with live MB/s readout
+/// - Champagne-gold primary upload CTA + shared files cards + monospace session transfer log
 public struct FileTransferTabView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.colorScheme) private var scheme
@@ -34,16 +34,19 @@ public struct FileTransferTabView: View {
     public var body: some View {
         let dark = (scheme == .dark)
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
-                EditorialHeaderView(title: "文件")
+            VStack(alignment: .leading, spacing: 14) {
+                EditorialHeaderView(eyebrow: "High-Speed Transfer", title: "跨端传输")
                     .padding(.top, 4)
 
-                // Card 1: 高速文件互传
-                VStack(alignment: .leading, spacing: 10) {
+                // Card 1: 高速文件互传 + Kinetic Progress Ring
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("高速文件互传")
-                            .font(.system(size: 15.2, weight: .bold))
-                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                        HStack(spacing: 7) {
+                            KineticPulseDot(color: targetHost != nil ? NovaTheme.secondaryAccent(dark: dark) : NovaTheme.amber, size: 6.5, active: targetHost != nil)
+                            Text("高速文件通道")
+                                .font(.system(size: 15.2, weight: .bold))
+                                .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                        }
                         Spacer()
                         if !availableHosts.isEmpty {
                             Menu {
@@ -56,126 +59,152 @@ public struct FileTransferTabView: View {
                             } label: {
                                 Text("切换电脑 ▾")
                                     .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(NovaTheme.eyebrow(dark: dark))
+                                    .foregroundColor(NovaTheme.accent(dark: dark))
                                     .padding(.horizontal, 12).padding(.vertical, 6.5)
                                     .contentShape(Capsule())
-                                    .liquidGlassCapsule(interactive: true, tint: NovaTheme.accent(dark: dark).opacity(0.16))
+                                    .liquidGlassCapsule(interactive: true, tint: NovaTheme.accentSoft(dark: dark))
                             }
                         }
                     }
 
-                    Text(targetHost != nil ? "目标电脑：\(targetHost!.displayTitle) (\(targetHost!.preferredHttpHost))" : "目标电脑：未连接")
-                        .font(.system(size: 13, weight: .semibold))
+                    Text(targetHost != nil ? "目标主机：\(targetHost!.displayTitle) (\(targetHost!.preferredHttpHost))" : "目标主机：未连接")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundColor(NovaTheme.textPrimary(dark: dark))
                     Text(statusText)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11.8))
                         .foregroundColor(NovaTheme.textSecondary(dark: dark))
 
-                    // Live Transfer Progress Card
+                    // Live Kinetic Circular Ring + Linear Transfer Progress
                     if let prog = transferProgress {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(transferTitle)
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                                .lineLimit(1)
-                            ProgressView(value: Double(prog.percent), total: 100.0)
-                                .tint(NovaTheme.accent(dark: dark))
-                            Text(prog.detailText)
-                                .font(.system(size: 11))
-                                .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .stroke(NovaTheme.borderColor(dark: dark), lineWidth: 5)
+                                    .frame(width: 54, height: 54)
+                                Circle()
+                                    .trim(from: 0, to: CGFloat(max(0, min(100, prog.percent))) / 100.0)
+                                    .stroke(NovaTheme.kineticAuraGradient(dark: dark), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                    .frame(width: 54, height: 54)
+                                    .animation(.easeOut(duration: 0.18), value: prog.percent)
+                                Text("\(prog.percent)%")
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundColor(NovaTheme.secondaryAccent(dark: dark))
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(transferTitle)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                                    .lineLimit(1)
+                                Text(prog.detailText)
+                                    .font(.system(size: 11.2, design: .monospaced))
+                                    .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .liquidGlassCard(cornerRadius: 14, isSubCard: true)
+                        .padding(12)
+                        .liquidGlassCard(cornerRadius: 16, isSubCard: true)
                     }
 
                     HStack(spacing: 10) {
                         Button { showFileImporter = true } label: {
-                            Label("发送文件", systemImage: "square.and.arrow.up")
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(uiColor: .systemBlue)))
-                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            Label("发送文件到电脑", systemImage: "square.and.arrow.up")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundColor(NovaTheme.onAccentText(dark: dark))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(NovaTheme.buttonGradient(dark: dark)))
+                                .shadow(color: NovaTheme.accent(dark: dark).opacity(dark ? 0.30 : 0.20), radius: 10, x: 0, y: 3)
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(NovaSpringButtonStyle())
                         .disabled(targetHost == nil || isBusy)
-                        .opacity(targetHost == nil || isBusy ? 0.50 : 1.0)
+                        .opacity(targetHost == nil || isBusy ? 0.48 : 1.0)
 
                         Button { Task { await refreshFiles() } } label: {
                             Label("刷新", systemImage: "arrow.clockwise")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(Color(uiColor: .label))
+                                .font(.system(size: 13.8, weight: .semibold))
+                                .foregroundColor(NovaTheme.textPrimary(dark: dark))
                                 .padding(.horizontal, 16)
-                                .frame(minHeight: 46)
-                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .liquidGlassCard(cornerRadius: 13, isSubCard: true)
+                                .frame(minHeight: 48)
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .liquidGlassCard(cornerRadius: 14, isSubCard: true)
                         }
                         .buttonStyle(NovaSpringButtonStyle())
                         .disabled(targetHost == nil || isBusy)
-                        .opacity(targetHost == nil || isBusy ? 0.50 : 1.0)
+                        .opacity(targetHost == nil || isBusy ? 0.48 : 1.0)
                     }
                 }
                 .padding(16)
-                .liquidGlassCard(cornerRadius: 20)
+                .liquidGlassCard(cornerRadius: 22)
 
                 // Card 2: 电脑共享文件
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("电脑共享文件（\(sharedFiles.count)）")
-                        .font(.system(size: 15.2, weight: .bold))
-                        .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("电脑共享文件")
+                            .font(.system(size: 15.2, weight: .bold))
+                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                        Spacer()
+                        Text("\(sharedFiles.count)")
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(NovaTheme.accent(dark: dark))
+                            .padding(.horizontal, 8).padding(.vertical, 2.5)
+                            .background(Capsule().fill(NovaTheme.accentSoft(dark: dark)))
+                    }
 
                     if sharedFiles.isEmpty {
                         Text("电脑端暂无共享文件")
                             .font(.system(size: 12.5))
                             .foregroundColor(NovaTheme.textSecondary(dark: dark))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 22)
+                            .padding(.vertical, 24)
                     } else {
                         ForEach(sharedFiles) { file in
                             HStack(spacing: 11) {
                                 Image(systemName: fileSymbolName(for: file.name))
-                                    .font(.system(size: 17, weight: .medium))
-                                    .foregroundColor(Color(uiColor: .systemBlue))
+                                    .font(.system(size: 16.5, weight: .semibold))
+                                    .foregroundColor(NovaTheme.accent(dark: dark))
                                     .frame(width: 38, height: 38)
-                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(NovaTheme.accentSoft(dark: dark)))
+                                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(NovaTheme.accentSoft(dark: dark)))
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(file.name)
-                                        .font(.system(size: 14.5, weight: .semibold))
-                                        .foregroundColor(Color(uiColor: .label))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(NovaTheme.textPrimary(dark: dark))
                                         .lineLimit(1)
                                     Text("\(file.sizeText) · \(file.timestamp)")
-                                        .font(.system(size: 12).monospacedDigit())
-                                        .foregroundColor(Color(uiColor: .secondaryLabel))
+                                        .font(.system(size: 11.2, design: .monospaced))
+                                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                 }
                                 Spacer(minLength: 4)
 
                                 Button("移除") {
                                     Task { await removeRemoteFile(file) }
                                 }
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundColor(Color(uiColor: .secondaryLabel))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                 .padding(.horizontal, 10).frame(minHeight: 34)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(NovaTheme.pillBg(dark: dark)))
 
                                 Button("下载") {
                                     Task { await download(file) }
                                 }
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(.white)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(NovaTheme.onAccentText(dark: dark))
                                 .padding(.horizontal, 12).frame(minHeight: 34)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .systemBlue)))
+                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(NovaTheme.buttonGradient(dark: dark)))
                             }
                             .padding(.horizontal, 12).padding(.vertical, 10)
-                            .liquidGlassCard(cornerRadius: 12, isSubCard: true)
+                            .liquidGlassCard(cornerRadius: 14, isSubCard: true)
                         }
                     }
                 }
                 .padding(16)
-                .liquidGlassCard(cornerRadius: 20)
+                .liquidGlassCard(cornerRadius: 22)
 
                 // Card 3: 最近传输记录
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("最近传输记录")
                         .font(.system(size: 15.2, weight: .bold))
                         .foregroundColor(NovaTheme.textPrimary(dark: dark))
@@ -194,10 +223,10 @@ public struct FileTransferTabView: View {
                     }
                 }
                 .padding(16)
-                .liquidGlassCard(cornerRadius: 20)
+                .liquidGlassCard(cornerRadius: 22)
             }
             .padding(.horizontal, 18)
-            .padding(.top, 12)
+            .padding(.top, 10)
             .novaTabScrollBottomPadding()
         }
         .novaSoftScrollEdges()
@@ -288,7 +317,7 @@ public struct FileTransferTabView: View {
         let ext = (name as NSString).pathExtension.lowercased()
         switch ext {
         case "png", "jpg", "jpeg", "heic", "webp", "gif": return "photo.fill"
-        case "mp4", "mov", "mkv", "avi": return "film.fill"
+        case "mp4", "mov", "mkv", "avi", "webm": return "film.fill"
         case "mp3", "wav", "flac", "aac", "m4a": return "waveform"
         case "zip", "rar", "7z", "tar", "gz": return "archivebox.fill"
         case "pdf": return "doc.richtext.fill"
