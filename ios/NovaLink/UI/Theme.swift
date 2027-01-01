@@ -337,31 +337,7 @@ public struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
                     dark ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.90) : Color(red: 0.984, green: 0.976, blue: 0.961).opacity(0.92)
                 )
             }
-        }() else if forceDark {
-            topFill = Color(red: 0.082, green: 0.098, blue: 0.133).opacity(0.88)
-            botFill = Color(red: 0.047, green: 0.059, blue: 0.086).opacity(0.84)
-        } else if isNavBar {
-            topFill = dark
-                ? Color(red: 0.098, green: 0.114, blue: 0.153).opacity(0.86)
-                : Color.white.opacity(0.88)
-            botFill = dark
-                ? Color(red: 0.063, green: 0.075, blue: 0.106).opacity(0.90)
-                : Color(red: 0.976, green: 0.969, blue: 0.949).opacity(0.92)
-        } else if isSubCard {
-            topFill = dark
-                ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.92)
-                : Color(red: 0.953, green: 0.945, blue: 0.925).opacity(0.92)
-            botFill = dark
-                ? Color(red: 0.051, green: 0.063, blue: 0.090).opacity(0.94)
-                : Color(red: 0.933, green: 0.922, blue: 0.898).opacity(0.94)
-        } else {
-            topFill = dark
-                ? Color(red: 0.102, green: 0.118, blue: 0.157).opacity(0.86)
-                : Color.white.opacity(0.94)
-            botFill = dark
-                ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.90)
-                : Color(red: 0.984, green: 0.976, blue: 0.961).opacity(0.92)
-        }
+        }()
 
         let rimColors: [Color] = dark
             ? [
