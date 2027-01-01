@@ -119,7 +119,7 @@ public struct DirectConnectTabView: View {
                         )
 
                         // Keypad (Left) + Luminous QR Scan Lens Tile (Right)
-                        HStack(alignment: .stretch, spacing: 10) {
+                        HStack(alignment: .center, spacing: 10) {
                             VStack(spacing: 8) {
                                 keypadRow(["1", "2", "3"], dark: dark)
                                 keypadRow(["4", "5", "6"], dark: dark)
@@ -170,7 +170,7 @@ public struct DirectConnectTabView: View {
                                     }
                                     Spacer()
                                 }
-                                .frame(width: 118)
+                                .frame(width: 118, minHeight: 200)
                                 .background(
                                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                                         .fill(NovaTheme.inputBg(dark: dark))

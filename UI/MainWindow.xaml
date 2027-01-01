@@ -797,14 +797,15 @@
                                     <Border Background="{DynamicResource SecondarySoftBrush}"
                                             BorderBrush="{DynamicResource SecondaryAccentBrush}" BorderThickness="0.8"
                                             CornerRadius="15" Padding="11,5">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Ellipse x:Name="TopDotStatus" Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock x:Name="LblTopLiveBadge" Text="UltraLink v8 · AES-256" FontSize="11" FontWeight="SemiBold"
                                                        FontFamily="Consolas" Foreground="{DynamicResource SecondaryAccentBrush}" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                    </Border>
-                                </ControlTemplate>
-                            </Button.Template>
                         </Button>
 
                         <!-- 1-Click Dual-Theme Toggle Orb (暗曜钛金 Dark <-> 凝脂暖金 Light) -->
