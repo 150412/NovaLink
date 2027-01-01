@@ -3,10 +3,10 @@
 #define MyAppName "NovaLink"
 #define MyAppShortName "NovaLink"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.3"
+  #define MyAppVersion "1.0.4"
 #endif
 #ifndef MyAppVersionNumeric
-  #define MyAppVersionNumeric "1.0.3.0"
+  #define MyAppVersionNumeric "1.0.4.0"
 #endif
 #define MyAppPublisher "NovaLink"
 #define MyAppURL "https://github.com/150412/NovaLink"
