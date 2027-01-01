@@ -1,6 +1,5 @@
 package com.moonshinelink.app.ui;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -28,25 +27,27 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * UU-Remote-style Virtual Key Scheme Manager Modal:
+ * Obsidian Kinetic Virtual Key Scheme Manager Modal:
  * - Searchable [我的方案 | 官方方案库]
  * - Category filter chips (全部 / 动作RPG / FPS射击 / MMO网游 / 办公与手柄)
  * - Create blank scheme, duplicate, rename, delete
- * - Export & Import UU-style Share Codes (NLK1:...) via clipboard or manual paste
+ * - Export & Import Share Codes (NLK1:...) via clipboard or manual paste
  */
 public final class VirtualKeySchemeModal {
-    private static final int C_BG      = 0xF712151C;
-    private static final int C_TOPBAR  = 0xFF0C0E14;
-    private static final int C_SURFACE = 0xFF1B1F29;
-    private static final int C_CARD    = 0xFF232836;
-    private static final int C_CARD_ON = 0xFF1A2D46;
-    private static final int C_STROKE  = 0xFF333B4D;
-    private static final int C_BLUE    = 0xFF3B82F6;
-    private static final int C_CYAN    = 0xFF14B8A6;
-    private static final int C_PURPLE  = 0xFF8B5CF6;
-    private static final int C_DANGER  = 0xFFEF4444;
-    private static final int C_TEXT    = 0xFFF1F5F9;
-    private static final int C_SUB     = 0xFF94A3B8;
+    private static final int C_BG          = 0xF70A0C11;
+    private static final int C_TOPBAR      = 0xFF0E121B;
+    private static final int C_SURFACE     = 0xFF121621;
+    private static final int C_CARD        = 0xFF161B28;
+    private static final int C_CARD_ON     = 0xFF1E2231;
+    private static final int C_STROKE      = 0x36E8C684;
+    private static final int C_GOLD        = NovaTheme.CHAMPAGNE_GOLD;
+    private static final int C_GOLD_BRIGHT = NovaTheme.CHAMPAGNE_GOLD_BRIGHT;
+    private static final int C_ON_GOLD     = 0xFF0B0E15;
+    private static final int C_CYAN        = NovaTheme.KINETIC_CYAN;
+    private static final int C_PURPLE      = NovaTheme.VIOLET;
+    private static final int C_DANGER      = NovaTheme.DANGER_DARK;
+    private static final int C_TEXT        = 0xFFF4F5F8;
+    private static final int C_SUB         = 0xFF8E96A4;
 
     public interface OnSchemeSelected {
         void onApply(KeymapScheme scheme);
@@ -73,15 +74,16 @@ public final class VirtualKeySchemeModal {
 
         TextView btnBack = new TextView(ctx);
         btnBack.setText("‹");
-        btnBack.setTextColor(C_TEXT);
+        btnBack.setTextColor(C_GOLD_BRIGHT);
         btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
         btnBack.setGravity(Gravity.CENTER);
+        NovaTheme.attachSpring(btnBack, 0.90f);
         btnBack.setOnClickListener(v -> onClose.run());
         topBar.addView(btnBack, new FrameLayout.LayoutParams(dp(ctx, 40), dp(ctx, 34), Gravity.START | Gravity.CENTER_VERTICAL));
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText("按键方案库");
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(C_GOLD_BRIGHT);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         topBar.addView(tvTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -90,8 +92,8 @@ public final class VirtualKeySchemeModal {
         topRight.setOrientation(LinearLayout.HORIZONTAL);
         topRight.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView btnImport = makePill(ctx, "📥 导入分享码", C_SURFACE, 0xFF60A5FA, C_BLUE);
-        TextView btnCreate = makePill(ctx, "+ 新建空白", C_BLUE, Color.WHITE, 0xFF60A5FA);
+        TextView btnImport = makePill(ctx, "📥 导入分享码", C_SURFACE, C_CYAN, 0x553FE3C5);
+        TextView btnCreate = makeGoldPill(ctx, "+ 新建空白");
         LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         crLp.leftMargin = dp(ctx, 8);
         topRight.addView(btnImport);
@@ -109,7 +111,7 @@ public final class VirtualKeySchemeModal {
 
         LinearLayout tabSeg = new LinearLayout(ctx);
         tabSeg.setOrientation(LinearLayout.HORIZONTAL);
-        tabSeg.setBackground(rounded(ctx, C_BG, 10, C_STROKE));
+        tabSeg.setBackground(rounded(ctx, C_BG, 11, C_STROKE));
         tabSeg.setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
 
         final TextView tabMine = makeSegTab(ctx, "我的方案");
@@ -124,7 +126,7 @@ public final class VirtualKeySchemeModal {
         etSearch.setTextColor(C_TEXT);
         etSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         etSearch.setSingleLine(true);
-        etSearch.setBackground(rounded(ctx, C_BG, 10, C_STROKE));
+        etSearch.setBackground(NovaTheme.makeInputBox(ctx, true, 11));
         etSearch.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(ctx, 34), 1f);
         sLp.leftMargin = dp(ctx, 14);
@@ -161,7 +163,8 @@ public final class VirtualKeySchemeModal {
             ch.setText(categories[i]);
             ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             ch.setTypeface(null, Typeface.BOLD);
-            ch.setPadding(dp(ctx, 12), dp(ctx, 5), dp(ctx, 12), dp(ctx, 5));
+            ch.setPadding(dp(ctx, 13), dp(ctx, 5.5f), dp(ctx, 13), dp(ctx, 5.5f));
+            NovaTheme.attachSpring(ch, 0.94f);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.rightMargin = dp(ctx, 8);
             chipViews[i] = ch;
@@ -272,7 +275,6 @@ public final class VirtualKeySchemeModal {
             input.setHint("粘贴分享码 (以 NLK1: 开头)");
             input.setMaxLines(4);
             LiquidGlassDialog.styleGlassInput(ctx, true, input);
-            // Auto-fill from clipboard if it starts with NLK1:
             try {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
@@ -310,8 +312,8 @@ public final class VirtualKeySchemeModal {
         boolean isActive = scheme.id != null && scheme.id.equals(activeSchemeId);
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(ctx, isActive ? C_CARD_ON : C_CARD, 12, isActive ? C_BLUE : C_STROKE));
-        card.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        card.setBackground(rounded(ctx, isActive ? C_CARD_ON : C_CARD, 14, isActive ? C_GOLD : C_STROKE));
+        card.setPadding(dp(ctx, 13), dp(ctx, 11), dp(ctx, 13), dp(ctx, 11));
 
         // Header Row: Name + Badges
         LinearLayout hdr = new LinearLayout(ctx);
@@ -320,18 +322,18 @@ public final class VirtualKeySchemeModal {
 
         TextView tvName = new TextView(ctx);
         tvName.setText(scheme.name);
-        tvName.setTextColor(C_TEXT);
+        tvName.setTextColor(isActive ? C_GOLD_BRIGHT : C_TEXT);
         tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tvName.setTypeface(null, Typeface.BOLD);
         hdr.addView(tvName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (isActive) {
-            hdr.addView(makeBadge(ctx, "使用中", C_BLUE));
+            hdr.addView(makeBadge(ctx, "使用中", C_GOLD, C_ON_GOLD));
         } else if (scheme.official) {
-            hdr.addView(makeBadge(ctx, "官方", C_CYAN));
+            hdr.addView(makeBadge(ctx, "官方", 0x283FE3C5, C_CYAN));
         }
         if (scheme.cam3d != null && scheme.cam3d.enabled) {
-            TextView b3d = makeBadge(ctx, "3D视角", C_PURPLE);
+            TextView b3d = makeBadge(ctx, "3D视角", 0x2EA58BF5, C_PURPLE);
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bLp.leftMargin = dp(ctx, 5);
             hdr.addView(b3d, bLp);
@@ -344,7 +346,7 @@ public final class VirtualKeySchemeModal {
         tvSub.setText((scheme.subtitle != null && !scheme.subtitle.isEmpty() ? scheme.subtitle + " · " : "") + count + " 个按键");
         tvSub.setTextColor(C_SUB);
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        tvSub.setPadding(0, dp(ctx, 4), 0, dp(ctx, 8));
+        tvSub.setPadding(0, dp(ctx, 4), 0, dp(ctx, 9));
         card.addView(tvSub);
 
         // Action Buttons Row
@@ -352,10 +354,11 @@ public final class VirtualKeySchemeModal {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView btnApply = makeSmallBtn(ctx, isActive ? "已启用" : "应用", isActive ? 0xFF1E3A5F : C_BLUE, Color.WHITE);
+        TextView btnApply = isActive
+                ? makeSmallBtn(ctx, "已启用", 0x243FE3C5, C_CYAN)
+                : makeGoldSmallBtn(ctx, "应用");
         btnApply.setOnClickListener(v -> {
             if (!isMine) {
-                // Save a copy to My Schemes if applying from Official so edits persist
                 KeymapScheme clone = scheme.deepCopyWithNewId(scheme.name);
                 VirtualButtonConfig.upsertUserScheme(ctx, clone);
                 callback.onApply(clone);
@@ -365,7 +368,7 @@ public final class VirtualKeySchemeModal {
         });
         actions.addView(btnApply);
 
-        TextView btnEdit = makeSmallBtn(ctx, "编辑", 0xFF334155, C_TEXT);
+        TextView btnEdit = makeSmallBtn(ctx, "编辑", 0xFF1F2636, C_TEXT);
         btnEdit.setOnClickListener(v -> {
             if (!isMine) {
                 KeymapScheme clone = scheme.deepCopyWithNewId(scheme.name + " (自定义)");
@@ -377,7 +380,7 @@ public final class VirtualKeySchemeModal {
         });
         addWithMargin(actions, btnEdit, dp(ctx, 6));
 
-        TextView btnShare = makeSmallBtn(ctx, "分享码", 0xFF334155, 0xFF93C5FD);
+        TextView btnShare = makeSmallBtn(ctx, "分享码", 0x20E8C684, C_GOLD_BRIGHT);
         btnShare.setOnClickListener(v -> {
             try {
                 String code = VirtualButtonConfig.exportShareCode(scheme);
@@ -392,7 +395,7 @@ public final class VirtualKeySchemeModal {
         });
         addWithMargin(actions, btnShare, dp(ctx, 6));
 
-        TextView btnCopy = makeSmallBtn(ctx, "复制", 0xFF2B3242, C_SUB);
+        TextView btnCopy = makeSmallBtn(ctx, "复制", 0xFF1C2230, C_SUB);
         btnCopy.setOnClickListener(v -> {
             KeymapScheme copy = scheme.deepCopyWithNewId(scheme.name + " 副本");
             VirtualButtonConfig.upsertUserScheme(ctx, copy);
@@ -402,7 +405,7 @@ public final class VirtualKeySchemeModal {
         addWithMargin(actions, btnCopy, dp(ctx, 6));
 
         if (isMine) {
-            TextView btnRename = makeSmallBtn(ctx, "改名", 0xFF2B3242, C_SUB);
+            TextView btnRename = makeSmallBtn(ctx, "改名", 0xFF1C2230, C_SUB);
             btnRename.setOnClickListener(v -> {
                 EditText et = new EditText(ctx);
                 et.setText(scheme.name);
@@ -419,7 +422,7 @@ public final class VirtualKeySchemeModal {
             });
             addWithMargin(actions, btnRename, dp(ctx, 6));
 
-            TextView btnDel = makeSmallBtn(ctx, "删除", 0xFF3B1D24, C_DANGER);
+            TextView btnDel = makeSmallBtn(ctx, "删除", 0x36FF453A, C_DANGER);
             btnDel.setOnClickListener(v -> LiquidGlassDialog.showConfirm(
                     ctx, true, "删除方案「" + scheme.name + "」？", null, "删除", "取消", true, () -> {
                         VirtualButtonConfig.deleteUserScheme(ctx, scheme.id);
@@ -438,14 +441,14 @@ public final class VirtualKeySchemeModal {
         row.addView(child, lp);
     }
 
-    private static TextView makeBadge(Context ctx, String text, int bgColor) {
+    private static TextView makeBadge(Context ctx, String text, int bgColor, int fgColor) {
         TextView b = new TextView(ctx);
         b.setText(text);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(fgColor);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         b.setTypeface(null, Typeface.BOLD);
-        b.setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2));
-        b.setBackground(rounded(ctx, bgColor, 6, 0));
+        b.setPadding(dp(ctx, 7), dp(ctx, 2.5f), dp(ctx, 7), dp(ctx, 2.5f));
+        b.setBackground(rounded(ctx, bgColor, 7, 0));
         return b;
     }
 
@@ -455,8 +458,21 @@ public final class VirtualKeySchemeModal {
         b.setTextColor(fg);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         b.setTypeface(null, Typeface.BOLD);
-        b.setPadding(dp(ctx, 10), dp(ctx, 5), dp(ctx, 10), dp(ctx, 5));
-        b.setBackground(rounded(ctx, bg, 7, 0));
+        b.setPadding(dp(ctx, 10), dp(ctx, 5.5f), dp(ctx, 10), dp(ctx, 5.5f));
+        b.setBackground(rounded(ctx, bg, 8, 0));
+        NovaTheme.attachSpring(b, 0.94f);
+        return b;
+    }
+
+    private static TextView makeGoldSmallBtn(Context ctx, String text) {
+        TextView b = new TextView(ctx);
+        b.setText(text);
+        b.setTextColor(C_ON_GOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(ctx, 11), dp(ctx, 5.5f), dp(ctx, 11), dp(ctx, 5.5f));
+        b.setBackground(NovaTheme.makePrimaryGoldButton(ctx, true, 8));
+        NovaTheme.attachSpring(b, 0.94f);
         return b;
     }
 
@@ -466,8 +482,21 @@ public final class VirtualKeySchemeModal {
         b.setTextColor(fg);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         b.setTypeface(null, Typeface.BOLD);
-        b.setPadding(dp(ctx, 12), dp(ctx, 5), dp(ctx, 12), dp(ctx, 5));
-        b.setBackground(rounded(ctx, bg, 8, stroke));
+        b.setPadding(dp(ctx, 12), dp(ctx, 5.5f), dp(ctx, 12), dp(ctx, 5.5f));
+        b.setBackground(rounded(ctx, bg, 10, stroke));
+        NovaTheme.attachSpring(b, 0.94f);
+        return b;
+    }
+
+    private static TextView makeGoldPill(Context ctx, String text) {
+        TextView b = new TextView(ctx);
+        b.setText(text);
+        b.setTextColor(C_ON_GOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(ctx, 13), dp(ctx, 5.5f), dp(ctx, 13), dp(ctx, 5.5f));
+        b.setBackground(NovaTheme.makePrimaryGoldButton(ctx, true, 10));
+        NovaTheme.attachSpring(b, 0.94f);
         return b;
     }
 
@@ -477,19 +506,22 @@ public final class VirtualKeySchemeModal {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         t.setTypeface(null, Typeface.BOLD);
         t.setPadding(dp(ctx, 16), dp(ctx, 6), dp(ctx, 16), dp(ctx, 6));
+        NovaTheme.attachSpring(t, 0.95f);
         return t;
     }
 
     private static void styleSeg(Context ctx, TextView t, boolean active) {
-        t.setTextColor(active ? Color.WHITE : C_SUB);
-        t.setBackground(active ? rounded(ctx, C_BLUE, 8, 0) : null);
+        t.setTextColor(active ? C_ON_GOLD : C_SUB);
+        t.setBackground(active ? NovaTheme.makePrimaryGoldButton(ctx, true, 9) : null);
     }
 
     private static void styleChips(Context ctx, TextView[] chips, int activeIdx) {
         for (int i = 0; i < chips.length; i++) {
             boolean on = i == activeIdx;
-            chips[i].setTextColor(on ? Color.WHITE : C_SUB);
-            chips[i].setBackground(rounded(ctx, on ? C_BLUE : C_CARD, 14, on ? 0 : C_STROKE));
+            chips[i].setTextColor(on ? C_ON_GOLD : C_SUB);
+            chips[i].setBackground(on
+                    ? NovaTheme.makePrimaryGoldButton(ctx, true, 14)
+                    : rounded(ctx, C_CARD, 14, C_STROKE));
         }
     }
 

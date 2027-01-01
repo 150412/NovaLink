@@ -10,11 +10,11 @@
     </style>
 
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#06080E</item>
-        <item name="android:colorBackground">#06080E</item>
-        <item name="android:colorPrimary">#3B82F6</item>
-        <item name="android:colorPrimaryDark">#06080E</item>
-        <item name="android:colorAccent">#06B6D4</item>
+        <item name="android:windowBackground">#0A0C11</item>
+        <item name="android:colorBackground">#0A0C11</item>
+        <item name="android:colorPrimary">#E8C684</item>
+        <item name="android:colorPrimaryDark">#0A0C11</item>
+        <item name="android:colorAccent">#3FE3C5</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
