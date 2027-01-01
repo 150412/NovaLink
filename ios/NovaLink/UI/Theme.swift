@@ -357,7 +357,7 @@ public struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
             .background(
                 ZStack {
                     if isNavBar || forceDark || clearStyle {
-                        shape.fill(dark ? .ultraThinMaterial : .regularMaterial)
+                        shape.fill(dark ? Material.ultraThinMaterial : Material.regularMaterial)
                     }
                     shape.fill(LinearGradient(colors: [topFill, botFill], startPoint: .topLeading, endPoint: .bottomTrailing))
 

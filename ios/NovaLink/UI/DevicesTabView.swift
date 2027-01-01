@@ -740,7 +740,8 @@ public struct DeviceDetailOverlayView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .strokeBorder(NovaTheme.kineticAuraGradient(dark: true).opacity(0.55), lineWidth: 1.0)
+                                .strokeBorder(NovaTheme.kineticAuraGradient(dark: true), lineWidth: 1.0)
+                                .opacity(0.55)
                                 .allowsHitTesting(false)
                         )
                         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
