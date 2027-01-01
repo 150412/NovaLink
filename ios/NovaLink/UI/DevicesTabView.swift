@@ -141,7 +141,7 @@ private struct DevicesTabContent: View {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) { onlineExpanded.toggle() }
                     } label: {
                         HStack(spacing: 7) {
-                            Text("我的设备 · 在线 \(store.onlineHosts.count)")
+                            Text("我的设备 · My Devices · 在线 \(store.onlineHosts.count)")
                                 .font(.system(size: 12, weight: .bold))
                                 .tracking(0.6)
                                 .foregroundColor(NovaTheme.textSecondary(dark: dark))

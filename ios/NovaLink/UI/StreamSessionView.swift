@@ -502,7 +502,7 @@ public struct StreamSessionView: View {
                 Group {
                     if active {
                         RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(Color(red: 0.04, green: 0.52, blue: 1.0))
+                            .fill(NovaTheme.kineticCyan)
                     }
                 }
             )
@@ -633,7 +633,7 @@ public struct StreamSessionView: View {
                                 .foregroundColor(sel ? .white : Color.white.opacity(0.80))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(sel ? Color(red: 0.04, green: 0.52, blue: 1.0) : Color.clear))
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(sel ? NovaTheme.kineticCyan : Color.clear))
                         }
                         .buttonStyle(.plain)
                     }
@@ -645,7 +645,7 @@ public struct StreamSessionView: View {
                 VStack(spacing: 8) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("启用按键映射").font(.subheadline.weight(.semibold)).foregroundColor(.white)
+                            Text("虚拟按键工作室").font(.subheadline.weight(.semibold)).foregroundColor(.white)
                             Text(store.virtualButtonsEnabled ? editingScheme.name : "已关闭")
                                 .font(.caption2)
                                 .foregroundColor(Color.white.opacity(0.66))
@@ -677,7 +677,7 @@ public struct StreamSessionView: View {
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity).padding(.vertical, 7.5)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(red: 0.04, green: 0.52, blue: 1.0)))
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(NovaTheme.kineticCyan))
                         }
                         .buttonStyle(.plain)
                     }
@@ -698,7 +698,7 @@ public struct StreamSessionView: View {
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundColor(sel ? .white : Color.white.opacity(0.82))
                                     .frame(maxWidth: .infinity).padding(.vertical, 7.5)
-                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(sel ? Color(red: 0.04, green: 0.52, blue: 1.0) : Color.white.opacity(0.12)))
+                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(sel ? NovaTheme.kineticCyan : Color.white.opacity(0.12)))
                             }
                             .buttonStyle(.plain)
                         }
@@ -712,7 +712,7 @@ public struct StreamSessionView: View {
                                     .font(.caption2.bold())
                                     .foregroundColor(store.trackpadConfig.dragMode == dm.0 ? .white : Color.white.opacity(0.78))
                                     .padding(.horizontal, 10).padding(.vertical, 4.5)
-                                    .background(Capsule().fill(store.trackpadConfig.dragMode == dm.0 ? Color(red: 0.04, green: 0.52, blue: 1.0) : Color.white.opacity(0.12)))
+                                    .background(Capsule().fill(store.trackpadConfig.dragMode == dm.0 ? NovaTheme.kineticCyan : Color.white.opacity(0.12)))
                                     .buttonStyle(.plain)
                             }
                         }
@@ -1393,7 +1393,7 @@ public struct StreamSessionView: View {
                 Text(title).font(.system(size: 10.5, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity).frame(height: 60)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(active ? Color(red: 0.04, green: 0.52, blue: 1.0) : Color.white.opacity(0.11)).overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(active ? 0.25 : 0.14), lineWidth: 0.6)))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(active ? NovaTheme.kineticCyan : Color.white.opacity(0.11)).overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(active ? 0.25 : 0.14), lineWidth: 0.6)))
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)

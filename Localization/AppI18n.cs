@@ -313,6 +313,9 @@ public static class AppI18n
     private static readonly Dictionary<string, (string En, string Tw, string Ja)> Dict = new(StringComparer.Ordinal)
     {
         // Language Selector & Brand
+        ["拖拽文件跨端极速传输"] = ("Drag Files for Ultra-Fast Transfer", "拖曳檔案跨端極速傳輸", "ファイルをドラッグして超高速転送"),
+        ["画质与流控设置 | Stream & Video Settings"] = ("Stream & Video Settings", "畫質與流控設定 | Stream & Video Settings", "画質とストリーム設定 | Stream & Video Settings"),
+        ["4K 120Hz"] = ("4K 120Hz", "4K 120Hz", "4K 120Hz"),
         ["界面语言"] = ("Interface Language", "介面語言", "表示言語"),
         ["切换软件显示语言，立即生效无需重启"] = ("Switch display language immediately without restarting", "切換軟體顯示語言，立即生效無需重啟", "再起動せずに表示言語を即座に切り替えます"),
         ["跟随系统"] = ("Auto", "跟隨系統", "自動"),

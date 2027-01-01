@@ -39,7 +39,7 @@ public struct DirectConnectTabView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .bottom) {
-                    EditorialHeaderView(eyebrow: "Direct Connect Hub", title: "直连与控制")
+                    EditorialHeaderView(eyebrow: "Direct Connect & Control Hub", title: "直连与控制")
                     Spacer()
                     HStack(spacing: 6) {
                         KineticPulseDot(color: store.localIPv6.isEmpty ? NovaTheme.accent(dark: dark) : NovaTheme.secondaryAccent(dark: dark), size: 6.5, active: true)
@@ -160,7 +160,7 @@ public struct DirectConnectTabView: View {
                                     .shadow(color: NovaTheme.secondaryAccent(dark: dark).opacity(dark ? 0.45 : 0.20), radius: 14)
 
                                     VStack(spacing: 2) {
-                                        Text("扫码连接")
+                                        Text("扫码连接 · QR Scan")
                                             .font(.system(size: 13.5, weight: .bold))
                                             .foregroundColor(NovaTheme.textPrimary(dark: dark))
                                         Text("QR SCAN")

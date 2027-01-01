@@ -28,7 +28,7 @@ import android.widget.FrameLayout;
 /**
  * NovaLink Android Dual-Theme Design System:
  * - Obsidian Kinetic (暗曜钛金 Dark): Matte obsidian & smoked graphite surfaces,
- *   brushed champagne gold (#E8C684 / #F5DAA2) & iridescent cyan-emerald (#3FE3C5) specular accents.
+ *   brushed champagne gold (#F5C76B / #FFE099) & iridescent cyan-emerald (#33E6B8) specular accents.
  * - Porcelain Silk (凝脂暖金 Light): Warm porcelain alabaster (#F5F3EE) & crisp silk cards,
  *   burnished bronze-gold (#B8862E) & deep jade-emerald (#0D9488) high-contrast accents.
  *
@@ -38,14 +38,14 @@ public final class NovaTheme {
     public static final String KEY_DARK_THEME = "dark_theme_v2";
 
     // Core Brand Palette (shared across Dark / Light)
-    public static final int CHAMPAGNE_GOLD        = 0xFFE8C684;
-    public static final int CHAMPAGNE_GOLD_BRIGHT = 0xFFF5DAA2;
-    public static final int CHAMPAGNE_GOLD_DEEP   = 0xFFD4A553;
+    public static final int CHAMPAGNE_GOLD        = 0xFFF5C76B;
+    public static final int CHAMPAGNE_GOLD_BRIGHT = 0xFFFFE099;
+    public static final int CHAMPAGNE_GOLD_DEEP   = 0xFFE5A93C;
     public static final int BRONZE_GOLD           = 0xFFB8862E;
     public static final int BRONZE_GOLD_LIGHT     = 0xFFC9983E;
     public static final int BRONZE_GOLD_DEEP      = 0xFF986B20;
-    public static final int KINETIC_CYAN          = 0xFF3FE3C5;
-    public static final int KINETIC_CYAN_SOFT_TXT = 0xFF7CF3DE;
+    public static final int KINETIC_CYAN          = 0xFF33E6B8;
+    public static final int KINETIC_CYAN_SOFT_TXT = 0xFF6CF7D4;
     public static final int KINETIC_JADE          = 0xFF0D9488;
     public static final int SKY                   = 0xFF58D2DF;
     public static final int EMERALD               = 0xFF34D399;
@@ -88,10 +88,10 @@ public final class NovaTheme {
     public static int accent(boolean dark)          { return dark ? CHAMPAGNE_GOLD : BRONZE_GOLD; }
     public static int accentBright(boolean dark)    { return dark ? CHAMPAGNE_GOLD_BRIGHT : BRONZE_GOLD_LIGHT; }
     public static int secondaryAccent(boolean dark) { return dark ? KINETIC_CYAN : KINETIC_JADE; }
-    public static int accentSoft(boolean dark)      { return dark ? 0x26E8C684 : 0x1DB8862E; }
-    public static int cyanSoft(boolean dark)        { return dark ? 0x243FE3C5 : 0x1B0D9488; }
-    public static int border(boolean dark)          { return dark ? 0x30E8C684 : 0x2CB8862E; }
-    public static int divider(boolean dark)         { return dark ? 0x20E8C684 : 0x1CB8862E; }
+    public static int accentSoft(boolean dark)      { return dark ? 0x26F5C76B : 0x1DB8862E; }
+    public static int cyanSoft(boolean dark)        { return dark ? 0x2433E6B8 : 0x1B0D9488; }
+    public static int border(boolean dark)          { return dark ? 0x30F5C76B : 0x2CB8862E; }
+    public static int divider(boolean dark)         { return dark ? 0x20F5C76B : 0x1CB8862E; }
     public static int danger(boolean dark)          { return dark ? DANGER_DARK : DANGER_LIGHT; }
     public static int dangerSoft(boolean dark)      { return dark ? 0x36FF453A : 0x22E11D48; }
 
@@ -127,7 +127,7 @@ public final class NovaTheme {
         gd.setColor(useCyan ? cyanSoft(dark) : accentSoft(dark));
         gd.setCornerRadius(DisplayScaleHelper.dpf(ctx, 999f));
         gd.setStroke(Math.max(1, DisplayScaleHelper.dp(ctx, 0.8f)),
-                useCyan ? (dark ? 0x523FE3C5 : 0x420D9488) : (dark ? 0x52E8C684 : 0x42B8862E));
+                useCyan ? (dark ? 0x5233E6B8 : 0x420D9488) : (dark ? 0x52F5C76B : 0x42B8862E));
         return gd;
     }
 
@@ -137,7 +137,7 @@ public final class NovaTheme {
         gd.setColor(inputBg(dark));
         gd.setCornerRadius(DisplayScaleHelper.dpf(ctx, radiusDp));
         gd.setStroke(Math.max(1, DisplayScaleHelper.dp(ctx, 0.95f)),
-                dark ? 0x38E8C684 : 0x34B8862E);
+                dark ? 0x38F5C76B : 0x34B8862E);
         return gd;
     }
 
@@ -186,7 +186,7 @@ public final class NovaTheme {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(0xE0141822);
         gd.setCornerRadius(DisplayScaleHelper.dpf(ctx, radiusDp));
-        gd.setStroke(Math.max(1, DisplayScaleHelper.dp(ctx, 0.9f)), 0x36E8C684);
+        gd.setStroke(Math.max(1, DisplayScaleHelper.dp(ctx, 0.9f)), 0x36F5C76B);
         return gd;
     }
 
@@ -298,7 +298,7 @@ public final class NovaTheme {
             float r1 = maxSide * 0.52f;
             orb1Paint.setShader(new RadialGradient(
                     w * 0.14f, h * 0.12f, r1,
-                    dark ? 0x26E8C684 : 0x20B8862E,
+                    dark ? 0x26F5C76B : 0x20B8862E,
                     Color.TRANSPARENT,
                     Shader.TileMode.CLAMP));
             canvas.drawCircle(w * 0.14f, h * 0.12f, r1, orb1Paint);
@@ -306,7 +306,7 @@ public final class NovaTheme {
             float r2 = maxSide * 0.50f;
             orb2Paint.setShader(new RadialGradient(
                     w * 0.88f, h * 0.86f, r2,
-                    dark ? 0x1E3FE3C5 : 0x160D9488,
+                    dark ? 0x1E33E6B8 : 0x160D9488,
                     Color.TRANSPARENT,
                     Shader.TileMode.CLAMP));
             canvas.drawCircle(w * 0.88f, h * 0.86f, r2, orb2Paint);
@@ -367,7 +367,7 @@ public final class NovaTheme {
 
             float sheenH = Math.min(rf.height() * 0.34f, 84f);
             sheenP.setShader(new LinearGradient(0, rf.top, 0, rf.top + sheenH,
-                    dark ? new int[]{0x14E8C684, 0x00E8C684}
+                    dark ? new int[]{0x14F5C76B, 0x00F5C76B}
                          : new int[]{0x70FFFFFF, 0x00FFFFFF},
                     null, Shader.TileMode.CLAMP));
             clipPath.reset();
@@ -380,8 +380,8 @@ public final class NovaTheme {
             borderP.setStrokeWidth(isFloatingBar ? (dark ? 2.2f : 1.8f) : (dark ? 1.8f : 1.5f));
             int[] rimColors = dark
                     ? (isFloatingBar
-                        ? new int[]{0x74E8C684, 0x22FFFFFF, 0x5C3FE3C5}
-                        : new int[]{0x4CE8C684, 0x16FFFFFF, 0x3C3FE3C5})
+                        ? new int[]{0x74F5C76B, 0x22FFFFFF, 0x5C33E6B8}
+                        : new int[]{0x4CF5C76B, 0x16FFFFFF, 0x3C33E6B8})
                     : (isFloatingBar
                         ? new int[]{0x58B8862E, 0xCCFFFFFF, 0x440D9488}
                         : new int[]{0x3EB8862E, 0xBBFFFFFF, 0x300D9488});

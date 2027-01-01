@@ -7,11 +7,11 @@ import UIKit
 /// - Preserves 100% API compatibility across iOS 16–26+.
 public enum NovaTheme {
     // Core Obsidian Kinetic & Porcelain Silk Palette
-    public static let champagneGold = Color(red: 0.910, green: 0.776, blue: 0.518)      // #E8C684
-    public static let champagneGoldBright = Color(red: 0.961, green: 0.855, blue: 0.635) // #F5DAA2
+    public static let champagneGold = Color(red: 0.961, green: 0.780, blue: 0.420)      // #F5C76B
+    public static let champagneGoldBright = Color(red: 1.000, green: 0.878, blue: 0.600) // #FFE099
     public static let bronzeGold = Color(red: 0.722, green: 0.525, blue: 0.180)         // #B8862E (high-contrast on Light)
     public static let bronzeGoldDeep = Color(red: 0.596, green: 0.420, blue: 0.125)     // #986B20
-    public static let kineticCyan = Color(red: 0.247, green: 0.890, blue: 0.773)        // #3FE3C5
+    public static let kineticCyan = Color(red: 0.200, green: 0.902, blue: 0.722)        // #33E6B8
     public static let kineticJade = Color(red: 0.051, green: 0.580, blue: 0.533)        // #0D9488 (high-contrast on Light)
 
     // Semantic Tokens (compatible with all legacy callers)
@@ -82,13 +82,13 @@ public enum NovaTheme {
     }
 
     public static let primaryGradient = LinearGradient(
-        colors: [champagneGoldBright, Color(red: 0.831, green: 0.643, blue: 0.325)],
+        colors: [champagneGoldBright, Color(red: 0.898, green: 0.663, blue: 0.235)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     public static let darkPrimaryGradient = LinearGradient(
-        colors: [champagneGoldBright, Color(red: 0.831, green: 0.643, blue: 0.325)],
+        colors: [champagneGoldBright, Color(red: 0.898, green: 0.663, blue: 0.235)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )

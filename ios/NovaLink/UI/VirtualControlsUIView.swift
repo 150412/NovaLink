@@ -1011,7 +1011,7 @@ private final class StandardButtonControlView: BaseControlItemView {
 
         let fillColor: UIColor
         if isGhost { fillColor = uiColor(fromArgb: 0x551E293B) }
-        else if isActive { fillColor = uiColor(fromArgb: 0xEE3FE3C5) }
+        else if isActive { fillColor = uiColor(fromArgb: 0xEE33E6B8) }
         else { fillColor = uiColor(fromArgb: item.colorUInt32) }
 
         fillColor.setFill()
@@ -1019,7 +1019,7 @@ private final class StandardButtonControlView: BaseControlItemView {
 
         // Border stroke matching Android exact priority
         if isSelectedInEditor {
-            uiColor(fromArgb: 0xFFE8C684).setStroke()
+            uiColor(fromArgb: 0xFFF5C76B).setStroke()
             path.lineWidth = 2.5
         } else if isGhost {
             uiColor(fromArgb: 0xCC94A3B8).setStroke()
@@ -1145,7 +1145,7 @@ private final class WasdWheelControlView: BaseControlItemView {
         ring.fill()
 
         if isSelectedInEditor {
-            uiColor(fromArgb: 0xFFE8C684).setStroke()
+            uiColor(fromArgb: 0xFFF5C76B).setStroke()
             ring.lineWidth = 2.6
         } else if sprintDown {
             uiColor(fromArgb: 0xFFFACC15).setStroke()
@@ -1178,7 +1178,7 @@ private final class WasdWheelControlView: BaseControlItemView {
         let kx = knobCenterBase.x + normX * travel
         let ky = knobCenterBase.y + normY * travel
         let knobPath = UIBezierPath(ovalIn: CGRect(x: kx - knobR, y: ky - knobR, width: knobR * 2, height: knobR * 2))
-        let knobFill = sprintDown ? uiColor(fromArgb: 0xEEFACC15) : uiColor(fromArgb: 0xCCE8C684)
+        let knobFill = sprintDown ? uiColor(fromArgb: 0xEEFACC15) : uiColor(fromArgb: 0xCCF5C76B)
         knobFill.setFill()
         knobPath.fill()
         UIColor.white.withAlphaComponent(0.75).setStroke()
@@ -1239,9 +1239,9 @@ private final class LookPadControlView: BaseControlItemView {
             return
         }
         let path = UIBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), cornerRadius: 14)
-        uiColor(fromArgb: 0x443FE3C5).setFill()
+        uiColor(fromArgb: 0x4433E6B8).setFill()
         path.fill()
-        let strokeCol = isSelectedInEditor ? uiColor(fromArgb: 0xFFE8C684) : uiColor(fromArgb: 0xCC2DD4BF)
+        let strokeCol = isSelectedInEditor ? uiColor(fromArgb: 0xFFF5C76B) : uiColor(fromArgb: 0xCC2DD4BF)
         strokeCol.setStroke()
         path.lineWidth = isSelectedInEditor ? 2.5 : 1.5
         let dash: [CGFloat] = [12, 8]
@@ -1289,9 +1289,9 @@ private final class ScrollBarControlView: BaseControlItemView {
     override func draw(_ rect: CGRect) {
         guard effectiveDrawOpacity() > 0.001 else { return }
         let path = UIBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), cornerRadius: bounds.width * 0.45)
-        (isPressedVisual ? uiColor(fromArgb: 0xCC3FE3C5) : uiColor(fromArgb: item.colorUInt32)).setFill()
+        (isPressedVisual ? uiColor(fromArgb: 0xCC33E6B8) : uiColor(fromArgb: item.colorUInt32)).setFill()
         path.fill()
-        (isSelectedInEditor ? uiColor(fromArgb: 0xFFE8C684) : uiColor(fromArgb: 0x9994A3B8)).setStroke()
+        (isSelectedInEditor ? uiColor(fromArgb: 0xFFF5C76B) : uiColor(fromArgb: 0x9994A3B8)).setStroke()
         path.lineWidth = isSelectedInEditor ? 2.4 : 1.2
         path.stroke()
 
@@ -1331,9 +1331,9 @@ private final class WheelFolderControlView: BaseControlItemView {
     override func draw(_ rect: CGRect) {
         guard effectiveDrawOpacity() > 0.001 else { return }
         let path = UIBezierPath(ovalIn: bounds.insetBy(dx: 1.5, dy: 1.5))
-        (isPressedVisual ? uiColor(fromArgb: 0xEE3FE3C5) : uiColor(fromArgb: item.colorUInt32)).setFill()
+        (isPressedVisual ? uiColor(fromArgb: 0xEE33E6B8) : uiColor(fromArgb: item.colorUInt32)).setFill()
         path.fill()
-        (isSelectedInEditor ? uiColor(fromArgb: 0xFFE8C684) : UIColor.white.withAlphaComponent(0.7)).setStroke()
+        (isSelectedInEditor ? uiColor(fromArgb: 0xFFF5C76B) : UIColor.white.withAlphaComponent(0.7)).setStroke()
         path.lineWidth = isSelectedInEditor ? 2.5 : 1.4
         path.stroke()
 
@@ -1473,9 +1473,9 @@ private final class ListFolderControlView: BaseControlItemView {
         guard effectiveDrawOpacity() > 0.001, let host = host else { return }
         let isOpen = host.isListFolderOpen(item.id)
         let path = UIBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 10)
-        (isOpen ? uiColor(fromArgb: 0xEED4A553) : uiColor(fromArgb: item.colorUInt32)).setFill()
+        (isOpen ? uiColor(fromArgb: 0xEEE5A93C) : uiColor(fromArgb: item.colorUInt32)).setFill()
         path.fill()
-        (isSelectedInEditor ? uiColor(fromArgb: 0xFFE8C684) : UIColor.white.withAlphaComponent(0.65)).setStroke()
+        (isSelectedInEditor ? uiColor(fromArgb: 0xFFF5C76B) : UIColor.white.withAlphaComponent(0.65)).setStroke()
         path.lineWidth = isSelectedInEditor ? 2.4 : 1.2
         path.stroke()
 

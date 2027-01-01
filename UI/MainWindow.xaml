@@ -23,59 +23,59 @@
         <!-- Obsidian Kinetic (Dark) & Porcelain Silk (Light) Dynamic Dual-Theme Tokens -->
         <SolidColorBrush x:Key="BgWindowBrush" Color="#0A0C11"/>
         <SolidColorBrush x:Key="BgContentBrush" Color="#0C0F16"/>
-        <SolidColorBrush x:Key="BgCardBrush" Color="#121621"/>
-        <SolidColorBrush x:Key="BgSubCardBrush" Color="#0E121B"/>
+        <SolidColorBrush x:Key="BgCardBrush" Color="#11151F"/>
+        <SolidColorBrush x:Key="BgSubCardBrush" Color="#0C1018"/>
         <SolidColorBrush x:Key="RailBgBrush" Color="#0D1018"/>
         <SolidColorBrush x:Key="NavDockBgBrush" Color="#141824"/>
-        <SolidColorBrush x:Key="SidebarActiveBrush" Color="#28E8C684"/>
-        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#18E8C684"/>
+        <SolidColorBrush x:Key="SidebarActiveBrush" Color="#32F5C76B"/>
+        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#1EF5C76B"/>
         <SolidColorBrush x:Key="PillBgBrush" Color="#171C28"/>
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#28E8C684"/>
-        <SolidColorBrush x:Key="DividerBrush" Color="#1EE8C684"/>
+        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#32F5C76B"/>
+        <SolidColorBrush x:Key="DividerBrush" Color="#24F5C76B"/>
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F5F8"/>
         <SolidColorBrush x:Key="TextSecondaryBrush" Color="#8E96A4"/>
         <SolidColorBrush x:Key="InputBgBrush" Color="#0B0E15"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#E8C684"/>
-        <SolidColorBrush x:Key="AccentHoverBrush" Color="#F5DAA2"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#F5C76B"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFE099"/>
         <SolidColorBrush x:Key="AccentFgBrush" Color="#0B0E15"/>
-        <SolidColorBrush x:Key="AccentSoftBrush" Color="#22E8C684"/>
-        <SolidColorBrush x:Key="AccentSoftTextBrush" Color="#F5DAA2"/>
-        <SolidColorBrush x:Key="SecondaryAccentBrush" Color="#3FE3C5"/>
-        <SolidColorBrush x:Key="SecondarySoftBrush" Color="#1E3FE3C5"/>
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="#28F5C76B"/>
+        <SolidColorBrush x:Key="AccentSoftTextBrush" Color="#FFE099"/>
+        <SolidColorBrush x:Key="SecondaryAccentBrush" Color="#33E6B8"/>
+        <SolidColorBrush x:Key="SecondarySoftBrush" Color="#2233E6B8"/>
         <SolidColorBrush x:Key="DangerSoftBrush" Color="#2AFF453A"/>
         <SolidColorBrush x:Key="DangerTextBrush" Color="#FF8A80"/>
 
         <LinearGradientBrush x:Key="KineticRimBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#5CE8C684" Offset="0"/>
+            <GradientStop Color="#7AF5C76B" Offset="0"/>
             <GradientStop Color="#1EFFFFFF" Offset="0.48"/>
-            <GradientStop Color="#483FE3C5" Offset="1"/>
+            <GradientStop Color="#6633E6B8" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#F5DAA2" Offset="0"/>
-            <GradientStop Color="#D4A553" Offset="1"/>
+            <GradientStop Color="#FFE099" Offset="0"/>
+            <GradientStop Color="#E5A93C" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="AccentHoverGradientBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FCE5B6" Offset="0"/>
-            <GradientStop Color="#E2B463" Offset="1"/>
+            <GradientStop Color="#FFECB8" Offset="0"/>
+            <GradientStop Color="#F0BA52" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="SwitchOnBrush" StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#E8C684" Offset="0"/>
-            <GradientStop Color="#3FE3C5" Offset="1"/>
+            <GradientStop Color="#F5C76B" Offset="0"/>
+            <GradientStop Color="#33E6B8" Offset="1"/>
         </LinearGradientBrush>
         <SolidColorBrush x:Key="SwitchOffBrush" Color="#252B3B"/>
 
         <RadialGradientBrush x:Key="AuroraOrb1Brush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-            <GradientStop Color="#22E8C684" Offset="0"/>
-            <GradientStop Color="#0AE8C684" Offset="0.5"/>
-            <GradientStop Color="#00E8C684" Offset="1"/>
+            <GradientStop Color="#28F5C76B" Offset="0"/>
+            <GradientStop Color="#0EF5C76B" Offset="0.5"/>
+            <GradientStop Color="#00F5C76B" Offset="1"/>
         </RadialGradientBrush>
         <RadialGradientBrush x:Key="AuroraOrb2Brush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-            <GradientStop Color="#1C3FE3C5" Offset="0"/>
-            <GradientStop Color="#083FE3C5" Offset="0.5"/>
-            <GradientStop Color="#003FE3C5" Offset="1"/>
+            <GradientStop Color="#2433E6B8" Offset="0"/>
+            <GradientStop Color="#0A33E6B8" Offset="0.5"/>
+            <GradientStop Color="#0033E6B8" Offset="1"/>
         </RadialGradientBrush>
         <SolidColorBrush x:Key="AuroraOrb3Brush" Color="Transparent"/>
 
@@ -83,9 +83,14 @@
         <Style x:Key="GtCard" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource KineticRimBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderThickness" Value="1.15"/>
             <Setter Property="CornerRadius" Value="18"/>
             <Setter Property="Padding" Value="18"/>
+            <Setter Property="Effect">
+                <Setter.Value>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.38" Color="#000000"/>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- Setting Row Card with Champagne-Gold Hover Rim -->
@@ -802,7 +807,7 @@
                                 </ControlTemplate>
                             </Button.Template>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse x:Name="TopDotStatus" Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                            <Ellipse x:Name="TopDotStatus" Width="7" Height="7" Fill="#33E6B8" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock x:Name="LblTopLiveBadge" Text="UltraLink v8 · AES-256" FontSize="11" FontWeight="SemiBold"
                                                        FontFamily="Consolas" Foreground="{DynamicResource SecondaryAccentBrush}" VerticalAlignment="Center"/>
                                         </StackPanel>
@@ -904,7 +909,7 @@
                                     <Grid Grid.Row="0" Margin="0,0,0,6">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="本端设备标识" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text=" · HOST ID" FontSize="11" FontFamily="Consolas" FontWeight="SemiBold"
+                                            <TextBlock Text=" · HOST IDENTIFICATION" FontSize="11" FontFamily="Consolas" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,1,0,0"/>
                                         </StackPanel>
                                         <CheckBox x:Name="SwAllowIncoming" Style="{StaticResource GtSwitch}" HorizontalAlignment="Right"
@@ -914,23 +919,23 @@
                                     <!-- Luminous Breathing Concentric Kinetic Aura Ring -->
                                     <Grid Grid.Row="1" Width="254" Height="254" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,10">
                                         <!-- Soft Outer Ambient Glow -->
-                                        <Ellipse Width="250" Height="250" Opacity="0.24" IsHitTestVisible="False">
+                                        <Ellipse Width="252" Height="252" Opacity="0.36" IsHitTestVisible="False">
                                             <Ellipse.Fill>
                                                 <RadialGradientBrush>
-                                                    <GradientStop Color="#E8C684" Offset="0.58"/>
-                                                    <GradientStop Color="#3FE3C5" Offset="0.80"/>
+                                                    <GradientStop Color="#F5C76B" Offset="0.58"/>
+                                                    <GradientStop Color="#33E6B8" Offset="0.80"/>
                                                     <GradientStop Color="#00000000" Offset="1"/>
                                                 </RadialGradientBrush>
                                             </Ellipse.Fill>
                                         </Ellipse>
 
                                         <!-- Rotating Champagne Gold -> Cyan-Emerald Outer Kinetic Ring -->
-                                        <Ellipse Width="232" Height="232" StrokeThickness="3.2" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                                        <Ellipse Width="234" Height="234" StrokeThickness="3.8" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
                                             <Ellipse.Stroke>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                    <GradientStop Color="#F5DAA2" Offset="0"/>
-                                                    <GradientStop Color="#44E8C684" Offset="0.45"/>
-                                                    <GradientStop Color="#3FE3C5" Offset="1"/>
+                                                    <GradientStop Color="#FFE099" Offset="0"/>
+                                                    <GradientStop Color="#66F5C76B" Offset="0.45"/>
+                                                    <GradientStop Color="#33E6B8" Offset="1"/>
                                                 </LinearGradientBrush>
                                             </Ellipse.Stroke>
                                             <Ellipse.RenderTransform>
@@ -955,7 +960,7 @@
 
                                         <!-- Center Monospace 9-Digit Device Code & Passcode -->
                                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                            <TextBlock Text="本端设备识别码" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                            <TextBlock Text="本端设备代码 · DEVICE CODE" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                                        HorizontalAlignment="Center"/>
                                             <TextBlock x:Name="TxtDeviceId" Text="000 000 000" FontSize="26" FontWeight="Bold"
                                                        FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -992,7 +997,7 @@
                                                 </Border>
                                                 <StackPanel Margin="10,0,4,0" VerticalAlignment="Center">
                                                     <TextBlock Text="扫码快捷连接" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="QUICK QR" FontSize="9.5" FontFamily="Consolas" Foreground="{DynamicResource SecondaryAccentBrush}" Margin="0,2,0,6"/>
+                                                    <TextBlock Text="QUICK CONNECT QR" FontSize="9.5" FontFamily="Consolas" Foreground="{DynamicResource SecondaryAccentBrush}" Margin="0,2,0,6"/>
                                                     <Button Content="↻ 刷新令牌" Style="{StaticResource GtGhostBtn}" MinHeight="24" Padding="8,2.5" FontSize="10.8" Click="RefreshQr_Click"/>
                                                 </StackPanel>
                                             </StackPanel>
@@ -1050,7 +1055,7 @@
                                         <Grid Margin="0,0,0,12">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock Text="4K 120Hz 虚拟屏引擎" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text=" · VIRTUAL DISPLAY" FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,1,0,0"/>
+                                                <TextBlock Text=" · VIRTUAL DISPLAY ENGINE" FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,1,0,0"/>
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <Ellipse Width="7" Height="7" Fill="{DynamicResource SecondaryAccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -1061,7 +1066,7 @@
 
                                         <!-- 4 Glowing Tactile Kinetic Feature Toggles -->
                                         <UniformGrid Columns="4" Margin="0,0,0,12">
-                                            <CheckBox x:Name="SwConsoleAutoVdd" Content="自动虚拟屏" Style="{StaticResource ConsoleFeatureSwitch}" Margin="0,0,7,0" Click="SwConsoleFeature_Click"/>
+                                            <CheckBox x:Name="SwConsoleAutoVdd" Content="4K 120Hz" Style="{StaticResource ConsoleFeatureSwitch}" Margin="0,0,7,0" Click="SwConsoleFeature_Click"/>
                                             <CheckBox x:Name="SwConsoleHdr" Content="HDR10" Style="{StaticResource ConsoleFeatureSwitch}" Margin="0,0,7,0" Click="SwConsoleFeature_Click"/>
                                             <CheckBox x:Name="SwConsole444" Content="4:4:4 真彩" Style="{StaticResource ConsoleFeatureSwitch}" Margin="0,0,7,0" Click="SwConsoleFeature_Click"/>
                                             <CheckBox x:Name="SwConsolePrivacy" Content="防窥黑屏" Style="{StaticResource ConsoleFeatureSwitch}" Margin="0" Click="SwConsoleFeature_Click"/>
@@ -2232,11 +2237,18 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Floating Frosted-Glass Bottom Kinetic Control Dock (Matches Mockup 2!) -->
-                    <Border Grid.Row="1" HorizontalAlignment="Center" Margin="24,4,24,14"
-                            Background="{DynamicResource NavDockBgBrush}"
-                            BorderBrush="{DynamicResource KineticRimBrush}" BorderThickness="1"
-                            CornerRadius="20" Padding="14,8">
+                    <!-- Floating Frosted-Glass Bottom Bar: Center Control Dock + Right Drag-Drop Quick Transfer Card (Mockup 3) -->
+                    <Grid Grid.Row="1" Margin="28,4,28,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{DynamicResource NavDockBgBrush}"
+                                BorderBrush="{DynamicResource KineticRimBrush}" BorderThickness="1.15"
+                                CornerRadius="20" Padding="14,9">
                         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                                 <TextBlock Text="布局" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -2266,7 +2278,30 @@
                                 <Button x:Name="BtnWallFps60" Content="60Hz" Style="{StaticResource GtChoicePill}" Margin="0" Padding="9,4" FontSize="11.5" Click="ScreenWallFps_Click" Tag="60"/>
                             </StackPanel>
                         </WrapPanel>
-                    </Border>
+                        </Border>
+
+                        <!-- Right Quick Drag & Drop Ultra-Fast File Transfer Card (Matches Screen Wall Design!) -->
+                        <Border Grid.Column="2" Background="{DynamicResource NavDockBgBrush}"
+                                BorderBrush="{DynamicResource KineticRimBrush}" BorderThickness="1.15"
+                                CornerRadius="18" Padding="16,10" Cursor="Hand"
+                                AllowDrop="True" Drop="TransferDropZone_Drop" DragOver="TransferDropZone_DragOver"
+                                MouseLeftButtonUp="TransferDropZone_Click"
+                                ToolTip="拖拽文件至此或点击选择文件跨端极速互传">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock Text="拖拽文件跨端极速传输" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="Drag files here for ultra-fast transfer" FontSize="10" FontFamily="Consolas"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Grid Width="40" Height="40">
+                                    <Ellipse Stroke="#2633E6B8" StrokeThickness="3"/>
+                                    <Ellipse Stroke="{DynamicResource SecondaryAccentBrush}" StrokeThickness="3" StrokeDashArray="24 8"/>
+                                    <TextBlock Text="⚡" FontSize="13" Foreground="{DynamicResource SecondaryAccentBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
                 </Grid>
 
             </Grid>

@@ -38,10 +38,10 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#D8242B3A"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#99E8C684"/>
-                                <Setter Property="Foreground" Value="#F5DAA2"/>
+                                <Setter Property="Foreground" Value="#FFE099"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E8C684"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#F5C76B"/>
                                 <Setter Property="Foreground" Value="#0B0E15"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -51,15 +51,15 @@
         </Style>
         <Style x:Key="ComboBtn" TargetType="Button" BasedOn="{StaticResource VKeyBtn}">
             <Setter Property="Background" Value="#CC1E1A14"/>
-            <Setter Property="Foreground" Value="#F5DAA2"/>
+            <Setter Property="Foreground" Value="#FFE099"/>
         </Style>
         <Style x:Key="MacroBtn" TargetType="Button" BasedOn="{StaticResource VKeyBtn}">
             <Setter Property="Background" Value="#CC102226"/>
-            <Setter Property="Foreground" Value="#7CF3DE"/>
+            <Setter Property="Foreground" Value="#6CF7D4"/>
         </Style>
     </Window.Resources>
 
-    <Border x:Name="RootBorder" BorderThickness="1.2" CornerRadius="20" Padding="12">
+    <Border x:Name="RootBorder" BorderThickness="1.2" CornerRadius="22" Padding="12">
         <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#F0121621" Offset="0"/>
@@ -80,7 +80,7 @@
             <!-- Drag Title Bar -->
             <Grid MouseLeftButtonDown="TitleBar_Drag" Background="Transparent" Margin="2,0,2,7">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="⌨ 自定义虚拟按键盘" Foreground="#F5DAA2" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center"/>
+                    <TextBlock Text="⌨ 自定义虚拟按键盘" Foreground="#FFE099" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center"/>
                     <TextBlock Text="（拖动顶部移动 · 不抢焦点）" Foreground="#8E96A4" FontSize="10.5" VerticalAlignment="Center" Margin="4,0,0,0"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -137,8 +137,8 @@
                             <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="TxtMacroName" Grid.Column="0" Background="#161C28" Foreground="#F5DAA2" BorderBrush="#40E8C684" Padding="6,4" FontSize="11.5" Text="自定义宏"/>
-                        <TextBox x:Name="TxtMacroSeq" Grid.Column="2" Background="#161C28" Foreground="#7CF3DE" BorderBrush="#403FE3C5" Padding="6,4" FontSize="11.5" FontFamily="Consolas" Text="CTRL+SHIFT+ESC"/>
+                        <TextBox x:Name="TxtMacroName" Grid.Column="0" Background="#161C28" Foreground="#FFE099" BorderBrush="#40E8C684" Padding="6,4" FontSize="11.5" Text="自定义宏"/>
+                        <TextBox x:Name="TxtMacroSeq" Grid.Column="2" Background="#161C28" Foreground="#6CF7D4" BorderBrush="#403FE3C5" Padding="6,4" FontSize="11.5" FontFamily="Consolas" Text="CTRL+SHIFT+ESC"/>
                         <Button Grid.Column="4" Content="添加" Style="{StaticResource ComboBtn}" Margin="0" Padding="11,4" Click="AddMacro_Click"/>
                     </Grid>
                     <TextBlock Text="提示：右键点击已添加的宏按钮可删除" Foreground="#64748B" FontSize="10" Margin="0,4,0,0"/>

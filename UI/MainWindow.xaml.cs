@@ -45,8 +45,8 @@ public partial class MainWindow : Window
     private VirtualKeyPadWindow? _virtualKeyPad;
     private string _cachedControlledVddLabel = "";
     private static readonly bool _isAdminCached = SystemIntegrationService.IsRunningAsAdministrator();
-    private static readonly SolidColorBrush _dotGreen = CreateFrozenBrush(63, 227, 197);
-    private static readonly SolidColorBrush _dotAmber = CreateFrozenBrush(232, 198, 132);
+    private static readonly SolidColorBrush _dotGreen = CreateFrozenBrush(51, 230, 184);
+    private static readonly SolidColorBrush _dotAmber = CreateFrozenBrush(245, 199, 107);
     private static readonly SolidColorBrush _dotRed = CreateFrozenBrush(255, 105, 97);
     private static readonly SolidColorBrush _dotSlate = CreateFrozenBrush(142, 150, 164);
 
@@ -547,43 +547,43 @@ public partial class MainWindow : Window
             Resources["BgSubCardBrush"] = CreateFrozenBrush(14, 18, 27);
             Resources["RailBgBrush"] = CreateFrozenBrush(13, 16, 24);
             Resources["NavDockBgBrush"] = CreateFrozenBrush(20, 24, 36);
-            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 232, 198, 132));
-            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 232, 198, 132));
+            Resources["SidebarActiveBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 245, 199, 107));
+            Resources["SidebarHoverBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 245, 199, 107));
             Resources["PillBgBrush"] = CreateFrozenBrush(23, 28, 40);
-            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 232, 198, 132));
-            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 232, 198, 132));
+            Resources["BorderSubtleBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 245, 199, 107));
+            Resources["DividerBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 245, 199, 107));
             Resources["TextPrimaryBrush"] = CreateFrozenBrush(244, 245, 248);
             Resources["TextSecondaryBrush"] = CreateFrozenBrush(142, 150, 164);
             Resources["InputBgBrush"] = CreateFrozenBrush(11, 14, 21);
-            Resources["AccentBrush"] = CreateFrozenBrush(232, 198, 132);
-            Resources["AccentHoverBrush"] = CreateFrozenBrush(245, 218, 162);
+            Resources["AccentBrush"] = CreateFrozenBrush(245, 199, 107);
+            Resources["AccentHoverBrush"] = CreateFrozenBrush(255, 224, 153);
             Resources["AccentFgBrush"] = CreateFrozenBrush(11, 14, 21);
-            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 232, 198, 132));
-            Resources["AccentSoftTextBrush"] = CreateFrozenBrush(245, 218, 162);
-            Resources["SecondaryAccentBrush"] = CreateFrozenBrush(63, 227, 197);
-            Resources["SecondarySoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 63, 227, 197));
+            Resources["AccentSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(34, 245, 199, 107));
+            Resources["AccentSoftTextBrush"] = CreateFrozenBrush(255, 224, 153);
+            Resources["SecondaryAccentBrush"] = CreateFrozenBrush(51, 230, 184);
+            Resources["SecondarySoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 51, 230, 184));
             Resources["DangerSoftBrush"] = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 255, 69, 58));
             Resources["DangerTextBrush"] = CreateFrozenBrush(255, 138, 128);
             Resources["KineticRimBrush"] = MakeGrad(
-                System.Windows.Media.Color.FromArgb(92, 232, 198, 132),
+                System.Windows.Media.Color.FromArgb(92, 245, 199, 107),
                 System.Windows.Media.Color.FromArgb(30, 255, 255, 255),
-                System.Windows.Media.Color.FromArgb(72, 63, 227, 197));
+                System.Windows.Media.Color.FromArgb(72, 51, 230, 184));
             Resources["AccentGradientBrush"] = MakeLinear(
-                System.Windows.Media.Color.FromRgb(245, 218, 162),
-                System.Windows.Media.Color.FromRgb(212, 165, 83));
+                System.Windows.Media.Color.FromRgb(255, 224, 153),
+                System.Windows.Media.Color.FromRgb(229, 169, 60));
             Resources["AccentHoverGradientBrush"] = MakeLinear(
-                System.Windows.Media.Color.FromRgb(252, 229, 182),
-                System.Windows.Media.Color.FromRgb(226, 180, 99));
+                System.Windows.Media.Color.FromRgb(255, 236, 184),
+                System.Windows.Media.Color.FromRgb(240, 186, 82));
             Resources["SwitchOnBrush"] = MakeLinear(
-                System.Windows.Media.Color.FromRgb(232, 198, 132),
-                System.Windows.Media.Color.FromRgb(63, 227, 197), horizontal: true);
+                System.Windows.Media.Color.FromRgb(245, 199, 107),
+                System.Windows.Media.Color.FromRgb(51, 230, 184), horizontal: true);
             Resources["SwitchOffBrush"] = CreateFrozenBrush(37, 43, 59);
             Resources["AuroraOrb1Brush"] = MakeAuroraOrb(
-                System.Windows.Media.Color.FromArgb(36, 232, 198, 132),
-                System.Windows.Media.Color.FromArgb(12, 232, 198, 132));
+                System.Windows.Media.Color.FromArgb(36, 245, 199, 107),
+                System.Windows.Media.Color.FromArgb(12, 245, 199, 107));
             Resources["AuroraOrb2Brush"] = MakeAuroraOrb(
-                System.Windows.Media.Color.FromArgb(28, 63, 227, 197),
-                System.Windows.Media.Color.FromArgb(10, 63, 227, 197));
+                System.Windows.Media.Color.FromArgb(28, 51, 230, 184),
+                System.Windows.Media.Color.FromArgb(10, 51, 230, 184));
             if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换凝脂暖金（浅色）");
         }
         else
@@ -3872,7 +3872,7 @@ public partial class MainWindow : Window
         var pill = new Border
         {
             Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(204, 11, 14, 21)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 232, 198, 132)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 245, 199, 107)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(10, 4, 11, 4),
@@ -3892,7 +3892,7 @@ public partial class MainWindow : Window
         var statusTxt = new TextBlock
         {
             Text = AppI18n.T("连接画面中..."),
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 218, 162)),
+            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 224, 153)),
             FontSize = isGrid3 ? 10.5 : 11,
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             FontWeight = FontWeights.SemiBold,
