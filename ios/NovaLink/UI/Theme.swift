@@ -310,12 +310,34 @@ public struct LiquidGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     @ViewBuilder
     public func body(content: Content) -> some View {
         let dark = forceDark || (scheme == .dark)
-        let topFill: Color
-        let botFill: Color
-        if let tint = tint {
-            topFill = tint.opacity(forceDark ? 0.86 : (dark ? 0.42 : 0.24))
-            botFill = tint.opacity(forceDark ? 0.78 : (dark ? 0.28 : 0.14))
-        } else if forceDark {
+        let (topFill, botFill): (Color, Color) = {
+            if let tint = tint {
+                return (
+                    tint.opacity(forceDark ? 0.86 : (dark ? 0.42 : 0.24)),
+                    tint.opacity(forceDark ? 0.78 : (dark ? 0.28 : 0.14))
+                )
+            } else if forceDark {
+                return (
+                    Color(red: 0.082, green: 0.098, blue: 0.133).opacity(0.88),
+                    Color(red: 0.047, green: 0.059, blue: 0.086).opacity(0.84)
+                )
+            } else if isNavBar {
+                return (
+                    dark ? Color(red: 0.098, green: 0.114, blue: 0.153).opacity(0.86) : Color.white.opacity(0.88),
+                    dark ? Color(red: 0.063, green: 0.075, blue: 0.106).opacity(0.90) : Color(red: 0.976, green: 0.969, blue: 0.949).opacity(0.92)
+                )
+            } else if isSubCard {
+                return (
+                    dark ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.92) : Color(red: 0.953, green: 0.945, blue: 0.925).opacity(0.92),
+                    dark ? Color(red: 0.051, green: 0.063, blue: 0.090).opacity(0.94) : Color(red: 0.933, green: 0.922, blue: 0.898).opacity(0.94)
+                )
+            } else {
+                return (
+                    dark ? Color(red: 0.102, green: 0.118, blue: 0.157).opacity(0.86) : Color.white.opacity(0.94),
+                    dark ? Color(red: 0.067, green: 0.078, blue: 0.110).opacity(0.90) : Color(red: 0.984, green: 0.976, blue: 0.961).opacity(0.92)
+                )
+            }
+        }() else if forceDark {
             topFill = Color(red: 0.082, green: 0.098, blue: 0.133).opacity(0.88)
             botFill = Color(red: 0.047, green: 0.059, blue: 0.086).opacity(0.84)
         } else if isNavBar {

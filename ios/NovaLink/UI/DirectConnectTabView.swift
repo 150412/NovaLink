@@ -170,7 +170,7 @@ public struct DirectConnectTabView: View {
                                     }
                                     Spacer()
                                 }
-                                .frame(width: 118, minHeight: 200)
+                                .frame(width: 118, height: 200)
                                 .background(
                                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                                         .fill(NovaTheme.inputBg(dark: dark))
