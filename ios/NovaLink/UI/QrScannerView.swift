@@ -227,9 +227,11 @@ private final class QrCameraViewController: UIViewController, AVCaptureMetadataO
 
     func setTorch(_ on: Bool) {
         guard let dev = AVCaptureDevice.default(for: .video), dev.hasTorch else { return }
-        try? dev.lockForConfiguration()
-        dev.torchMode = on ? .on : .off
-        dev.unlockForConfiguration()
+        do {
+            try dev.lockForConfiguration()
+            dev.torchMode = on ? .on : .off
+            dev.unlockForConfiguration()
+        } catch {}
     }
 
     private func setupSession() {
@@ -264,7 +266,9 @@ private final class QrCameraViewController: UIViewController, AVCaptureMetadataO
               let str = obj.stringValue, !str.isEmpty else { return }
         didEmit = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        session.stopRunning()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.stopRunning()
+        }
         onScanned?(str)
     }
 }

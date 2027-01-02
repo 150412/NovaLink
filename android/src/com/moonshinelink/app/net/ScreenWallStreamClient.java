@@ -511,17 +511,7 @@ public final class ScreenWallStreamClient {
                     ? Bitmap.Config.ARGB_8888
                     : Bitmap.Config.RGB_565;
             opts.inPreferredConfig = preferredCfg;
-            Bitmap reuseCandidate = ring[ringIdx];
-            if (reuseCandidate != null && !reuseCandidate.isRecycled()) {
-                opts.inBitmap = reuseCandidate;
-                try {
-                    return BitmapFactory.decodeByteArray(buf, 0, len, opts);
-                } catch (IllegalArgumentException mismatch) {
-                    opts.inBitmap = null;
-                    ring[0] = ring[1] = ring[2] = null;
-                    return BitmapFactory.decodeByteArray(buf, 0, len, opts);
-                }
-            }
+            // Always decode into a fresh Bitmap rather than mutating a live inBitmap that RenderThread may still draw
             opts.inBitmap = null;
             return BitmapFactory.decodeByteArray(buf, 0, len, opts);
         }

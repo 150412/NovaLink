@@ -313,10 +313,11 @@ def build_version_rules() -> List[VersionRule]:
 
 def compute_default_build_code(version: str) -> int:
     major, minor, patch = (int(x) for x in version.split("."))
-    # 与现有仓库规律一致: 1.0.3 -> 103, 1.0.4 -> 104, 1.1.0 -> 110
-    if minor >= 10 or patch >= 10:
-        return major * 10000 + minor * 100 + patch
-    return major * 100 + minor * 10 + patch
+    # 统一采用 strictly monotonic 编码 (MAJOR*10000 + MINOR*100 + PATCH)，
+    # 避免 1.0.10 (10010) -> 1.1.0 (110) 版本码倒退导致升级失败
+    if minor >= 100 or patch >= 100:
+        raise ValueError(f"minor/patch 超出两位数范围，请显式传入 --build-code: {version}")
+    return major * 10000 + minor * 100 + patch
 
 
 def bump_versions(repo_root: Path, new_version: str, build_code: int | None, dry_run: bool) -> bool:

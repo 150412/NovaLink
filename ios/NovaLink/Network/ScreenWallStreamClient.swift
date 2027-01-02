@@ -142,10 +142,6 @@ public final class ScreenWallStreamClient: ObservableObject {
         }
     }
 
-    public func cachedImage(for stableKey: String) -> UIImage? {
-        feeds[stableKey]?.image
-    }
-
     private static func resolvedAuth(for ep: HostEndpoint) -> String {
         let trimmed = ep.auth.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
@@ -386,7 +382,8 @@ private final class FeedWorker {
     }
 
     private func emitUpdateCoalesced(_ update: Update) {
-        if isStopped { return }
+        let isTerminal = update.authRequired || update.forbidden
+        if isStopped && !isTerminal { return }
         var shouldSchedule = false
         stateLock.lock()
         _pendingUpdate = update
@@ -404,7 +401,7 @@ private final class FeedWorker {
                 self._uiDeliveryPending = false
                 let stoppedNow = self._stopped
                 self.stateLock.unlock()
-                if !stoppedNow, let snap = snap {
+                if let snap = snap, (!stoppedNow || snap.authRequired || snap.forbidden) {
                     self.onUpdate(snap)
                 }
             }
@@ -872,14 +869,16 @@ private final class FeedWorker {
 
         let pumpThread = Thread {
             var lastKaMs = UltraLinkProtocol.uptimeMs()
-            var kaPkt = Data(capacity: 8)
-            UltraLinkProtocol.appendUInt32BE(&kaPkt, UltraLinkProtocol.magicKeepalive)
-            UltraLinkProtocol.appendUInt32BE(&kaPkt, connId)
             while isAlive() {
                 rel.pumpRetransmits()
                 let nowMs = UltraLinkProtocol.uptimeMs()
                 if nowMs - lastKaMs >= 3800 {
                     lastKaMs = nowMs
+                    let kaPkt = UltraLinkProtocol.buildKeepalivePacket(
+                        connId: connId,
+                        timestampMs: UltraLinkProtocol.nowEpochMs(),
+                        measuredRttMs: 1
+                    )
                     sendProtected(kaPkt)
                 }
                 usleep(20_000)
@@ -1348,15 +1347,16 @@ private final class FeedWorker {
                 if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0 && soErr == 0 {
                     return fd
                 }
-                Darwin.close(fd); return nil
+                Darwin.shutdown(fd, SHUT_RDWR); Darwin.close(fd); return nil
             }
             if pr < 0 && errno != EINTR {
-                Darwin.close(fd); return nil
+                Darwin.shutdown(fd, SHUT_RDWR); Darwin.close(fd); return nil
             }
             if UltraLinkProtocol.nowEpochMs() >= deadline {
-                Darwin.close(fd); return nil
+                Darwin.shutdown(fd, SHUT_RDWR); Darwin.close(fd); return nil
             }
         }
+        Darwin.shutdown(fd, SHUT_RDWR)
         Darwin.close(fd)
         return nil
     }
@@ -1417,7 +1417,7 @@ private final class FeedWorker {
                 return parseHttpHeader(Data(hdrBytes))
             }
             if buffer.count > 32768 { return nil }
-            let remain = Int(max(50, deadline - UltraLinkProtocol.nowEpochMs()))
+            let remain = Int(deadline - UltraLinkProtocol.nowEpochMs())
             if remain <= 0 { return nil }
             let n = recvWithTimeout(fd: fd, buffer: &tmp, maxLen: tmp.count, timeoutMs: min(remain, 1000))
             if n <= 0 {

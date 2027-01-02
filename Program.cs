@@ -91,7 +91,7 @@ public static class Program
                     break;
                 }
             }
-            return RunServiceHostAsync(customDataDir).GetAwaiter().GetResult();
+            return RunServiceHost(customDataDir);
         }
 
         if (args.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase)))
@@ -112,8 +112,7 @@ public static class Program
     {
         var settings = new SettingsStore();
         var extractor = new EmbeddedRuntimeExtractor(settings, _ => { });
-        using var job = new ChildProcessJobObject();
-        using var sunshine = new SunshineHostManager(settings, extractor, job, _ => { });
+        using var sunshine = new SunshineHostManager(settings, _ => { });
         using var wan = new WanDirectEngine(settings, _ => { });
         var transfers = new FileTransferService(settings, _ => { });
         using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, _ => { });
@@ -130,11 +129,10 @@ public static class Program
         void Log(string msg) => Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {msg}");
 
         var settings = new SettingsStore();
-        using var job = new ChildProcessJobObject();
         var extractor = new EmbeddedRuntimeExtractor(settings, Log);
         extractor.EnsureExtracted();
 
-        using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
+        using var sunshine = new SunshineHostManager(settings, Log);
         using var wan = new WanDirectEngine(settings, Log);
         sunshine.NativeHost.AttachUdpTransport(wan);
         using var discovery = new LanDiscoveryService(settings, sunshine, Log);
@@ -181,10 +179,40 @@ public static class Program
         return System.Threading.MutexAcl.Create(false, PreLoginWindowsService.GlobalHostOwnerMutex, out createdNew, security);
     }
 
-    private static async Task<int> RunServiceHostAsync(string? customDataDir)
+    private static EventWaitHandle CreatePermissiveGlobalYieldEvent()
+    {
+        var security = new System.Security.AccessControl.EventWaitHandleSecurity();
+        security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null),
+            System.Security.AccessControl.EventWaitHandleRights.FullControl,
+            System.Security.AccessControl.AccessControlType.Allow));
+        security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null),
+            System.Security.AccessControl.EventWaitHandleRights.FullControl,
+            System.Security.AccessControl.AccessControlType.Allow));
+        security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null),
+            System.Security.AccessControl.EventWaitHandleRights.Synchronize | System.Security.AccessControl.EventWaitHandleRights.Modify,
+            System.Security.AccessControl.AccessControlType.Allow));
+        return System.Threading.EventWaitHandleAcl.Create(
+            initialState: false,
+            EventResetMode.ManualReset,
+            PreLoginWindowsService.GlobalYieldServiceHostEvent,
+            out _,
+            security);
+    }
+
+    /// <summary>
+    /// Synchronous outer wrapper so WaitOne(0) and ReleaseMutex() ALWAYS execute on the exact same OS thread
+    /// (never crossing await continuations onto ThreadPool threads).
+    /// </summary>
+    private static int RunServiceHost(string? customDataDir)
     {
         ServiceConfigBridge.EnsureLockedSharedDir();
         try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
+
+        using var yieldEvent = CreatePermissiveGlobalYieldEvent();
+        try { yieldEvent.Reset(); } catch { }
 
         using var hostOwnerMutex = CreatePermissiveGlobalHostMutex(out _);
         bool ownsHost = false;
@@ -194,93 +222,100 @@ public static class Program
 
         try
         {
-            string dataDir = !string.IsNullOrWhiteSpace(customDataDir)
-                ? customDataDir
-                : ServiceConfigBridge.LoadSavedUserDataDirectory();
-
-            var settings = new SettingsStore(dataDir);
-            string logPath = Path.Combine(ServiceConfigBridge.SharedDir, "service-host.log");
-            void Log(string msg)
-            {
-                try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss}] [ServiceHost] {msg}\r\n", Encoding.UTF8); }
-                catch { }
-            }
-
-            using var job = new ChildProcessJobObject();
-            // In LocalSystem service-host mode, extract runtime payloads strictly into ACL-locked ProgramData\NovaLink\runtime
-            var extractor = new EmbeddedRuntimeExtractor(settings, Log, isServiceHost: true);
-            try { extractor.EnsureExtracted(); } catch { }
-
-            using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
-            using var wan = new WanDirectEngine(settings, Log);
-            sunshine.NativeHost.AttachUdpTransport(wan);
-            using var discovery = new LanDiscoveryService(settings, sunshine, Log);
-            var transfers = new FileTransferService(settings, Log);
-            await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log, isPreLoginServiceHost: true);
-
-            try
-            {
-                await sunshine.StartAsync();
-                wan.StartHost();
-                discovery.Start();
-                await coordinator.StartAsync();
-                Log($"锁屏前后台守护宿主就绪: 设备码={settings.Current.FormattedDeviceId}");
-
-                bool yieldedToGui = false;
-                while (true)
-                {
-                    bool active = sunshine.NativeHost.HasActiveSession;
-                    try
-                    {
-                        if (active)
-                        {
-                            File.WriteAllText(StreamingLockPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
-                        }
-                        else if (File.Exists(StreamingLockPath))
-                        {
-                            File.Delete(StreamingLockPath);
-                        }
-                    }
-                    catch { }
-
-                    // Yield smoothly to interactive user UI once no remote stream is active!
-                    if (!active && File.Exists(YieldFlagPath))
-                    {
-                        yieldedToGui = true;
-                        Log("检测到用户会话接管请求，正在平滑交接端口给托盘主程序...");
-                        break;
-                    }
-                    await Task.Delay(150);
-                }
-                if (yieldedToGui)
-                {
-                    // Immediately release UDP 47996/47992 WITHOUT publishing a bogus "offline" MQTT retained message!
-                    try { wan.StopHost(publishOffline: false); } catch { }
-                    try { discovery.Stop(); } catch { }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"服务宿主异常: {ex.Message}");
-            }
-            finally
-            {
-                try { if (File.Exists(StreamingLockPath)) File.Delete(StreamingLockPath); } catch { }
-            }
+            return RunServiceHostBodyAsync(customDataDir, yieldEvent).GetAwaiter().GetResult();
         }
         finally
         {
-            // Release mutex ONLY AFTER coordinator (47991), discovery (47992), and wan (47996) are fully disposed!
+            // Runs on the exact main thread that acquired hostOwnerMutex after all listeners are disposed!
             try { hostOwnerMutex.ReleaseMutex(); } catch { }
+        }
+    }
+
+    private static async Task<int> RunServiceHostBodyAsync(string? customDataDir, EventWaitHandle yieldEvent)
+    {
+        string dataDir = !string.IsNullOrWhiteSpace(customDataDir)
+            ? customDataDir
+            : ServiceConfigBridge.LoadSavedUserDataDirectory();
+
+        var settings = new SettingsStore(dataDir);
+        string logPath = Path.Combine(ServiceConfigBridge.SharedDir, "service-host.log");
+        void Log(string msg)
+        {
+            try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss}] [ServiceHost] {msg}\r\n", Encoding.UTF8); }
+            catch { }
+        }
+
+        // In LocalSystem service-host mode, extract runtime payloads strictly into ACL-locked ProgramData\NovaLink\runtime
+        var extractor = new EmbeddedRuntimeExtractor(settings, Log, isServiceHost: true);
+        try { extractor.EnsureExtracted(); } catch { }
+
+        using var sunshine = new SunshineHostManager(settings, Log);
+        using var wan = new WanDirectEngine(settings, Log);
+        sunshine.NativeHost.AttachUdpTransport(wan);
+        using var discovery = new LanDiscoveryService(settings, sunshine, Log);
+        var transfers = new FileTransferService(settings, Log);
+        await using var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log, isPreLoginServiceHost: true);
+
+        try
+        {
+            await sunshine.StartAsync();
+            wan.StartHost();
+            discovery.Start();
+            await coordinator.StartAsync();
+            Log($"锁屏前后台守护宿主就绪: 设备码={settings.Current.FormattedDeviceId}");
+
+            bool yieldedToGui = false;
+            while (true)
+            {
+                bool active = sunshine.NativeHost.HasActiveSession;
+                try
+                {
+                    if (active)
+                    {
+                        File.WriteAllText(StreamingLockPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+                    }
+                    else if (File.Exists(StreamingLockPath))
+                    {
+                        File.Delete(StreamingLockPath);
+                    }
+                }
+                catch { }
+
+                // Yield smoothly to interactive user UI (both elevated via file and non-elevated via Global yieldEvent)!
+                bool yieldRequested = yieldEvent.WaitOne(0) || File.Exists(YieldFlagPath);
+                if (!active && yieldRequested)
+                {
+                    yieldedToGui = true;
+                    Log("检测到用户会话接管请求，正在平滑交接端口给托盘主程序...");
+                    break;
+                }
+                await Task.Delay(150);
+            }
+            if (yieldedToGui)
+            {
+                // Immediately release UDP 47996/47992 WITHOUT publishing a bogus "offline" MQTT retained message!
+                try { wan.StopHost(publishOffline: false); } catch { }
+                try { discovery.Stop(); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"服务宿主异常: {ex.Message}");
+        }
+        finally
+        {
+            try { if (File.Exists(StreamingLockPath)) File.Delete(StreamingLockPath); } catch { }
+            try { yieldEvent.Reset(); } catch { }
         }
         return 0;
     }
 
     private static Mutex? AcquireHostOwnerFromServiceHost(bool startInTray)
     {
+        EventWaitHandle? yieldEvent = null;
         try
         {
-            Directory.CreateDirectory(ServiceConfigBridge.SharedDir);
+            try { Directory.CreateDirectory(ServiceConfigBridge.SharedDir); } catch { }
             // If user just unlocked Windows remotely via phone, wait quietly while the unlock stream is still active!
             if (startInTray)
             {
@@ -292,7 +327,13 @@ public static class Program
                 }
             }
 
-            // Ask any idle --service-host to yield ports cleanly before we start listeners
+            // Signal any idle --service-host via permissive Global EventWaitHandle (works even when non-elevated!)
+            try
+            {
+                yieldEvent = CreatePermissiveGlobalYieldEvent();
+                yieldEvent.Set();
+            }
+            catch { }
             try { File.WriteAllText(YieldFlagPath, Environment.ProcessId.ToString()); } catch { }
 
             for (int i = 0; i < 60; i++)
@@ -303,14 +344,20 @@ public static class Program
                 catch (AbandonedMutexException) { acquired = true; }
                 if (acquired)
                 {
+                    try { yieldEvent?.Reset(); } catch { }
                     try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
                     return m;
                 }
                 m.Dispose();
             }
+            try { yieldEvent?.Reset(); } catch { }
             try { if (File.Exists(YieldFlagPath)) File.Delete(YieldFlagPath); } catch { }
         }
         catch { }
+        finally
+        {
+            try { yieldEvent?.Dispose(); } catch { }
+        }
         return null;
     }
 
@@ -378,7 +425,6 @@ public static class Program
         SystemIntegrationService.ApplyPreventSleep(settings.Current.PreventSleep);
         SystemIntegrationService.MigrateLegacyStartupToSilent();
 
-        using var job = new ChildProcessJobObject();
         MainWindow? window = null;
         var pendingLogs = new List<string>();
         var logFileLock = new object();
@@ -409,14 +455,14 @@ public static class Program
         }
 
         var extractor = new EmbeddedRuntimeExtractor(settings, Log);
-        using var sunshine = new SunshineHostManager(settings, extractor, job, Log);
+        using var sunshine = new SunshineHostManager(settings, Log);
         using var wan = new WanDirectEngine(settings, Log);
         sunshine.NativeHost.AttachUdpTransport(wan);
         using var discovery = new LanDiscoveryService(settings, sunshine, Log);
         var transfers = new FileTransferService(settings, Log);
         var coordinator = new PairingCoordinatorService(settings, extractor, sunshine, wan, transfers, Log);
 
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         try
         {
             Timeline.DesiredFrameRateProperty.OverrideMetadata(
@@ -460,7 +506,6 @@ public static class Program
                 }
             }
             catch { }
-            try { job.Dispose(); } catch { }
             try { globalHostOwnerMutex?.ReleaseMutex(); } catch { }
             try { ownedMutex?.ReleaseMutex(); } catch { }
         }
@@ -602,7 +647,6 @@ public static class Program
             int testUdpPort = 48796;
             int testTcpPort = 48795;
 
-        using var job = new ChildProcessJobObject();
         var extractor = new EmbeddedRuntimeExtractor(settings, Log);
         using var wan = new WanDirectEngine(settings, Log, overrideUdpPort: testUdpPort);
         using var nativeHost = new NativeStreamHost(settings, Log, overrideTcpPort: testTcpPort);

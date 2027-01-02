@@ -199,42 +199,6 @@ public sealed class FileTransferService
         return rec;
     }
 
-    public async Task<TransferItemRecord> SendFileToRemoteHostAsync(string host, int coordPort, string auth, string filePath, CancellationToken ct = default)
-    {
-        if (!File.Exists(filePath)) throw new FileNotFoundException("文件不存在", filePath);
-        var fi = new FileInfo(filePath);
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        string url = $"http://{host}:{coordPort}/api/v1/files/upload?name={Uri.EscapeDataString(fi.Name)}&peer={Uri.EscapeDataString(_settings.Current.EffectiveDeviceName)}&auth={Uri.EscapeDataString(auth ?? "")}";
-        await using var fs = File.OpenRead(filePath);
-        using var content = new StreamContent(fs);
-        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
-        using var resp = await http.PostAsync(url, content, ct);
-        string body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw new IOException($"远端拒收文件 ({(int)resp.StatusCode}): {body}");
-        }
-
-        var rec = new TransferItemRecord
-        {
-            FileName = fi.Name,
-            FullPath = fi.FullName,
-            SizeBytes = fi.Length,
-            Direction = "send",
-            PeerName = host,
-            Status = "发送成功",
-            TimestampUtc = DateTime.UtcNow
-        };
-        lock (_lock)
-        {
-            _records.Insert(0, rec);
-            SaveHistoryInternal();
-        }
-        _log($"[文件传输] 已发送 {fi.Name} ({rec.FormattedSize}) 到 {host}");
-        RecordsChanged?.Invoke();
-        return rec;
-    }
-
     public bool RemoveRecord(string id)
     {
         if (string.IsNullOrWhiteSpace(id)) return false;

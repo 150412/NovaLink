@@ -60,6 +60,7 @@ public final class SavedHostsStore {
             if (incoming.macAddress != null && !incoming.macAddress.isEmpty()) existing.macAddress = incoming.macAddress;
             if (incoming.auth != null && !incoming.auth.isEmpty()) existing.auth = incoming.auth;
             if (incoming.customRelays != null && !incoming.customRelays.isEmpty()) existing.customRelays = incoming.customRelays;
+            if (incoming.relayToken != null && !incoming.relayToken.isEmpty()) existing.relayToken = incoming.relayToken;
             existing.httpPort = incoming.httpPort;
             existing.httpsPort = incoming.httpsPort;
             existing.coordPort = incoming.coordPort;
@@ -86,6 +87,7 @@ public final class SavedHostsStore {
             copy.udpPort = incoming.udpPort > 0 ? incoming.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT;
             copy.auth = incoming.auth;
             copy.customRelays = incoming.customRelays;
+            copy.relayToken = incoming.relayToken;
             copy.isP2p = incoming.isP2p;
             copy.p2pEnabled = incoming.p2pEnabled;
             copy.pinned = incoming.pinned;

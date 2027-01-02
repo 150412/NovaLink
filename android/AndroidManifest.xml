@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.moonshinelink.app"
-    android:versionCode="106"
-    android:versionName="1.0.6">
+    android:versionCode="10007"
+    android:versionName="1.0.7">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -11,8 +11,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -24,7 +22,6 @@
     <application
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:extractNativeLibs="true"
         android:resizeableActivity="true"
         android:supportsRtl="false"
         android:usesCleartextTraffic="true"

@@ -261,7 +261,7 @@ public static class AppI18n
             }
             if (hcc.Content != null) WalkObject(hcc.Content, visited);
         }
-        else if (obj is ContentControl cc && obj is not System.Windows.Controls.TextBox)
+        else if (obj is ContentControl cc)
         {
             if (cc.Content is string cs && !BindingOperations.IsDataBound(cc, ContentControl.ContentProperty))
             {
@@ -288,7 +288,11 @@ public static class AppI18n
                 int vc = VisualTreeHelper.GetChildrenCount(d);
                 for (int i = 0; i < vc; i++)
                 {
-                    WalkObject(VisualTreeHelper.GetChild(d, i), visited);
+                    var vChild = VisualTreeHelper.GetChild(d, i);
+                    // CRITICAL: Never overwrite local properties on elements generated inside a ControlTemplate
+                    // (e.g., GtSwitch stateTxt), otherwise local values permanently override ControlTemplate.Triggers!
+                    if (vChild is FrameworkElement vFe && vFe.TemplatedParent != null) continue;
+                    WalkObject(vChild, visited);
                 }
             }
         }
@@ -313,6 +317,21 @@ public static class AppI18n
     private static readonly Dictionary<string, (string En, string Tw, string Ja)> Dict = new(StringComparer.Ordinal)
     {
         // Language Selector & Brand
+        ["开"] = ("On", "開", "オン"),
+        ["主控台"] = ("Console", "主控台", "コンソール"),
+        ["设备"] = ("Devices", "裝置", "デバイス"),
+        ["传输"] = ("Transfer", "傳輸", "転送"),
+        ["切换凝脂暖金（浅色）"] = ("Switch to Porcelain Silk (Light)", "切換凝脂暖金（淺色）", "ライトテーマに切替"),
+        ["切换暗曜钛金（暗色）"] = ("Switch to Obsidian Kinetic (Dark)", "切換暗曜鈦金（深色）", "ダークテーマに切替"),
+        ["离线"] = ("Offline", "離線", "オフライン"),
+        ["请先输入对方电脑 IP 或 9 位识别码"] = ("Please enter the remote PC IP or 9-digit Device ID first", "請先輸入對方電腦 IP 或 9 位識別碼", "相手のPCのIPまたは9桁識別コードを入力してください"),
+        ["发起远控"] = ("Connect", "發起遠控", "リモート接続"),
+        ["移除"] = ("Remove", "移除", "削除"),
+        ["点击预览画面即可一键发起 4K 120Hz 远控"] = ("Click preview to start 4K 120Hz remote control", "點擊預覽畫面即可一鍵發起 4K 120Hz 遠控", "プレビューをクリックして4K 120Hz接続を開始"),
+        ["需要访问密码"] = ("Passcode Required", "需要存取密碼", "パスコードが必要"),
+        ["电脑已关闭远程权限"] = ("Remote Access Disabled on PC", "電腦已關閉遠端權限", "リモートアクセスが無効です"),
+        ["P2P 穿透中..."] = ("P2P Punching...", "P2P 穿透中...", "P2P接続中..."),
+        ["异地 P2P 暂不可达"] = ("WAN P2P Temporarily Unreachable", "異地 P2P 暫不可達", "WAN P2Pに接続できません"),
         ["拖拽文件跨端极速传输"] = ("Drag Files for Ultra-Fast Transfer", "拖曳檔案跨端極速傳輸", "ファイルをドラッグして超高速転送"),
         ["画质与流控设置 | Stream & Video Settings"] = ("Stream & Video Settings", "畫質與流控設定 | Stream & Video Settings", "画質とストリーム設定 | Stream & Video Settings"),
         ["4K 120Hz"] = ("4K 120Hz", "4K 120Hz", "4K 120Hz"),
@@ -333,65 +352,26 @@ public static class AppI18n
         ["最大化 / 还原"] = ("Maximize / Restore", "最大化 / 還原", "最大化 / 元に戻す"),
         ["关闭"] = ("Close", "關閉", "閉じる"),
 
-        // Sidebar & Top Navigation
+        // Navigation & Screen Wall
         ["我的设备"] = ("My Devices", "我的裝置", "マイデバイス"),
         ["我的电脑"] = ("This PC", "我的電腦", "このPC"),
         ["其他电脑"] = ("Other PCs", "其他電腦", "他のPC"),
-        ["暂无其他电脑"] = ("No Other PCs Connected", "暫無其他電腦", "他のPCはありません"),
-        ["此处仅展示与控制其他远程电脑（不显示当前本机）。可在「开始协助」输入识别码连接，或在同一局域网启动 NovaLink 后点击刷新。"] = (
-            "This page displays and controls other remote PCs only (excludes this local PC). Enter a remote Device ID in Remote Assist, or start NovaLink on another LAN PC and click Refresh.",
-            "此處僅展示與控制其他遠端電腦（不顯示目前本機）。可在「開始協助」輸入識別碼連線，或在同一區域網路啟動 NovaLink 後點擊重新整理。",
-            "このページには他のリモートPCのみ表示されます（このPC本体は除外）。「接続を開始」から識別コードで接続するか、同一LAN上の他PCでNovaLinkを起動して更新してください。"),
-        ["⚡ 连接其他电脑"] = ("⚡ Connect Another PC", "⚡ 連線其他電腦", "⚡ 他のPCに接続"),
-        ["↻ 刷新局域网"] = ("↻ Scan LAN", "↻ 重新整理區域網路", "↻ LANスキャン"),
-        ["点击封面进入 120Hz 远控"] = ("Click banner to start 120Hz remote control", "點擊封面進入 120Hz 遠控", "バナーをクリックして120Hzリモート接続"),
         ["识别码"] = ("ID", "識別碼", "ID"),
         ["全部设备"] = ("All Devices", "全部裝置", "すべてのデバイス"),
         ["屏幕墙"] = ("Screen Wall", "螢幕牆", "スクリーンウォール"),
-        ["实时监控其他电脑的桌面状态（仅显示其他电脑，不显示本机屏幕）"] = (
-            "Live preview of other computers (excludes this local PC)",
-            "即時監控其他電腦的桌面狀態（僅顯示其他電腦，不顯示本機螢幕）",
-            "他のPCの画面をリアルタイム表示（このPC本体は非表示）"),
         ["画质"] = ("Quality", "畫質", "画質"),
         ["帧率"] = ("FPS", "影格率", "FPS"),
-        ["流畅 360P"] = ("360P Smooth", "流暢 360P", "軽量 360P"),
-        ["标清 540P"] = ("540P Standard", "標清 540P", "標準 540P"),
-        ["高清 720P"] = ("720P HD", "高清 720P", "HD 720P"),
-        ["超清 1080P"] = ("1080P Ultra", "超清 1080P", "フルHD 1080P"),
-        ["⏸ 暂停"] = ("⏸ Pause", "⏸ 暫停", "⏸ 一時停止"),
-        ["▶ 恢复"] = ("▶ Resume", "▶ 恢復", "▶ 再開"),
+        ["暂停"] = ("Pause", "暫停", "一時停止"),
+        ["恢复"] = ("Resume", "恢復", "再開"),
         ["已暂停预览"] = ("Preview Paused", "已暫停預覽", "プレビュー停止中"),
-        ["2 列"] = ("2 Cols", "2 欄", "2列"),
-        ["3 列"] = ("3 Cols", "3 欄", "3列"),
-        ["单列大图"] = ("Cinema 1×", "單欄大圖", "1列大画面"),
-        ["双列网格"] = ("2-Col Grid", "雙欄網格", "2列グリッド"),
-        ["三列网格"] = ("3-Col Grid", "三欄網格", "3列グリッド"),
-        ["列表模式"] = ("List View", "清單模式", "リスト表示"),
-        ["切换排列方式"] = ("Switch Layout", "切換排列方式", "レイアウト切替"),
         ["+ 添加其他电脑"] = ("+ Add Remote PC", "+ 新增其他電腦", "+ 他のPCを追加"),
-        ["其他电脑 IP / IPv6（不含本机）"] = ("Other PC IP / IPv6 (not this PC)", "其他電腦 IP / IPv6（不含本機）", "他のPCのIP / IPv6（本機除く）"),
-        ["备注名称（可选）"] = ("Display Name (Optional)", "備註名稱（可選）", "表示名（任意）"),
-        ["访问密码（局域网免密可留空）"] = ("Passcode (Optional on LAN)", "存取密碼（區域網路免密可留空）", "パスコード（LAN時は空欄可）"),
-        ["当前未检测到其他在线电脑"] = ("No other online PCs detected", "目前未檢測到其他在線電腦", "他のオンラインPCが検出されません"),
-        ["屏幕墙仅实时展示局域网或手动添加的其他电脑画面（支持画质与帧率切换），本机屏幕不在此显示。请在其他电脑启动 NovaLink 后点击刷新，或在上方手动添加 IP。"] = (
-            "Screen Wall streams live previews of other LAN or added PCs only (with selectable quality & FPS; this PC is excluded). Start NovaLink on another PC and click Refresh, or add its IP above.",
-            "螢幕牆僅即時展示區域網路或手動新增的其他電腦畫面（支援畫質與影格率切換），本機螢幕不在此顯示。請在其他電腦啟動 NovaLink 後點擊重新整理，或在上方手動新增 IP。",
-            "スクリーンウォールは他のLAN/追加済みPCの画面のみリアルタイム表示します（画質・FPS切替対応、本機除外）。他のPCでNovaLinkを起動して更新するか、上からIPを追加してください。"),
-        ["屏幕墙仅显示其他电脑，不显示本机屏幕"] = ("Screen Wall shows other PCs only and excludes this local PC", "螢幕牆僅顯示其他電腦，不顯示本機螢幕", "スクリーンウォールは他のPCのみ表示し、このPCは表示しません"),
         ["连接画面中..."] = ("Connecting preview...", "連線畫面中...", "プレビュー接続中..."),
         ["画面离线 / 需授权"] = ("Offline / Auth Required", "畫面離線 / 需授權", "オフライン / 認証要"),
         ["虚拟屏"] = ("Virtual Display", "虛擬螢幕", "仮想ディスプレイ"),
         ["虚拟屏管理"] = ("Virtual Display", "虛擬螢幕管理", "仮想ディスプレイ管理"),
-        ["云与虚拟屏"] = ("Virtual Display", "虛擬螢幕", "仮想ディスプレイ"),
-        ["虚拟屏"] = ("Virtual Display", "虛擬螢幕", "仮想画面"),
-        ["异地 VPN"] = ("Remote Direct", "異地直連", "リモート直結"),
         ["异地直连"] = ("WAN Direct", "異地直連", "リモート直結"),
-        ["远程协助"] = ("Remote Assist", "遠端協助", "リモート支援"),
-        ["开始协助"] = ("Start Assist", "開始協助", "接続を開始"),
         ["文件传输"] = ("File Transfer", "檔案傳輸", "ファイル転送"),
-        ["远程开机"] = ("Wake-on-LAN", "遠端開機", "リモート起動"),
         ["终端"] = ("Terminal", "終端機", "ターミナル"),
-        ["端口映射"] = ("Port Forward", "連接埠轉發", "ポート転送"),
         ["日志"] = ("Logs", "日誌", "ログ"),
         ["设置"] = ("Settings", "設定", "設定"),
 

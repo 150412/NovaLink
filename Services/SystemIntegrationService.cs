@@ -701,7 +701,7 @@ public static class SystemIntegrationService
                 CreateNoWindow = true
             };
             using var p1 = Process.Start(psi);
-            p1?.WaitForExit(3000);
+            bool p1Done = p1?.WaitForExit(3000) ?? false;
             var psi2 = new ProcessStartInfo
             {
                 FileName = "powercfg.exe",
@@ -711,7 +711,7 @@ public static class SystemIntegrationService
             };
             using var p2 = Process.Start(psi2);
             p2?.WaitForExit(3000);
-            return (p1?.ExitCode ?? 1) == 0;
+            return p1Done && p1!.ExitCode == 0;
         }
         catch
         {
@@ -783,7 +783,11 @@ public static class SystemIntegrationService
                         RedirectStandardError = false
                     });
                     if (p == null) return -1;
-                    p.WaitForExit(3000);
+                    if (!p.WaitForExit(3000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return -1;
+                    }
                     return p.ExitCode;
                 }
 

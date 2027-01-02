@@ -92,23 +92,6 @@ public enum WanDirectError: LocalizedError {
 /// Races: LAN UDP (IP_BOUND_IF physical Wi-Fi + unbound fallback) -> Direct Public IPv6
 ///        -> Parallel MQTT SUBACK + Multi-STUN IPv4 ICE + 12-Socket Symmetric Birthday Punch -> Optional UDP Relay.
 public final class WanDirectClient {
-    public static func connectToHost(
-        endpoint ep: HostEndpoint,
-        customRelayOverride: String = "",
-        onStatus: ((String) -> Void)? = nil
-    ) async throws -> UltraLinkSession {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let sess = try connectSync(endpoint: ep, customRelayOverride: customRelayOverride, onStatus: onStatus)
-                    continuation.resume(returning: sess)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-
     public static func connectToHostSync(
         endpoint ep: HostEndpoint,
         customRelayOverride: String = "",
@@ -150,7 +133,7 @@ public final class WanDirectClient {
 
         let nonce: UInt64 = UInt64.random(in: 1...UInt64.max) | 1
         let nonceHex = String(format: "%016llx", nonce)
-        let targetPort = UInt16(ep.udpPort > 0 ? ep.udpPort : AppConstants.defaultUdpPort)
+        let targetPort = (ep.udpPort > 0 && ep.udpPort <= 65535) ? UInt16(ep.udpPort) : UInt16(AppConstants.defaultUdpPort)
         let devId = ep.deviceId.filter(\.isNumber)
 
         func closeAll() {
@@ -370,7 +353,8 @@ public final class WanDirectClient {
                 }
             }
         }
-        let hostUdpPort = UInt16((ackObj["udpPort"] as? Int) ?? Int(targetPort))
+        let rawAckPort = (ackObj["udpPort"] as? Int) ?? Int(targetPort)
+        let hostUdpPort = (rawAckPort > 0 && rawAckPort <= 65535) ? UInt16(rawAckPort) : targetPort
         let hostStun = (ackObj["stunIpv4"] as? String) ?? ""
         let hostNat = (ackObj["natType"] as? String) ?? ""
         let hostRelay = (ackObj["relayAddr"] as? String) ?? effectiveRelay
@@ -455,8 +439,8 @@ public final class WanDirectClient {
                     }
 
                     let isLan = !isV6 && !isRelayed && (isLanSocket || (!hostLan.isEmpty && pkt.from.host == hostLan))
-                    let tag = isV6 ? "⚡ IPv6 P2P" : (isRelayed ? "☁ UDP 中继" : (isLan ? "⚡ LAN UDP" : "⚡ IPv4 P2P"))
-                    let detail = isV6 ? "IPv6 双向打洞直连" : (isRelayed ? "自定义极速 UDP 中继" : (isLan ? "局域网极速直连" : "IPv4 STUN 打洞直连"))
+                    let tag = isRelayed ? "☁ UDP 中继" : (isV6 ? "⚡ IPv6 P2P" : (isLan ? "⚡ LAN UDP" : "⚡ IPv4 P2P"))
+                    let detail = isRelayed ? "自定义极速 UDP 中继" : (isV6 ? "IPv6 双向打洞直连" : (isLan ? "局域网极速直连" : "IPv4 STUN 打洞直连"))
                     let peerEp = (isRelayed && relayEp != nil) ? relayEp! : pkt.from
 
                     let sess = UltraLinkSession(

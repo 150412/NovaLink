@@ -9,7 +9,6 @@ public struct MainTabView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var dockNamespace
 
     private var tabs: [(title: String, icon: String, activeIcon: String)] {
         switch store.appLanguage {
@@ -140,7 +139,13 @@ public struct MainTabView: View {
     }
 
     private func kineticFloatingDock(dark: Bool) -> some View {
-        HStack(spacing: 4) {
+        LiquidDropletFlowBar(
+            count: tabs.count,
+            selectedIndex: store.selectedTab,
+            cyanAccent: true,
+            dark: dark,
+            cornerRadius: 30
+        ) {
             ForEach(0..<tabs.count, id: \.self) { idx in
                 let active = (store.selectedTab == idx)
                 Button {
@@ -150,7 +155,7 @@ public struct MainTabView: View {
                     if reduceMotion {
                         store.selectedTab = idx
                     } else {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
                             store.selectedTab = idx
                         }
                     }
@@ -158,39 +163,20 @@ public struct MainTabView: View {
                     VStack(spacing: 3) {
                         Image(systemName: active ? tabs[idx].activeIcon : tabs[idx].icon)
                             .font(.system(size: 16.5, weight: active ? .bold : .medium))
-                            .foregroundColor(active ? NovaTheme.onAccentText(dark: dark) : NovaTheme.textSecondary(dark: dark))
-                            .scaleEffect(active ? 1.08 : 1.0)
+                            .foregroundColor(active ? (dark ? Color(red: 0.94, green: 0.99, blue: 0.98) : .white) : NovaTheme.textSecondary(dark: dark))
+                            .scaleEffect(active ? 1.09 : 1.0)
                             .frame(height: 20)
                         Text(tabs[idx].title)
                             .font(.system(size: 10.2, weight: active ? .bold : .medium))
-                            .foregroundColor(active ? NovaTheme.onAccentText(dark: dark) : NovaTheme.textSecondary(dark: dark))
+                            .foregroundColor(active ? (dark ? Color(red: 0.94, green: 0.99, blue: 0.98) : .white) : NovaTheme.textSecondary(dark: dark))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .padding(.vertical, 3)
-                    .background(
-                        ZStack {
-                            if active {
-                                Capsule()
-                                    .fill(NovaTheme.buttonGradient(dark: dark))
-                                    .overlay(
-                                        Capsule().strokeBorder(
-                                            Color.white.opacity(dark ? 0.38 : 0.25),
-                                            lineWidth: 0.7
-                                        )
-                                    )
-                                    .shadow(
-                                        color: NovaTheme.accent(dark: dark).opacity(dark ? 0.38 : 0.26),
-                                        radius: 10, x: 0, y: 3
-                                    )
-                                    .matchedGeometryEffect(id: "kineticDockPill", in: dockNamespace)
-                            }
-                        }
-                    )
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WaterDropletButtonStyle())
                 .accessibilityLabel(tabs[idx].title)
                 .accessibilityAddTraits(active ? [.isButton, .isSelected] : [.isButton])
             }

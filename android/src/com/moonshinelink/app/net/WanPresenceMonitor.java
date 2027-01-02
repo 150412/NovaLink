@@ -198,17 +198,35 @@ public final class WanPresenceMonitor {
     }
 
     private void registerHostsLocked(List<HostEndpoint> savedHosts) {
-        if (savedHosts == null) return;
-        for (HostEndpoint ep : savedHosts) {
-            if (ep == null) continue;
-            String id = normalizeDeviceId(ep.deviceId);
-            if (id.length() != 9) continue;
-            if (!watchedById.containsKey(id)) {
-                WatchedDevice wd = new WatchedDevice(id, monitorClientId);
-                watchedById.put(id, wd);
-                watchedByTopic.put(wd.presenceTopic, wd);
-                watchedByTopic.put(wd.pongTopic, wd);
+        java.util.Set<String> keepIds = new java.util.HashSet<>();
+        if (savedHosts != null) {
+            for (HostEndpoint ep : savedHosts) {
+                if (ep == null) continue;
+                String id = normalizeDeviceId(ep.deviceId);
+                if (id.length() != 9) continue;
+                keepIds.add(id);
+                if (!watchedById.containsKey(id)) {
+                    WatchedDevice wd = new WatchedDevice(id, monitorClientId);
+                    watchedById.put(id, wd);
+                    watchedByTopic.put(wd.presenceTopic, wd);
+                    watchedByTopic.put(wd.pongTopic, wd);
+                }
             }
+        }
+        boolean evicted = false;
+        for (String existingId : new ArrayList<>(watchedById.keySet())) {
+            if (!keepIds.contains(existingId)) {
+                WatchedDevice removed = watchedById.remove(existingId);
+                if (removed != null) {
+                    watchedByTopic.remove(removed.presenceTopic);
+                    watchedByTopic.remove(removed.pongTopic);
+                }
+                states.remove(existingId);
+                evicted = true;
+            }
+        }
+        if (evicted && listener != null) {
+            try { listener.onPresenceChanged(); } catch (Throwable ignored) {}
         }
     }
 

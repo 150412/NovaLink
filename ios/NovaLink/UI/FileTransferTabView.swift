@@ -13,6 +13,7 @@ public struct FileTransferTabView: View {
     @State private var isBusy: Bool = false
     @State private var transferTitle: String = ""
     @State private var transferProgress: TransferProgressInfo? = nil
+    @State private var activeTransferId: UUID? = nil
     @State private var showFileImporter: Bool = false
     @State private var shareFileUrl: URL? = nil
 
@@ -186,6 +187,8 @@ public struct FileTransferTabView: View {
                                 .foregroundColor(NovaTheme.textSecondary(dark: dark))
                                 .padding(.horizontal, 10).frame(minHeight: 34)
                                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(NovaTheme.pillBg(dark: dark)))
+                                .disabled(isBusy)
+                                .opacity(isBusy ? 0.45 : 1.0)
 
                                 Button("下载") {
                                     Task { await download(file) }
@@ -194,6 +197,8 @@ public struct FileTransferTabView: View {
                                 .foregroundColor(NovaTheme.onAccentText(dark: dark))
                                 .padding(.horizontal, 12).frame(minHeight: 34)
                                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(NovaTheme.buttonGradient(dark: dark)))
+                                .disabled(isBusy)
+                                .opacity(isBusy ? 0.45 : 1.0)
                             }
                             .padding(.horizontal, 12).padding(.vertical, 10)
                             .liquidGlassCard(cornerRadius: 14, isSubCard: true)
@@ -260,7 +265,9 @@ public struct FileTransferTabView: View {
     }
 
     private func removeRemoteFile(_ file: RemoteSharedFile) async {
-        guard let ep = targetHost else { return }
+        guard !isBusy, let ep = targetHost else { return }
+        isBusy = true
+        defer { isBusy = false }
         if await HostApiClient.removeSharedFile(from: ep, auth: ep.auth, fileId: file.id) {
             sharedFiles.removeAll { $0.id == file.id }
             store.appendTransferLog("已移除共享：\(file.name)")
@@ -268,14 +275,22 @@ public struct FileTransferTabView: View {
     }
 
     private func download(_ file: RemoteSharedFile) async {
-        guard let ep = targetHost else { return }
+        guard !isBusy, let ep = targetHost else { return }
         isBusy = true
+        let activeId = UUID()
+        activeTransferId = activeId
         transferTitle = "正在下载 \(file.name)"
         transferProgress = TransferProgressInfo(percent: 0, doneBytes: 0, totalBytes: file.size, bytesPerSec: 0)
-        defer { isBusy = false; transferProgress = nil }
+        defer {
+            if activeTransferId == activeId { activeTransferId = nil }
+            isBusy = false
+            transferProgress = nil
+        }
         do {
             let localUrl = try await HostApiClient.downloadSharedFile(from: ep, auth: ep.auth, file: file) { info in
-                Task { @MainActor in transferProgress = info }
+                Task { @MainActor in
+                    if activeTransferId == activeId { transferProgress = info }
+                }
             }
             statusText = "下载完成：\(file.name)"
             store.appendTransferLog("下载完成：\(file.name) (\(file.sizeText))")
@@ -286,9 +301,15 @@ public struct FileTransferTabView: View {
     }
 
     private func upload(urls: [URL]) async {
-        guard let ep = targetHost else { return }
+        guard !isBusy, let ep = targetHost else { return }
         isBusy = true
-        defer { isBusy = false; transferProgress = nil }
+        let activeId = UUID()
+        activeTransferId = activeId
+        defer {
+            if activeTransferId == activeId { activeTransferId = nil }
+            isBusy = false
+            transferProgress = nil
+        }
         var okCount = 0
         for (idx, url) in urls.enumerated() {
             let accessed = url.startAccessingSecurityScopedResource()
@@ -299,7 +320,9 @@ public struct FileTransferTabView: View {
                 transferTitle = "正在上传 (\(idx + 1)/\(urls.count)) \(url.lastPathComponent)"
                 transferProgress = TransferProgressInfo(percent: 0, doneBytes: 0, totalBytes: fSize, bytesPerSec: 0)
                 try await HostApiClient.uploadFile(to: ep, auth: ep.auth, fileName: url.lastPathComponent, fileUrl: url, fileSize: fSize) { info in
-                    Task { @MainActor in transferProgress = info }
+                    Task { @MainActor in
+                        if activeTransferId == activeId { transferProgress = info }
+                    }
                 }
                 okCount += 1
                 let szText = ByteCountFormatter.string(fromByteCount: fSize, countStyle: .file)

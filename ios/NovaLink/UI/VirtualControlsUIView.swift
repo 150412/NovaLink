@@ -947,7 +947,10 @@ private final class StandardButtonControlView: BaseControlItemView {
         aimRemX = 0; aimRemY = 0
 
         if !item.isInvisibleInPlay {
-            UIView.animate(withDuration: 0.04) { self.transform = CGAffineTransform(scaleX: 0.92, y: 0.92) }
+            // Water-droplet elastic jelly squash on touch down
+            UIView.animate(withDuration: 0.07, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
+                self.transform = CGAffineTransform(scaleX: 1.07, y: 0.89)
+            }
         }
         setNeedsDisplay()
 
@@ -991,7 +994,9 @@ private final class StandardButtonControlView: BaseControlItemView {
     override func onPlayTouchEnded(_ touch: UITouch) {
         guard let host = host else { return }
         isPressedVisual = false
-        UIView.animate(withDuration: 0.06) { self.transform = .identity }
+        UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.48, initialSpringVelocity: 0.8, options: [.allowUserInteraction]) {
+            self.transform = .identity
+        }
         setNeedsDisplay()
 
         if item.type == VirtualControlType.funcKey && item.action == VirtualControlType.funcMagnifier {
@@ -1001,44 +1006,172 @@ private final class StandardButtonControlView: BaseControlItemView {
         host.handleStandardButtonPress(item: item, down: false)
     }
 
+    private func resolvedVectorIconKey() -> String {
+        let lbl = item.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let act = item.action.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for candidate in [lbl, act] {
+            if candidate.contains("attack") || candidate.contains("攻击") || candidate == "lmb" || candidate == "mouse_l" || candidate == "左键" || candidate.contains("开火") { return "attack" }
+            if candidate.contains("dodge") || candidate.contains("闪避") || candidate == "rmb" || candidate == "mouse_r" || candidate == "右键" { return "dodge" }
+            if candidate.contains("skill") || candidate.contains("技能") || candidate == "q" { return "skill" }
+            if candidate.contains("jump") || candidate.contains("跳") { return "jump" }
+            if candidate == "space" || candidate == "空格" { return "space" }
+            if candidate.contains("shift") || candidate.contains("冲刺") || candidate.contains("sprint") { return "shift" }
+            if candidate == "e" { return "e" }
+            if candidate == "f" { return "f" }
+            if candidate == "r" { return "r" }
+        }
+        return ""
+    }
+
     override func draw(_ rect: CGRect) {
         guard effectiveDrawOpacity() > 0.001, let ctx = UIGraphicsGetCurrentContext(), let host = host else { return }
         let isGhost = host.editMode && item.isInvisibleInPlay
         let isActive = isPressedVisual || host.isToggled(item.id)
+        let w = bounds.width, h = bounds.height
+        let cx = w * 0.5, cy = h * 0.5
+        let iconKey = (!host.editMode && item.round) ? resolvedVectorIconKey() : ""
 
-        let insetRect = bounds.insetBy(dx: 1.5, dy: 1.5)
-        let path = item.round ? UIBezierPath(ovalIn: insetRect) : UIBezierPath(roundedRect: insetRect, cornerRadius: 11)
+        ctx.saveGState()
+        if item.round {
+            // Exact Image 4 Crystal Double-Ring Water-Droplet Circular Button
+            let outerR = min(cx, cy) - 2.0
+            guard outerR > 6 else { ctx.restoreGState(); return }
+            let gap = max(2.6, outerR * 0.088)
+            let innerR = max(4, outerR - gap)
 
-        let fillColor: UIColor
-        if isGhost { fillColor = uiColor(fromArgb: 0x551E293B) }
-        else if isActive { fillColor = uiColor(fromArgb: 0xEE33E6B8) }
-        else { fillColor = uiColor(fromArgb: item.colorUInt32) }
+            // 1. Soft Outer Neon Glow when Pressed or Selected
+            if isActive || isSelectedInEditor {
+                let haloCol = isSelectedInEditor
+                    ? UIColor(red: 0.961, green: 0.780, blue: 0.420, alpha: 0.42)
+                    : UIColor(red: 0.247, green: 0.890, blue: 0.773, alpha: 0.44)
+                let colors = [haloCol.cgColor, haloCol.withAlphaComponent(0).cgColor] as CFArray
+                if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.55, 1.0]) {
+                    ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: cy), startRadius: innerR * 0.6, endCenter: CGPoint(x: cx, y: cy), endRadius: outerR + 3.0, options: [])
+                }
+            }
 
-        fillColor.setFill()
-        path.fill()
+            // 2. Subtle Frosted Glass Moat Between Outer & Inner Rings
+            let outerCircle = UIBezierPath(ovalIn: CGRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2))
+            let moatCol = isGhost ? UIColor(white: 0.2, alpha: 0.14) : (isActive ? UIColor(red: 0.247, green: 0.890, blue: 0.773, alpha: 0.28) : UIColor.white.withAlphaComponent(0.16))
+            moatCol.setFill()
+            outerCircle.fill()
 
-        // Border stroke matching Android exact priority
-        if isSelectedInEditor {
-            uiColor(fromArgb: 0xFFF5C76B).setStroke()
-            path.lineWidth = 2.5
-        } else if isGhost {
-            uiColor(fromArgb: 0xCC94A3B8).setStroke()
-            path.lineWidth = 1.4
-            let dash: [CGFloat] = [5, 4]
-            path.setLineDash(dash, count: 2, phase: 0)
-        } else if isActive {
-            UIColor.white.setStroke()
-            path.lineWidth = 2.0
-        } else if item.aimOnDrag {
-            uiColor(fromArgb: 0xBB5EEAD4).setStroke()
-            path.lineWidth = 1.2
+            // 3. Inner Frosted Translucent Obsidian Water-Droplet Disc
+            let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
+            let innerCircle = UIBezierPath(ovalIn: innerRect)
+            ctx.saveGState()
+            innerCircle.addClip()
+            let discColors: [CGColor]
+            if isGhost {
+                discColors = [uiColor(fromArgb: 0x501E293B).cgColor, uiColor(fromArgb: 0x501E293B).cgColor]
+            } else if isActive {
+                discColors = [
+                    UIColor(red: 0.47, green: 0.98, blue: 0.88, alpha: 0.92).cgColor,
+                    UIColor(red: 0.16, green: 0.79, blue: 0.68, alpha: 0.88).cgColor,
+                    UIColor(red: 0.08, green: 0.36, blue: 0.34, alpha: 0.94).cgColor
+                ]
+            } else {
+                discColors = [
+                    UIColor(red: 0.24, green: 0.28, blue: 0.35, alpha: 0.56).cgColor,
+                    UIColor(red: 0.11, green: 0.14, blue: 0.19, alpha: 0.68).cgColor,
+                    UIColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 0.78).cgColor
+                ]
+            }
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: discColors as CFArray, locations: discColors.count == 3 ? [0.0, 0.58, 1.0] : [0.0, 1.0]) {
+                let startPt = CGPoint(x: cx - innerR * 0.25, y: cy - innerR * 0.30)
+                ctx.drawRadialGradient(grad, startCenter: startPt, startRadius: 1, endCenter: CGPoint(x: cx, y: cy), endRadius: innerR * 1.15, options: [.drawsAfterEndLocation])
+            }
+
+            // 4. Glossy Top Curved Specular Water Meniscus + Bottom Caustic Sheen
+            if !isGhost {
+                let topSpec = UIBezierPath(ovalIn: CGRect(x: cx - innerR * 0.72, y: cy - innerR * 0.92, width: innerR * 1.44, height: innerR * 0.76))
+                ctx.saveGState()
+                topSpec.addClip()
+                let spColors = [UIColor.white.withAlphaComponent(isActive ? 0.58 : 0.38).cgColor, UIColor.clear.cgColor] as CFArray
+                if let spGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: spColors, locations: [0.0, 1.0]) {
+                    ctx.drawLinearGradient(spGrad, start: CGPoint(x: cx, y: cy - innerR * 0.92), end: CGPoint(x: cx, y: cy - innerR * 0.14), options: [])
+                }
+                ctx.restoreGState()
+
+                let botSpec = UIBezierPath(ovalIn: CGRect(x: cx - innerR * 0.54, y: cy + innerR * 0.50, width: innerR * 1.08, height: innerR * 0.44))
+                UIColor.white.withAlphaComponent(0.16).setFill()
+                botSpec.fill()
+            }
+            ctx.restoreGState()
+
+            // 5. Inner Concentric Crystal Hairline Ring
+            (isActive ? UIColor.white.withAlphaComponent(0.86) : UIColor.white.withAlphaComponent(0.45)).setStroke()
+            innerCircle.lineWidth = 1.05
+            innerCircle.stroke()
+
+            // 6. Outer Crisp Silver-White / Glowing Crystal Ring (Signature Image 4 Double Ring!)
+            if isSelectedInEditor {
+                uiColor(fromArgb: 0xFFF5C76B).setStroke()
+                outerCircle.lineWidth = 2.8
+            } else if isGhost {
+                uiColor(fromArgb: 0xCC94A3B8).setStroke()
+                outerCircle.lineWidth = 1.5
+                let dash: [CGFloat] = [5, 4]
+                outerCircle.setLineDash(dash, count: 2, phase: 0)
+            } else if isActive {
+                UIColor.white.setStroke()
+                outerCircle.lineWidth = 2.4
+            } else if item.aimOnDrag {
+                uiColor(fromArgb: 0xDD5EEAD4).setStroke()
+                outerCircle.lineWidth = 1.9
+            } else {
+                UIColor(white: 0.96, alpha: 0.84).setStroke()
+                outerCircle.lineWidth = 1.85
+            }
+            outerCircle.stroke()
+
+            // 7. Crisp Custom Vector Gaming Icon (above bottom caption when matched!)
+            if !iconKey.isEmpty && innerR >= 18 {
+                let iconCol: UIColor = isActive ? uiColor(fromArgb: 0xFF042F2E) : UIColor.white.withAlphaComponent(0.96)
+                drawActionVectorIcon(in: ctx, key: iconKey, center: CGPoint(x: cx, y: cy - innerR * 0.22), size: innerR * 0.36, color: iconCol)
+            }
         } else {
-            uiColor(fromArgb: 0x9994A3B8).setStroke()
-            path.lineWidth = 1.2
-        }
-        path.stroke()
+            // Pill / Rounded-Rect Glossy Crystal Water-Droplet Button
+            let insetRect = bounds.insetBy(dx: 1.5, dy: 1.5)
+            let cr = min(insetRect.width, insetRect.height) * 0.34
+            let path = UIBezierPath(roundedRect: insetRect, cornerRadius: cr)
+            ctx.saveGState()
+            path.addClip()
+            let fillColors: [CGColor] = isGhost
+                ? [uiColor(fromArgb: 0x551E293B).cgColor, uiColor(fromArgb: 0x551E293B).cgColor]
+                : (isActive
+                    ? [UIColor(red: 0.36, green: 0.95, blue: 0.84, alpha: 0.92).cgColor, UIColor(red: 0.13, green: 0.66, blue: 0.57, alpha: 0.94).cgColor]
+                    : [UIColor(red: 0.16, green: 0.20, blue: 0.26, alpha: 0.72).cgColor, UIColor(red: 0.08, green: 0.10, blue: 0.15, alpha: 0.80).cgColor])
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: fillColors as CFArray, locations: [0.0, 1.0]) {
+                ctx.drawLinearGradient(grad, start: CGPoint(x: cx, y: insetRect.minY), end: CGPoint(x: cx, y: insetRect.maxY), options: [])
+            }
+            if !isGhost {
+                let specRect = CGRect(x: insetRect.minX + cr * 0.45, y: insetRect.minY + 2, width: max(0, insetRect.width - cr * 0.9), height: insetRect.height * 0.42)
+                UIColor.white.withAlphaComponent(0.24).setFill()
+                UIBezierPath(roundedRect: specRect, cornerRadius: specRect.height * 0.5).fill()
+            }
+            ctx.restoreGState()
 
-        // Text + Edit Badges
+            if isSelectedInEditor {
+                uiColor(fromArgb: 0xFFF5C76B).setStroke()
+                path.lineWidth = 2.4
+            } else if isGhost {
+                uiColor(fromArgb: 0xCC94A3B8).setStroke()
+                path.lineWidth = 1.4
+                let dash: [CGFloat] = [5, 4]
+                path.setLineDash(dash, count: 2, phase: 0)
+            } else if isActive {
+                UIColor.white.setStroke()
+                path.lineWidth = 2.0
+            } else {
+                UIColor(white: 0.95, alpha: 0.76).setStroke()
+                path.lineWidth = 1.5
+            }
+            path.stroke()
+        }
+        ctx.restoreGState()
+
+        // Text Label + Edit Badges (positioned at lower rim when vector icon is shown, centered otherwise!)
         var displayText = item.label
         if host.editMode {
             var badges = ""
@@ -1050,7 +1183,9 @@ private final class StandardButtonControlView: BaseControlItemView {
             if !badges.isEmpty { displayText += "\n" + badges.trimmingCharacters(in: .whitespaces) }
         }
 
-        let fontSize = max(9.5, min(17.5, 11.8 * CGFloat(item.scale) * host.globalScale))
+        let hasIcon = !iconKey.isEmpty && (min(cx, cy) - 5) >= 18
+        let baseFs = hasIcon ? 9.6 : 11.8
+        let fontSize = max(8.8, min(hasIcon ? 12.5 : 17.5, baseFs * CGFloat(item.scale) * host.globalScale))
         let textColor: UIColor = (isActive && !isGhost) ? uiColor(fromArgb: 0xFF042F2E) : .white
         let para = NSMutableParagraphStyle()
         para.alignment = .center
@@ -1061,14 +1196,106 @@ private final class StandardButtonControlView: BaseControlItemView {
             .paragraphStyle: para
         ]
         let ns = displayText as NSString
-        let textRect = ns.boundingRect(with: CGSize(width: bounds.width - 6, height: bounds.height - 4), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil)
-        let drawRect = CGRect(x: 3, y: (bounds.height - textRect.height) * 0.5, width: bounds.width - 6, height: textRect.height)
+        let textRect = ns.boundingRect(with: CGSize(width: bounds.width - 8, height: bounds.height - 4), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil)
+        let drawY = hasIcon ? (cy + (min(cx, cy) * 0.24) - textRect.height * 0.12) : ((bounds.height - textRect.height) * 0.5)
+        let drawRect = CGRect(x: 4, y: drawY, width: bounds.width - 8, height: textRect.height)
         ns.draw(in: drawRect, withAttributes: attrs)
-        _ = ctx
+    }
+
+    private func drawActionVectorIcon(in ctx: CGContext, key: String, center: CGPoint, size s: CGFloat, color: UIColor) {
+        ctx.saveGState()
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setFillColor(color.cgColor)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.setLineWidth(max(1.8, s * 0.17))
+        let cx = center.x, cy = center.y
+
+        switch key {
+        case "attack":
+            // Crisp Sword icon (Image 4 Attack!)
+            ctx.move(to: CGPoint(x: cx - s * 0.65, y: cy + s * 0.65))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.72, y: cy - s * 0.72))
+            ctx.move(to: CGPoint(x: cx - s * 0.42, y: cy + s * 0.10))
+            ctx.addLine(to: CGPoint(x: cx - s * 0.08, y: cy + s * 0.44))
+            ctx.strokePath()
+            ctx.move(to: CGPoint(x: cx + s * 0.78, y: cy - s * 0.78))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.40, y: cy - s * 0.68))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.68, y: cy - s * 0.40))
+            ctx.closePath()
+            ctx.fillPath()
+        case "dodge":
+            // Dash crescent + right arrow (Image 4 Dodge!)
+            ctx.addArc(center: CGPoint(x: cx - s * 0.12, y: cy), radius: s * 0.62, startAngle: .pi * 0.65, endAngle: .pi * 1.35, clockwise: false)
+            ctx.move(to: CGPoint(x: cx - s * 0.24, y: cy))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.72, y: cy))
+            ctx.move(to: CGPoint(x: cx + s * 0.36, y: cy - s * 0.32))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.72, y: cy))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.36, y: cy + s * 0.32))
+            ctx.strokePath()
+        case "skill":
+            // Starburst magic ring (Image 4 Skill!)
+            ctx.addEllipse(in: CGRect(x: cx - s * 0.48, y: cy - s * 0.48, width: s * 0.96, height: s * 0.96))
+            for i in 0..<8 {
+                let a = CGFloat(i) * .pi / 4.0
+                ctx.move(to: CGPoint(x: cx + cos(a) * s * 0.56, y: cy + sin(a) * s * 0.56))
+                ctx.addLine(to: CGPoint(x: cx + cos(a) * s * 0.85, y: cy + sin(a) * s * 0.85))
+            }
+            ctx.strokePath()
+            ctx.fillEllipse(in: CGRect(x: cx - s * 0.20, y: cy - s * 0.20, width: s * 0.40, height: s * 0.40))
+        case "jump":
+            // Dynamic Leap / Runner silhouette (Image 4 Jump!)
+            ctx.fillEllipse(in: CGRect(x: cx + s * 0.16 - s * 0.20, y: cy - s * 0.62 - s * 0.20, width: s * 0.40, height: s * 0.40))
+            ctx.move(to: CGPoint(x: cx + s * 0.08, y: cy - s * 0.32))
+            ctx.addLine(to: CGPoint(x: cx - s * 0.10, y: cy + s * 0.14))
+            ctx.move(to: CGPoint(x: cx - s * 0.42, y: cy - s * 0.12))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.48, y: cy - s * 0.24))
+            ctx.move(to: CGPoint(x: cx - s * 0.10, y: cy + s * 0.14))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.42, y: cy + s * 0.45))
+            ctx.move(to: CGPoint(x: cx - s * 0.10, y: cy + s * 0.14))
+            ctx.addLine(to: CGPoint(x: cx - s * 0.48, y: cy + s * 0.62))
+            ctx.strokePath()
+        case "space":
+            // Diagonal blade slash (Image 4 Space!)
+            ctx.move(to: CGPoint(x: cx - s * 0.58, y: cy + s * 0.58))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.58, y: cy - s * 0.58))
+            ctx.move(to: CGPoint(x: cx - s * 0.22, y: cy + s * 0.58))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.58, y: cy - s * 0.22))
+            ctx.strokePath()
+        case "shift":
+            // Mouse / Sprint capsule (Image 4 Shift!)
+            let rRect = CGRect(x: cx - s * 0.44, y: cy - s * 0.66, width: s * 0.88, height: s * 1.32)
+            ctx.addPath(UIBezierPath(roundedRect: rRect, cornerRadius: s * 0.44).cgPath)
+            ctx.move(to: CGPoint(x: cx, y: cy - s * 0.42))
+            ctx.addLine(to: CGPoint(x: cx, y: cy - s * 0.08))
+            ctx.strokePath()
+        case "e":
+            // Camera / Interact icon (Image 4 E!)
+            let cRect = CGRect(x: cx - s * 0.68, y: cy - s * 0.42, width: s * 1.36, height: s * 0.94)
+            ctx.addPath(UIBezierPath(roundedRect: cRect, cornerRadius: s * 0.18).cgPath)
+            ctx.addEllipse(in: CGRect(x: cx - s * 0.24, y: cy + s * 0.05 - s * 0.24, width: s * 0.48, height: s * 0.48))
+            ctx.strokePath()
+        case "f":
+            // Flag / Mark icon (Image 4 F!)
+            ctx.move(to: CGPoint(x: cx - s * 0.34, y: cy - s * 0.62))
+            ctx.addLine(to: CGPoint(x: cx - s * 0.34, y: cy + s * 0.66))
+            ctx.strokePath()
+            ctx.move(to: CGPoint(x: cx - s * 0.34, y: cy - s * 0.62))
+            ctx.addLine(to: CGPoint(x: cx + s * 0.52, y: cy - s * 0.30))
+            ctx.addLine(to: CGPoint(x: cx - s * 0.34, y: cy + s * 0.04))
+            ctx.closePath()
+            ctx.fillPath()
+        case "r":
+            ctx.addArc(center: CGPoint(x: cx, y: cy), radius: s * 0.55, startAngle: -.pi * 0.25, endAngle: .pi * 1.25, clockwise: false)
+            ctx.strokePath()
+        default:
+            break
+        }
+        ctx.restoreGState()
     }
 }
 
-// MARK: - 2. WASD / Arrows 8-Way Virtual Wheel (sprintLock + dynamicStick)
+// MARK: - 2. Image 4 Exact Crystal Double-Ring Frosted Glass WASD Joystick (sprintLock + dynamicStick)
 
 private final class WasdWheelControlView: BaseControlItemView {
     private var originPt: CGPoint? = nil
@@ -1136,55 +1363,135 @@ private final class WasdWheelControlView: BaseControlItemView {
     override func draw(_ rect: CGRect) {
         guard effectiveDrawOpacity() > 0.001, let ctx = UIGraphicsGetCurrentContext() else { return }
         let cx = bounds.midX, cy = bounds.midY
-        let r = min(bounds.width, bounds.height) * 0.5 - 5
-        guard r > 6 else { return }
+        let outerR = min(bounds.width, bounds.height) * 0.5 - 3.0
+        guard outerR > 12 else { return }
+        let gap = max(3.5, outerR * 0.068)
+        let innerR = outerR - gap
 
-        let ringRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-        let ring = UIBezierPath(ovalIn: ringRect)
-        uiColor(fromArgb: item.colorUInt32).setFill()
-        ring.fill()
+        ctx.saveGState()
+
+        // 1. Subtle Frosted Glass Moat Fill
+        let outerRing = UIBezierPath(ovalIn: CGRect(x: cx - outerR, y: cy - outerR, width: outerR * 2, height: outerR * 2))
+        UIColor.white.withAlphaComponent(0.14).setFill()
+        outerRing.fill()
+
+        // 2. Inner Frosted Translucent Glass Disc (Image 4 exact crystal radial gradient)
+        let innerRing = UIBezierPath(ovalIn: CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2))
+        ctx.saveGState()
+        innerRing.addClip()
+        let discColors = [
+            UIColor(red: 0.28, green: 0.33, blue: 0.40, alpha: 0.46).cgColor,
+            UIColor(red: 0.14, green: 0.18, blue: 0.24, alpha: 0.58).cgColor,
+            UIColor(red: 0.09, green: 0.12, blue: 0.16, alpha: 0.68).cgColor
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: discColors, locations: [0.0, 0.58, 1.0]) {
+            ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx - innerR * 0.25, y: cy - innerR * 0.28), startRadius: 2, endCenter: CGPoint(x: cx, y: cy), endRadius: innerR * 1.12, options: [.drawsAfterEndLocation])
+        }
+
+        // Curved Top Specular Glass Sheen
+        let sheen = UIBezierPath(ovalIn: CGRect(x: cx - innerR * 0.72, y: cy - innerR * 0.94, width: innerR * 1.44, height: innerR * 0.66))
+        UIColor.white.withAlphaComponent(0.18).setFill()
+        sheen.fill()
+
+        // 3. Signature Image 4 Subtle 45-Degree Diagonal Sector Dividers
+        let diagOuter = innerR * 0.96
+        let diagInner = innerR * 0.38
+        ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.24).cgColor)
+        ctx.setLineWidth(1.0)
+        for deg in [45.0, 135.0, 225.0, 315.0] {
+            let rad = CGFloat(deg * .pi / 180.0)
+            ctx.move(to: CGPoint(x: cx + cos(rad) * diagInner, y: cy + sin(rad) * diagInner))
+            ctx.addLine(to: CGPoint(x: cx + cos(rad) * diagOuter, y: cy + sin(rad) * diagOuter))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        // 4. Inner & Outer Crisp Luminous Double Crystal Rings
+        UIColor.white.withAlphaComponent(0.42).setStroke()
+        innerRing.lineWidth = 1.1
+        innerRing.stroke()
 
         if isSelectedInEditor {
             uiColor(fromArgb: 0xFFF5C76B).setStroke()
-            ring.lineWidth = 2.6
+            outerRing.lineWidth = 2.8
         } else if sprintDown {
             uiColor(fromArgb: 0xFFFACC15).setStroke()
-            ring.lineWidth = 5.0
+            outerRing.lineWidth = 3.2
         } else {
-            uiColor(fromArgb: 0x8894A3B8).setStroke()
-            ring.lineWidth = 1.6
+            UIColor(white: 0.96, alpha: 0.86).setStroke()
+            outerRing.lineWidth = 2.1
         }
-        ring.stroke()
+        outerRing.stroke()
 
-        // Cardinal labels
+        // 5. Crisp W/A/S/D Labels + Outward Directional Triangles (▲ ◀ ▶ ▼)
+        let lblDist = innerR * 0.78
+        let triDist = innerR * 0.54
+        let triSz = max(3.6, innerR * 0.068)
+        let activeCyan = uiColor(fromArgb: 0xFF3FE3C5)
+        let activeGold = uiColor(fromArgb: 0xFFFACC15)
+
         let topStr = sprintDown ? (isArrows ? "⚡↑" : "⚡W") : (isArrows ? "↑" : "W")
-        let labels: [(String, CGPoint, Bool)] = [
-            (topStr, CGPoint(x: cx, y: cy - r + 15), wDown || sprintDown),
-            (isArrows ? "↓" : "S", CGPoint(x: cx, y: cy + r - 15), sDown),
-            (isArrows ? "←" : "A", CGPoint(x: cx - r + 15, y: cy), aDown),
-            (isArrows ? "→" : "D", CGPoint(x: cx + r - 15, y: cy), dDown)
+        let dirs: [(String, CGPoint, CGPoint, CGFloat, Bool, Bool)] = [
+            (topStr, CGPoint(x: cx, y: cy - lblDist), CGPoint(x: cx, y: cy - triDist), -.pi / 2, wDown || sprintDown, sprintDown),
+            (isArrows ? "↓" : "S", CGPoint(x: cx, y: cy + lblDist), CGPoint(x: cx, y: cy + triDist), .pi / 2, sDown, false),
+            (isArrows ? "←" : "A", CGPoint(x: cx - lblDist, y: cy), CGPoint(x: cx - triDist, y: cy), .pi, aDown, false),
+            (isArrows ? "→" : "D", CGPoint(x: cx + lblDist, y: cy), CGPoint(x: cx + triDist, y: cy), 0, dDown, false)
         ]
-        for (txt, pt, lit) in labels {
-            let color: UIColor = (sprintDown && txt.hasPrefix("⚡")) ? uiColor(fromArgb: 0xFFFACC15) : (lit ? .white : UIColor.white.withAlphaComponent(0.65))
-            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: color]
+        for (txt, pt, triPt, angle, lit, isSprint) in dirs {
+            let col: UIColor = isSprint ? activeGold : (lit ? activeCyan : UIColor.white.withAlphaComponent(0.86))
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: max(11, innerR * 0.18), weight: .bold), .foregroundColor: col]
             let sz = (txt as NSString).size(withAttributes: attrs)
             (txt as NSString).draw(at: CGPoint(x: pt.x - sz.width * 0.5, y: pt.y - sz.height * 0.5), withAttributes: attrs)
+
+            // Directional triangle pointer
+            ctx.saveGState()
+            ctx.translateBy(x: triPt.x, y: triPt.y)
+            ctx.rotate(by: angle)
+            ctx.setFillColor((lit ? col : UIColor.white.withAlphaComponent(0.54)).cgColor)
+            ctx.move(to: CGPoint(x: triSz, y: 0))
+            ctx.addLine(to: CGPoint(x: -triSz * 0.72, y: -triSz * 0.75))
+            ctx.addLine(to: CGPoint(x: -triSz * 0.72, y: triSz * 0.75))
+            ctx.closePath()
+            ctx.fillPath()
+            ctx.restoreGState()
         }
 
-        // Thumb knob
-        let knobR = r * 0.34
-        let travel = r - knobR
-        let knobCenterBase = originPt ?? CGPoint(x: cx, y: cy)
-        let kx = knobCenterBase.x + normX * travel
-        let ky = knobCenterBase.y + normY * travel
-        let knobPath = UIBezierPath(ovalIn: CGRect(x: kx - knobR, y: ky - knobR, width: knobR * 2, height: knobR * 2))
-        let knobFill = sprintDown ? uiColor(fromArgb: 0xEEFACC15) : uiColor(fromArgb: 0xCCF5C76B)
-        knobFill.setFill()
-        knobPath.fill()
-        UIColor.white.withAlphaComponent(0.75).setStroke()
-        knobPath.lineWidth = 1.4
+        // 6. Image 4 Signature 3D Glossy Translucent Water-Droplet Glass Sphere Thumb!
+        let knobR = innerR * 0.34
+        let travel = innerR - knobR - 3.0
+        let baseCenter = originPt ?? CGPoint(x: cx, y: cy)
+        let kx = baseCenter.x + normX * travel
+        let ky = baseCenter.y + normY * travel
+        let knobRect = CGRect(x: kx - knobR, y: ky - knobR, width: knobR * 2, height: knobR * 2)
+        let knobPath = UIBezierPath(ovalIn: knobRect)
+
+        // Soft drop shadow beneath sphere
+        ctx.saveGState()
+        let shadowPath = UIBezierPath(ovalIn: knobRect.offsetBy(dx: 0, dy: 2.5))
+        UIColor.black.withAlphaComponent(0.32).setFill()
+        shadowPath.fill()
+
+        // 3D off-center glass sphere radial shading
+        knobPath.addClip()
+        let sphereColors: [CGColor] = sprintDown
+            ? [UIColor.white.cgColor, UIColor(red: 1.0, green: 0.90, blue: 0.45, alpha: 0.92).cgColor, UIColor(red: 0.85, green: 0.62, blue: 0.12, alpha: 0.95).cgColor]
+            : [UIColor(white: 1.0, alpha: 0.92).cgColor, UIColor(red: 0.74, green: 0.80, blue: 0.85, alpha: 0.78).cgColor, UIColor(red: 0.36, green: 0.42, blue: 0.48, alpha: 0.88).cgColor]
+        if let sGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: sphereColors as CFArray, locations: [0.0, 0.55, 1.0]) {
+            ctx.drawRadialGradient(sGrad, startCenter: CGPoint(x: kx - knobR * 0.30, y: ky - knobR * 0.32), startRadius: 1, endCenter: CGPoint(x: kx, y: ky), endRadius: knobR * 1.15, options: [.drawsAfterEndLocation])
+        }
+
+        // Top-Left Specular Water-Droplet Crescent Highlight
+        let specDot = UIBezierPath(ovalIn: CGRect(x: kx - knobR * 0.58, y: ky - knobR * 0.76, width: knobR * 0.88, height: knobR * 0.48))
+        UIColor.white.withAlphaComponent(0.68).setFill()
+        specDot.fill()
+        ctx.restoreGState()
+
+        // Luminous Silver-White Glass Sphere Rim
+        UIColor.white.withAlphaComponent(0.92).setStroke()
+        knobPath.lineWidth = 1.6
         knobPath.stroke()
-        _ = ctx
+
+        ctx.restoreGState()
     }
 }
 

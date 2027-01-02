@@ -315,6 +315,7 @@ public final class TrueColorMetalRenderer {
     private var currentHdr10: Bool = false
     private var needsMainSyncFrame: Bool = true
     private var needsAuxSyncFrame: Bool = true
+    private var sessionEpoch: UInt64 = 0
 
     public var isReady: Bool {
         lock.lock()
@@ -323,20 +324,36 @@ public final class TrueColorMetalRenderer {
         return ok
     }
 
+    private static func runOnMainSync(_ block: () -> Void) {
+        if Thread.isMainThread {
+            block()
+        } else {
+            DispatchQueue.main.sync(execute: block)
+        }
+    }
+
     public init(metalLayer: CAMetalLayer) {
         self.metalLayer = metalLayer
         self.device = MTLCreateSystemDefaultDevice()
         self.commandQueue = self.device?.makeCommandQueue()
         if let dev = self.device {
-            metalLayer.device = dev
-            metalLayer.framebufferOnly = true
-            metalLayer.maximumDrawableCount = 3
-            metalLayer.presentsWithTransaction = false
-            metalLayer.pixelFormat = .bgra8Unorm
             var cache: CVMetalTextureCache?
             _ = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &cache)
             self.textureCache = cache
             buildPipelines(device: dev)
+            renderQueue.async { [weak metalLayer] in
+                guard let layer = metalLayer else { return }
+                Self.runOnMainSync {
+                    layer.device = dev
+                    layer.framebufferOnly = true
+                    layer.maximumDrawableCount = 3
+                    layer.presentsWithTransaction = false
+                    layer.pixelFormat = .bgra8Unorm
+                    layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+                    layer.wantsExtendedDynamicRangeContent = false
+                    layer.edrMetadata = nil
+                }
+            }
         }
     }
 
@@ -360,23 +377,27 @@ public final class TrueColorMetalRenderer {
         configureColorSpace(hdr10: hdr10)
     }
 
-    public func configureColorSpace(hdr10: Bool) {
+    public func configureColorSpace(hdr10: Bool, force: Bool = false) {
         lock.lock()
-        let changed = (currentHdr10 != hdr10)
-        currentHdr10 = hdr10
+        let effectiveHdr = hdr10 && (hdrPipelineState != nil)
+        let changed = force || (currentHdr10 != effectiveHdr)
+        currentHdr10 = effectiveHdr
         lock.unlock()
-        guard changed, let layer = metalLayer else { return }
-        DispatchQueue.main.async {
-            if hdr10 {
-                layer.pixelFormat = .bgr10a2Unorm
-                layer.colorspace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
-                layer.wantsExtendedDynamicRangeContent = true
-                layer.edrMetadata = CAEDRMetadata.hdr10(minLuminance: 0.005, maxLuminance: 1000.0, opticalOutputScale: 10000.0)
-            } else {
-                layer.pixelFormat = .bgra8Unorm
-                layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-                layer.wantsExtendedDynamicRangeContent = false
-                layer.edrMetadata = nil
+        guard changed else { return }
+        renderQueue.async { [weak self] in
+            guard let self = self, let layer = self.metalLayer else { return }
+            Self.runOnMainSync {
+                if effectiveHdr {
+                    layer.pixelFormat = .bgr10a2Unorm
+                    layer.colorspace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+                    layer.wantsExtendedDynamicRangeContent = true
+                    layer.edrMetadata = CAEDRMetadata.hdr10(minLuminance: 0.005, maxLuminance: 1000.0, opticalOutputScale: 10000.0)
+                } else {
+                    layer.pixelFormat = .bgra8Unorm
+                    layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+                    layer.wantsExtendedDynamicRangeContent = false
+                    layer.edrMetadata = nil
+                }
             }
         }
     }
@@ -449,9 +470,7 @@ public final class TrueColorMetalRenderer {
                     self.lock.unlock()
                 }
             }
-            self.lock.lock()
-            let session = self.ensureSessionLocked(formatDesc: formatDesc, isAux: isAux, isHdr10: isHdr10)
-            self.lock.unlock()
+            let session = self.ensureSession(formatDesc: formatDesc, isAux: isAux, isHdr10: isHdr10)
             guard let vt = session else { return }
 
             var flagsOut: VTDecodeInfoFlags = []
@@ -502,19 +521,32 @@ public final class TrueColorMetalRenderer {
         }
     }
 
-    private func ensureSessionLocked(formatDesc: CMVideoFormatDescription, isAux: Bool, isHdr10: Bool) -> VTDecompressionSession? {
+    private func ensureSession(formatDesc: CMVideoFormatDescription, isAux: Bool, isHdr10: Bool) -> VTDecompressionSession? {
+        lock.lock()
         let curDesc = isAux ? auxFormatDesc : mainFormatDesc
         let curSess = isAux ? auxSession : mainSession
         if let s = curSess, let d = curDesc, CMFormatDescriptionEqual(d, otherFormatDescription: formatDesc) {
+            lock.unlock()
             return s
         }
-        if let old = curSess {
-            VTDecompressionSessionInvalidate(old)
-        }
-        if !isAux {
+        let oldSession = curSess
+        let myEpoch = sessionEpoch
+        if isAux {
+            auxSession = nil
+            auxFormatDesc = nil
+        } else {
+            mainSession = nil
+            mainFormatDesc = nil
             latestAuxBuffer = nil
             needsAuxSyncFrame = true
         }
+        lock.unlock()
+
+        // Invalidate outside self.lock to prevent AB-BA deadlock with async VT callbacks that acquire self.lock.
+        if let old = oldSession {
+            VTDecompressionSessionInvalidate(old)
+        }
+
         let pixFmt: OSType = isHdr10
             ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -533,12 +565,27 @@ public final class TrueColorMetalRenderer {
         )
         guard status == noErr, let created = newSess else { return nil }
         _ = VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+
+        lock.lock()
+        if sessionEpoch != myEpoch {
+            lock.unlock()
+            VTDecompressionSessionInvalidate(created)
+            return nil
+        }
+        let displaced: VTDecompressionSession?
         if isAux {
+            displaced = auxSession
             auxFormatDesc = formatDesc
             auxSession = created
         } else {
+            displaced = mainSession
             mainFormatDesc = formatDesc
             mainSession = created
+        }
+        lock.unlock()
+
+        if let extra = displaced {
+            VTDecompressionSessionInvalidate(extra)
         }
         return created
     }
@@ -549,7 +596,7 @@ public final class TrueColorMetalRenderer {
             || ft == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
     }
 
-    private func makePlaneTexture(_ pb: CVPixelBuffer, plane: Int, is10Bit: Bool) -> MTLTexture? {
+    private func makePlaneTexture(_ pb: CVPixelBuffer, plane: Int, is10Bit: Bool) -> (MTLTexture, CVMetalTexture)? {
         guard let cache = textureCache else { return nil }
         let w = CVPixelBufferGetWidthOfPlane(pb, plane)
         let h = CVPixelBufferGetHeightOfPlane(pb, plane)
@@ -561,8 +608,8 @@ public final class TrueColorMetalRenderer {
         let status = CVMetalTextureCacheCreateTextureFromImage(
             kCFAllocatorDefault, cache, pb, nil, fmt, w, h, plane, &cvTex
         )
-        guard status == kCVReturnSuccess, let t = cvTex else { return nil }
-        return CVMetalTextureGetTexture(t)
+        guard status == kCVReturnSuccess, let t = cvTex, let mtlTex = CVMetalTextureGetTexture(t) else { return nil }
+        return (mtlTex, t)
     }
 
     private func renderMainPixelBuffer(_ mainPb: CVPixelBuffer) {
@@ -572,17 +619,29 @@ public final class TrueColorMetalRenderer {
         let auxPb = latestAuxBuffer
         lock.unlock()
         guard let layer = metalLayer, let queue = commandQueue else { return }
+        defer {
+            if let cache = textureCache {
+                CVMetalTextureCacheFlush(cache, 0)
+            }
+        }
 
         // Strictly use the actual CVPixelBuffer format so 8-bit buffers are NEVER bound as .r16Unorm (green screen!)
         let mainIs10 = Self.isPixelBuffer10Bit(mainPb)
-        guard let mY = makePlaneTexture(mainPb, plane: 0, is10Bit: mainIs10),
-              let mUV = makePlaneTexture(mainPb, plane: 1, is10Bit: mainIs10) else { return }
+        guard let (mY, mYCv) = makePlaneTexture(mainPb, plane: 0, is10Bit: mainIs10),
+              let (mUV, mUVCv) = makePlaneTexture(mainPb, plane: 1, is10Bit: mainIs10) else { return }
 
         var aY: MTLTexture? = nil
         var aUV: MTLTexture? = nil
+        var aYCv: CVMetalTexture? = nil
+        var aUVCv: CVMetalTexture? = nil
         if let ap = auxPb, Self.isPixelBuffer10Bit(ap) == mainIs10 {
-            aY = makePlaneTexture(ap, plane: 0, is10Bit: mainIs10)
-            aUV = makePlaneTexture(ap, plane: 1, is10Bit: mainIs10)
+            if let pairY = makePlaneTexture(ap, plane: 0, is10Bit: mainIs10),
+               let pairUV = makePlaneTexture(ap, plane: 1, is10Bit: mainIs10) {
+                aY = pairY.0
+                aYCv = pairY.1
+                aUV = pairUV.0
+                aUVCv = pairUV.1
+            }
         }
         let hasAux = (aY != nil && aUV != nil && aY!.width == mY.width && aY!.height == mY.height)
 
@@ -590,7 +649,12 @@ public final class TrueColorMetalRenderer {
               let cmdBuf = queue.makeCommandBuffer() else { return }
 
         let dstIsHdr = (drawable.texture.pixelFormat == .bgr10a2Unorm)
-        guard let pso = dstIsHdr ? (hdrPso ?? sdrPso) : sdrPso else { return }
+        guard let pso = dstIsHdr ? hdrPso : sdrPso else {
+            if dstIsHdr {
+                configureColorSpace(hdr10: false, force: true)
+            }
+            return
+        }
 
         let rpd = MTLRenderPassDescriptor()
         rpd.colorAttachments[0].texture = drawable.texture
@@ -618,12 +682,16 @@ public final class TrueColorMetalRenderer {
 
         cmdBuf.present(drawable)
         cmdBuf.commit()
+        withExtendedLifetime((mYCv, mUVCv, aYCv, aUVCv)) {}
     }
 
     public func invalidate() {
         lock.lock()
-        if let s = mainSession { VTDecompressionSessionInvalidate(s); mainSession = nil }
-        if let s = auxSession { VTDecompressionSessionInvalidate(s); auxSession = nil }
+        sessionEpoch &+= 1
+        let oldMain = mainSession
+        let oldAux = auxSession
+        mainSession = nil
+        auxSession = nil
         mainFormatDesc = nil
         auxFormatDesc = nil
         latestAuxBuffer = nil
@@ -631,6 +699,16 @@ public final class TrueColorMetalRenderer {
         pendingRenderBusy = false
         needsMainSyncFrame = true
         needsAuxSyncFrame = true
+        let cache = textureCache
         lock.unlock()
+
+        // Invalidate outside self.lock to prevent AB-BA deadlock with in-flight VT callbacks.
+        if let s = oldMain { VTDecompressionSessionInvalidate(s) }
+        if let s = oldAux { VTDecompressionSessionInvalidate(s) }
+        if let c = cache {
+            renderQueue.async {
+                CVMetalTextureCacheFlush(c, 0)
+            }
+        }
     }
 }

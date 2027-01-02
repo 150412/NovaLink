@@ -47,8 +47,6 @@ public sealed class SunshineHostManager : IDisposable
 
     public SunshineHostManager(
         SettingsStore settings,
-        EmbeddedRuntimeExtractor extractor,
-        ChildProcessJobObject job,
         Action<string> log)
     {
         _settings = settings;
@@ -67,11 +65,6 @@ public sealed class SunshineHostManager : IDisposable
 
     public Task CloseActiveAppAsync(CancellationToken ct = default) => _native.CloseActiveAppAsync(ct);
 
-    public (byte[] JpegBytes, int SrcWidth, int SrcHeight) CaptureScreenPreviewJpeg(int maxWidth = 480, int jpegQuality = 58)
-        => _native.CaptureScreenPreviewJpeg(maxWidth, jpegQuality);
-
-    public int DeduplicateStateFile() => 0;
-
     public Task<bool> CheckServerInfoAsync(CancellationToken ct = default) => Task.FromResult(_native.IsReady);
 
     public Task<(bool ok, string message)> SubmitPinAsync(string pin, string clientName, string? clientIp, CancellationToken ct = default)
@@ -84,9 +77,6 @@ public sealed class SunshineHostManager : IDisposable
     }
 
     public Task<List<PairedSunshineClient>> GetPairedClientsAsync(CancellationToken ct = default)
-        => ListPairedClientsAsync(ct);
-
-    public Task<List<PairedSunshineClient>> ListPairedClientsAsync(CancellationToken ct = default)
     {
         var list = _settings.Current.KnownDevices.Select(d => new PairedSunshineClient
         {
@@ -98,7 +88,10 @@ public sealed class SunshineHostManager : IDisposable
     }
 
     public Task<bool> UnpairClientAsync(string uuid, CancellationToken ct = default)
-        => RemovePairedClientAsync(uuid, ct);
+    {
+        _settings.RemoveKnownDevice(uuid);
+        return Task.FromResult(true);
+    }
 
     public Task<bool> UnpairAllClientsAsync(CancellationToken ct = default)
     {
@@ -110,12 +103,6 @@ public sealed class SunshineHostManager : IDisposable
     }
 
     public Task ForceDisconnectAllAsync(CancellationToken ct = default) => _native.CloseActiveAppAsync(ct);
-
-    public Task<bool> RemovePairedClientAsync(string uuid, CancellationToken ct = default)
-    {
-        _settings.RemoveKnownDevice(uuid);
-        return Task.FromResult(true);
-    }
 
     public void Dispose() => _native.Dispose();
 }

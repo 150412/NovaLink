@@ -106,6 +106,9 @@ public final class PeripheralInputManager: ObservableObject {
         for name in names {
             let token = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
+                    if name == .GCControllerDidDisconnect {
+                        self?.releaseGamepadInputs()
+                    }
                     self?.refreshDevices(announce: true)
                     if self?.activeClient != nil {
                         self?.bindAllConnectedHardware()

@@ -25,12 +25,22 @@ public final class WanPresenceMonitor {
     public func start(hosts: [HostEndpoint], onChange: @escaping ([String: WanHostStatus]) -> Void) {
         stop()
         let ids = hosts.map { $0.deviceId.filter(\.isNumber) }.filter { $0.count == 9 }
-        guard !ids.isEmpty else { return }
+        let idSet = Set(ids)
+        guard !ids.isEmpty else {
+            lock.lock()
+            statuses.removeAll()
+            lock.unlock()
+            DispatchQueue.main.async {
+                onChange([:])
+            }
+            return
+        }
 
         lock.lock()
         self.onChange = onChange
         topicToDevId.removeAll()
         devKeys.removeAll()
+        statuses = statuses.filter { idSet.contains($0.key) }
         for id in ids {
             let t = SignalingCrypto.deriveDeviceTopic(id)
             topicToDevId["\(t)/presence"] = id

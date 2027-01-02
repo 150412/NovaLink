@@ -7,16 +7,15 @@ on:
         description: "选择要执行的操作"
         type: choice
         required: true
-        default: patch_120fps_and_bump
+        default: bump_version_and_commit
         options:
-          - patch_120fps_and_bump
           - bump_version_and_commit
           - scan_only
       version:
-        description: "目标版本号（如 1.0.6 或 1.1.0）"
+        description: "目标版本号（如 1.0.7 或 1.1.0）"
         type: string
         required: false
-        default: "1.0.6"
+        default: ""
 
 permissions:
   contents: write
@@ -41,34 +40,24 @@ jobs:
           python scripts/novalink_release_helper.py --scan --export ui_audit_report.md
           cat ui_audit_report.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: 2. Bump tri-platform version (9 files) and commit to main
+      - name: 2. Bump tri-platform version (9 files) and commit
         if: inputs.mode == 'bump_version_and_commit'
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BRANCH: ${{ github.ref_name }}
         run: |
-          test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
-          python scripts/novalink_release_helper.py --bump-version "${{ inputs.version }}"
+          if [[ ! "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "请填写合法的 MAJOR.MINOR.PATCH 版本号（如 1.0.7）"
+            exit 1
+          fi
+          python scripts/novalink_release_helper.py --bump-version "$TARGET_VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
             echo "版本号已是目标值，无需提交"
           else
-            git commit -m "chore: bump version to ${{ inputs.version }} across Windows, Android, and iOS"
-            git push origin main
+            git commit -m "chore: bump version to ${TARGET_VERSION} across Windows, Android, and iOS"
+            git push origin "HEAD:${TARGET_BRANCH}"
           fi
-          echo "### 版本号已同步为 v${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 3. Apply NativeStreamHost 120fps patch and bump version
-        if: inputs.mode == 'patch_120fps_and_bump'
-        run: |
-          test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
-          python scripts/optimize_nativestreamhost_120fps.py --bump-version "${{ inputs.version }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "补丁与版本号已是最新，无需提交"
-          else
-            git commit -m "perf(host): optimize NativeStreamHost 2K/4K 120fps pipeline & bump v${{ inputs.version }}"
-            git push origin main
-          fi
-          echo "### 已完成 NativeStreamHost 120fps 补丁并同步至 v${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 版本号已同步为 v${TARGET_VERSION}" >> "$GITHUB_STEP_SUMMARY"

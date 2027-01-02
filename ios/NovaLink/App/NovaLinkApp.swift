@@ -44,7 +44,6 @@ public final class AppStore: ObservableObject {
     @Published public var customBitrateMbps: Int { didSet { UserDefaults.standard.set(customBitrateMbps, forKey: "nl_custom_br_mbps") } }
 
     @Published public var preferHevc: Bool { didSet { UserDefaults.standard.set(preferHevc, forKey: "nl_hevc") } }
-    @Published public var lockedVdd4k120: Bool { didSet { UserDefaults.standard.set(lockedVdd4k120, forKey: "nl_locked_vdd_4k120") } }
     @Published public var hdrEnabled: Bool { didSet { UserDefaults.standard.set(hdrEnabled, forKey: "nl_hdr10") } }
     @Published public var trueColor444Enabled: Bool { didSet { UserDefaults.standard.set(trueColor444Enabled, forKey: "nl_truecolor_444") } }
     @Published public var preferredCodec: String { didSet { UserDefaults.standard.set(preferredCodec, forKey: "nl_pref_codec") } }
@@ -121,7 +120,6 @@ public final class AppStore: ObservableObject {
         self.customBitrateMbps = ud.object(forKey: "nl_custom_br_mbps") as? Int ?? 35
 
         self.preferHevc = ud.object(forKey: "nl_hevc") as? Bool ?? true
-        self.lockedVdd4k120 = ud.object(forKey: "nl_locked_vdd_4k120") as? Bool ?? false
         self.hdrEnabled = ud.object(forKey: "nl_hdr10") as? Bool ?? false
         self.trueColor444Enabled = ud.object(forKey: "nl_truecolor_444") as? Bool ?? false
         self.preferredCodec = ud.string(forKey: "nl_pref_codec") ?? "auto"
@@ -211,7 +209,10 @@ public final class AppStore: ObservableObject {
             if let saved = savedHosts.first(where: { $0.stableKey == lan.stableKey }) {
                 if lan.auth.isEmpty { lan.auth = saved.auth }
                 if lan.macAddress.isEmpty { lan.macAddress = saved.macAddress }
+                if lan.relayToken.isEmpty { lan.relayToken = saved.relayToken }
+                if lan.customRelay.isEmpty { lan.customRelay = saved.customRelay }
                 lan.pinned = saved.pinned
+                lan.lastConnectedMs = max(lan.lastConnectedMs, saved.lastConnectedMs)
                 if !saved.hostName.isEmpty && !saved.hostName.hasPrefix("电脑 ") {
                     lan.hostName = saved.hostName
                 }
@@ -355,6 +356,7 @@ public final class AppStore: ObservableObject {
             if !incoming.macAddress.isEmpty { cur.macAddress = incoming.macAddress }
             if !incoming.auth.isEmpty { cur.auth = incoming.auth }
             if !incoming.customRelay.isEmpty { cur.customRelay = incoming.customRelay }
+            if !incoming.relayToken.isEmpty { cur.relayToken = incoming.relayToken }
             cur.coordPort = incoming.coordPort > 0 ? incoming.coordPort : cur.coordPort
             cur.udpPort = incoming.udpPort > 0 ? incoming.udpPort : cur.udpPort
             if updateTimestamp { cur.lastConnectedMs = UltraLinkProtocol.nowEpochMs() }
@@ -381,24 +383,60 @@ public final class AppStore: ObservableObject {
     }
 
     public func updateHostAliasAndMac(_ ep: HostEndpoint, name: String, mac: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let trimmedMac = mac.trimmingCharacters(in: .whitespaces)
         var copy = ep
-        if !name.trimmingCharacters(in: .whitespaces).isEmpty { copy.hostName = name.trimmingCharacters(in: .whitespaces) }
-        copy.macAddress = mac.trimmingCharacters(in: .whitespaces)
-        upsertSavedHost(copy, updateTimestamp: false)
+        if !trimmedName.isEmpty { copy.hostName = trimmedName }
+        copy.macAddress = trimmedMac
+        if let idx = savedHosts.firstIndex(where: { $0.stableKey == ep.stableKey }) {
+            if !trimmedName.isEmpty { savedHosts[idx].hostName = trimmedName }
+            savedHosts[idx].macAddress = trimmedMac
+            copy = savedHosts[idx]
+            saveSavedHosts()
+        } else {
+            upsertSavedHost(copy, updateTimestamp: false)
+        }
         if detailHost?.stableKey == ep.stableKey { detailHost = copy }
     }
 
     public func updateHostAuth(_ ep: HostEndpoint, newAuth: String) {
+        let trimmedAuth = newAuth.trimmingCharacters(in: .whitespaces)
+        let cleanId = ep.deviceId.filter(\.isNumber)
+        if !cleanId.isEmpty {
+            if trimmedAuth.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "auth_\(cleanId)")
+            } else {
+                UserDefaults.standard.set(trimmedAuth, forKey: "auth_\(cleanId)")
+            }
+        }
         var copy = ep
-        copy.auth = newAuth.trimmingCharacters(in: .whitespaces)
-        upsertSavedHost(copy, updateTimestamp: false)
+        copy.auth = trimmedAuth
+        if let idx = savedHosts.firstIndex(where: { $0.stableKey == ep.stableKey }) {
+            savedHosts[idx].auth = trimmedAuth
+            copy = savedHosts[idx]
+            saveSavedHosts()
+        } else {
+            upsertSavedHost(copy, updateTimestamp: false)
+        }
+        for i in lanHosts.indices where lanHosts[i].stableKey == ep.stableKey {
+            lanHosts[i].auth = trimmedAuth
+        }
         if detailHost?.stableKey == ep.stableKey { detailHost = copy }
         syncScreenWall()
     }
 
     public func removeSavedHost(_ ep: HostEndpoint) {
-        savedHosts.removeAll { $0.stableKey == ep.stableKey }
-        if detailHost?.stableKey == ep.stableKey { detailHost = nil }
+        let key = ep.stableKey
+        savedHosts.removeAll { $0.stableKey == key }
+        lanHosts.removeAll { $0.stableKey == key }
+        let cleanId = ep.deviceId.filter(\.isNumber)
+        if !cleanId.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "auth_\(cleanId)")
+        }
+        if detailHost?.stableKey == key { detailHost = nil }
+        if selectedTransferHost?.stableKey == key {
+            selectedTransferHost = onlineHosts.first ?? savedHosts.first
+        }
         saveSavedHosts()
         startPresenceMonitor()
         syncScreenWall()
@@ -540,7 +578,6 @@ public final class AppStore: ObservableObject {
     private func saveUserSchemes() {
         if let data = try? JSONEncoder().encode(userSchemes) {
             UserDefaults.standard.set(data, forKey: userSchemesKey)
-            UserDefaults.standard.set(data, forKey: userSchemesKey + "_bak")
         }
     }
 

@@ -213,7 +213,7 @@ public final class TrueColorGlRenderer {
             "  gl_FragColor = vec4(mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y), 1.0);\n" +
             "}\n";
 
-    private final Surface outputSurface;
+    private Surface outputSurface;
     private final AtomicBoolean released = new AtomicBoolean(false);
     private final Object releaseLock = new Object();
     private final Runnable onFramePresented;
@@ -222,6 +222,7 @@ public final class TrueColorGlRenderer {
     private Handler glHandler;
 
     private EGLDisplay eglDisplay = EGL14.EGL_NO_DISPLAY;
+    private EGLConfig eglConfig = null;
     private EGLContext eglContext = EGL14.EGL_NO_CONTEXT;
     private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
     private volatile boolean eglReady = false;
@@ -348,6 +349,109 @@ public final class TrueColorGlRenderer {
         }
     }
 
+    public boolean isEglReady() {
+        return eglReady && !released.get() && eglSurface != EGL14.EGL_NO_SURFACE;
+    }
+
+    /**
+     * Synchronously releases the current EGL window surface when SurfaceView is destroyed (background/lockscreen),
+     * while preserving the EGLContext and SurfaceTextures so MediaCodec does not crash on a dead ANativeWindow.
+     */
+    public void detachOutputSurface() {
+        if (released.get()) return;
+        synchronized (releaseLock) {
+            Handler h = glHandler;
+            HandlerThread t = glThread;
+            if (h != null && t != null && t.isAlive()) {
+                final CountDownLatch done = new CountDownLatch(1);
+                boolean posted = h.post(() -> {
+                    try {
+                        eglReady = false;
+                        outputSurface = null;
+                        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                                EGL14.eglDestroySurface(eglDisplay, eglSurface);
+                                eglSurface = EGL14.EGL_NO_SURFACE;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        done.countDown();
+                    }
+                });
+                if (posted && Thread.currentThread() != t) {
+                    try { done.await(600, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                }
+            }
+        }
+    }
+
+    /**
+     * Rebinds the EGL window surface onto a newly created SurfaceView Surface after resume/unlock.
+     * Returns true if the EGL window surface was successfully attached, false if full renderer recreation is needed.
+     */
+    public boolean attachOutputSurface(final Surface newSurface) {
+        if (released.get() || newSurface == null || !newSurface.isValid()) return false;
+        synchronized (releaseLock) {
+            Handler h = glHandler;
+            HandlerThread t = glThread;
+            if (h == null || t == null || !t.isAlive() || released.get()) return false;
+            final CountDownLatch done = new CountDownLatch(1);
+            final boolean[] ok = new boolean[]{ false };
+            boolean posted = h.post(() -> {
+                try {
+                    if (released.get() || !newSurface.isValid()
+                            || eglDisplay == EGL14.EGL_NO_DISPLAY
+                            || eglContext == EGL14.EGL_NO_CONTEXT
+                            || eglConfig == null) {
+                        return;
+                    }
+                    eglReady = false;
+                    EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                    if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                        EGL14.eglDestroySurface(eglDisplay, eglSurface);
+                        eglSurface = EGL14.EGL_NO_SURFACE;
+                    }
+                    int[] surfAttribs = { EGL14.EGL_NONE };
+                    EGLSurface created = EGL14.EGL_NO_SURFACE;
+                    for (int attempt = 0; attempt < 4; attempt++) {
+                        if (!newSurface.isValid() || released.get()) break;
+                        created = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, newSurface, surfAttribs, 0);
+                        if (created != null && created != EGL14.EGL_NO_SURFACE) break;
+                        if (attempt < 3) {
+                            try { Thread.sleep(45); } catch (InterruptedException ignored) {}
+                        }
+                    }
+                    if (created == null || created == EGL14.EGL_NO_SURFACE) {
+                        return;
+                    }
+                    if (!EGL14.eglMakeCurrent(eglDisplay, created, created, eglContext)) {
+                        try { EGL14.eglDestroySurface(eglDisplay, created); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    EGL14.eglSwapInterval(eglDisplay, 0);
+                    eglSurface = created;
+                    outputSurface = newSurface;
+                    eglReady = true;
+                    ok[0] = true;
+                    if (mainFramePending || hasMainFrame) {
+                        drawFrame(false);
+                    }
+                } catch (Throwable ignored) {
+                    eglReady = false;
+                    ok[0] = false;
+                } finally {
+                    done.countDown();
+                }
+            });
+            if (posted && Thread.currentThread() != t) {
+                try { done.await(1500, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+            }
+            return ok[0];
+        }
+    }
+
     private void initEglAndGl() {
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         if (eglDisplay == EGL14.EGL_NO_DISPLAY) throw new IllegalStateException("eglGetDisplay failed");
@@ -356,6 +460,7 @@ public final class TrueColorGlRenderer {
 
         EGLConfig chosenConfig = chooseEglConfig(EGL14.EGL_OPENGL_ES2_BIT);
         if (chosenConfig == null) throw new IllegalStateException("eglChooseConfig failed");
+        eglConfig = chosenConfig;
 
         int[] ctx2 = { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE };
         eglContext = EGL14.eglCreateContext(eglDisplay, chosenConfig, EGL14.EGL_NO_CONTEXT, ctx2, 0);
@@ -601,8 +706,10 @@ public final class TrueColorGlRenderer {
             }
         } catch (Throwable ignored) {}
         eglDisplay = EGL14.EGL_NO_DISPLAY;
+        eglConfig = null;
         eglContext = EGL14.EGL_NO_CONTEXT;
         eglSurface = EGL14.EGL_NO_SURFACE;
+        outputSurface = null;
     }
 
     public void release() {

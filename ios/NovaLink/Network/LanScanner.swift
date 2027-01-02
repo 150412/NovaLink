@@ -12,12 +12,11 @@ public struct LanScanResult {
 ///   or 9-digit Device ID + 6-digit pairing code (authenticated GET /api/v1/info?auth=...).
 /// - Already-paired PCs on the same Wi-Fi still enjoy instant 1ms LAN UDP direct streaming!
 public enum LanScanner {
-    /// Legacy open LAN scan is intentionally disabled so NovaLink never discovers un-paired stranger PCs.
-    public static func scan(knownLanIps: [String] = [], timeoutMs: Int = 1100) async -> LanScanResult {
-        _ = knownLanIps
-        _ = timeoutMs
-        return LanScanResult(hosts: [], localNetworkDenied: false)
-    }
+    private static let queryValueAllowed: CharacterSet = {
+        var cs = CharacterSet.urlQueryAllowed
+        cs.remove(charactersIn: "+&=#;/?:@")
+        return cs
+    }()
 
     /// Checks LAN online status ONLY for explicitly paired hosts carrying a valid auth token/passcode.
     public static func probePairedHosts(savedHosts: [HostEndpoint], timeoutMs: Int = 1100) async -> LanScanResult {
@@ -86,12 +85,13 @@ public enum LanScanner {
         let ip = saved.lanIp.trimmingCharacters(in: .whitespacesAndNewlines)
         let auth = saved.auth.trimmingCharacters(in: .whitespacesAndNewlines)
         let port = saved.coordPort > 0 ? saved.coordPort : AppConstants.defaultCoordPort
-        let encAuth = auth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? auth
+        let encAuth = auth.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowed) ?? auth
         guard let url = URL(string: "http://\(ip):\(port)/api/v1/info?auth=\(encAuth)") else {
             return (nil, false)
         }
 
         let sem = DispatchSemaphore(value: 0)
+        let stateLock = NSLock()
         var result: HostEndpoint? = nil
         var maybeDenied = false
 
@@ -103,7 +103,9 @@ public enum LanScanner {
             defer { sem.signal() }
             if let nsErr = err as NSError? {
                 if nsErr.domain == NSURLErrorDomain && (nsErr.code == NSURLErrorCannotConnectToHost || nsErr.code == NSURLErrorNetworkConnectionLost || nsErr.code == NSURLErrorNotConnectedToInternet) {
+                    stateLock.lock()
                     maybeDenied = true
+                    stateLock.unlock()
                 }
                 return
             }
@@ -132,11 +134,17 @@ public enum LanScanner {
             ep.isP2p = false
             ep.isOnline = true
             ep.liveRouteTag = "局域网"
+            stateLock.lock()
             result = ep
+            stateLock.unlock()
         }
         task.resume()
         _ = sem.wait(timeout: .now() + timeoutSec + 0.15)
         session.invalidateAndCancel()
-        return (result, maybeDenied)
+        stateLock.lock()
+        let outRes = result
+        let outDenied = maybeDenied
+        stateLock.unlock()
+        return (outRes, outDenied)
     }
 }

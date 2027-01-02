@@ -31,12 +31,10 @@ public partial class MainWindow : Window
     private List<DiscoveredLanHost> _lanHosts = new();
     private List<PairedSunshineClient> _pairedClients = new();
     private DeviceCardModel? _selectedDevice;
-    private DeviceCardModel? _heroDevice;
     private string _deviceFilter = "all";
     private int _currentPage = 2;
     private int _currentSettingsTab = 0;
     private bool _passcodeVisible = false;
-    private bool _hostMutedUi = false;
     private bool _initializing = true;
     private bool _allowClose = false;
     private bool _pollingP2p = false;
@@ -164,9 +162,6 @@ public partial class MainWindow : Window
         UpdateControlledHeroUi();
         RefreshDisplayUi();
         RefreshTransfersUi();
-        RenderPortForwardRulesUi();
-        RenderQuickLaunchUi();
-        LoadCustomCoverImage();
         _ = RefreshAllDevicesAsync();
         _ = PollWanStatusAsync();
     }
@@ -404,6 +399,10 @@ public partial class MainWindow : Window
 
     private void MainWindow_StateChanged(object? sender, EventArgs e)
     {
+        if (RootBorder != null)
+        {
+            RootBorder.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+        }
         if (WindowState == WindowState.Minimized)
         {
             StopAllPcScreenWallStreams();
@@ -635,6 +634,7 @@ public partial class MainWindow : Window
             if (MenuToggleTheme != null) MenuToggleTheme.Header = AppI18n.T("切换暗曜钛金（暗色）");
         }
 
+        if (ConsoleWaveScope != null) ConsoleWaveScope.IsDarkTheme = dark;
         ApplyNativeDwmRoundedCorners();
         HighlightThemePills();
         HighlightLanguagePills();
@@ -645,6 +645,7 @@ public partial class MainWindow : Window
         HighlightHotkeyPrefixPills();
         HighlightProtoPills();
         HighlightFilterPills();
+        UpdateScreenWallControlBarsUi();
         RefreshTunnelUi();
         if (_currentPage == 8) RebuildPcScreenWall();
         if (!_initializing && RootBorder != null && SystemParameters.ClientAreaAnimation)
@@ -802,81 +803,13 @@ public partial class MainWindow : Window
         SwitchSettingsTab(7);
     }
 
-    private void HeroMoreMenu_Click(object sender, RoutedEventArgs e)
-    {
-        if (BtnHeroMore.ContextMenu != null)
-        {
-            BtnHeroMore.ContextMenu.PlacementTarget = BtnHeroMore;
-            BtnHeroMore.ContextMenu.IsOpen = true;
-        }
-    }
-
-    private void HeroGridMore_Click(object sender, RoutedEventArgs e)
-    {
-        if (BtnHeroGridMore.ContextMenu != null)
-        {
-            BtnHeroGridMore.ContextMenu.PlacementTarget = BtnHeroGridMore;
-            BtnHeroGridMore.ContextMenu.IsOpen = true;
-        }
-    }
-
-    private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e)
-    {
-        var dev = _heroDevice;
-        if (_currentPage == 0 && dev != null && !dev.IsSelf)
-        {
-            string val = !string.IsNullOrWhiteSpace(dev.DeviceCode) ? dev.DeviceCode : dev.Address;
-            if (!string.IsNullOrWhiteSpace(val))
-            {
-                try { System.Windows.Clipboard.SetText(val); } catch { }
-                AppendLog($"已复制远程电脑标识：{val}");
-            }
-            return;
-        }
-        CopyInviteToClipboard();
-    }
-
-    private void HeroCopyCodeMenu_Click(object sender, RoutedEventArgs e) => HeroCopyCode_Click(sender, null!);
-
-    private async void HeroConnectRemote_Click(object sender, RoutedEventArgs e)
-    {
-        var dev = _heroDevice;
-        if (dev != null && !dev.IsSelf && dev.IsPc)
-        {
-            string savedPwd = "";
-            if (!string.IsNullOrWhiteSpace(dev.DeviceCode) && _settings.Current.RememberedPasswords.TryGetValue(dev.DeviceCode, out var p1)) savedPwd = p1;
-            else if (!string.IsNullOrWhiteSpace(dev.Address) && _settings.Current.RememberedPasswords.TryGetValue(dev.Address, out var p2)) savedPwd = p2;
-            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, savedPwd);
-        }
-        else
-        {
-            SwitchPage(2);
-        }
-    }
-
-    private void QuickGoAssist_Click(object sender, RoutedEventArgs e) => SwitchPage(2);
-
-    private async void HeroPreview_Click(object sender, MouseButtonEventArgs e)
-    {
-        var dev = _heroDevice;
-        if (dev != null && !dev.IsSelf && dev.IsPc)
-        {
-            string savedPwd = "";
-            if (!string.IsNullOrWhiteSpace(dev.DeviceCode) && _settings.Current.RememberedPasswords.TryGetValue(dev.DeviceCode, out var p1)) savedPwd = p1;
-            else if (!string.IsNullOrWhiteSpace(dev.Address) && _settings.Current.RememberedPasswords.TryGetValue(dev.Address, out var p2)) savedPwd = p2;
-            await StartDesktopStreamAsync(dev.Address, dev.DeviceCode, savedPwd);
-        }
-        else
-        {
-            SwitchPage(2);
-        }
-    }
+    private void HeroCopyCode_Click(object sender, MouseButtonEventArgs e) => CopyInviteToClipboard();
 
     private void SwitchPage(int idx)
     {
         bool changed = !_initializing && idx != _currentPage;
         _currentPage = idx;
-        UIElement?[] pages = { PageHome, PageDevices, PageAssist, PageTransfer, PageVirtualDisplay, null, PageTerminal, PageSettings, PageScreenWall };
+        UIElement?[] pages = { null, PageDevices, PageAssist, PageTransfer, PageVirtualDisplay, null, PageTerminal, PageSettings, PageScreenWall };
         for (int i = 0; i < pages.Length; i++)
         {
             if (pages[i] != null)
@@ -889,7 +822,7 @@ public partial class MainWindow : Window
 
         HighlightRailButtons();
 
-        if (idx is 0 or 1 or 2) _ = RefreshAllDevicesAsync();
+        if (idx is 1 or 2) _ = RefreshAllDevicesAsync();
         if (idx is 2 or 4 or 7) RefreshDisplayUi();
         if (idx == 3) RefreshTransfersUi();
         if (idx == 8)
@@ -904,16 +837,17 @@ public partial class MainWindow : Window
 
     private void HighlightRailButtons()
     {
-        var activeBg = (System.Windows.Media.Brush)Resources["AccentGradientBrush"];
         var activeFg = (System.Windows.Media.Brush)Resources["AccentFgBrush"];
         var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
 
+        System.Windows.Controls.Button? activeBtn = null;
         void StylePill(System.Windows.Controls.Button? btn, bool active)
         {
             if (btn == null) return;
-            btn.Background = active ? activeBg : System.Windows.Media.Brushes.Transparent;
+            btn.Background = System.Windows.Media.Brushes.Transparent;
             btn.Foreground = active ? activeFg : idleFg;
             btn.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
+            if (active) activeBtn = btn;
         }
 
         StylePill(RailBtn2, _currentPage == 2);
@@ -922,6 +856,11 @@ public partial class MainWindow : Window
         StylePill(RailBtn4, _currentPage == 4);
         StylePill(RailBtn3, _currentPage == 3);
         StylePill(RailBtn7, _currentPage is 7 or 6);
+
+        if (activeBtn != null)
+        {
+            TopNavFlowIndicator?.MoveTo(activeBtn, animate: !_initializing);
+        }
     }
 
     private void SwitchSettingsTab(int tabIdx)
@@ -929,12 +868,13 @@ public partial class MainWindow : Window
         int prev = _currentSettingsTab;
         bool changed = !_initializing && tabIdx != prev;
         _currentSettingsTab = tabIdx;
-        UIElement[] panels = { SetPanel0, SetPanel1, SetPanel2, SetPanel3, SetPanel4, SetPanel5, SetPanel6, SetPanel7 };
+        UIElement?[] panels = { SetPanel0, SetPanel1, SetPanel2, SetPanel3, SetPanel4, SetPanel5, null, SetPanel7 };
         for (int i = 0; i < panels.Length; i++)
         {
-            panels[i].Visibility = i == tabIdx ? Visibility.Visible : Visibility.Collapsed;
+            if (panels[i] != null)
+                panels[i]!.Visibility = i == tabIdx ? Visibility.Visible : Visibility.Collapsed;
         }
-        if (changed && tabIdx >= 0 && tabIdx < panels.Length)
+        if (changed && tabIdx >= 0 && tabIdx < panels.Length && panels[tabIdx] != null)
         {
             AnimateEntrance(panels[tabIdx], tabIdx >= prev ? 18 : -18, 0, 200);
         }
@@ -943,7 +883,6 @@ public partial class MainWindow : Window
         if (tabIdx == 1) RefreshDisplayUi();
         if (tabIdx == 3) _ = RefreshPairedCountAsync();
         if (tabIdx == 5) RefreshTunnelUi();
-        if (tabIdx == 6) RenderPortForwardRulesUi();
     }
 
     private void HighlightSettingsTabButtons()
@@ -951,13 +890,14 @@ public partial class MainWindow : Window
         var accent = (System.Windows.Media.Brush)Resources["AccentBrush"];
         var activeFg = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"];
         var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-        System.Windows.Controls.Button[] btns = { BtnSetTab0, BtnSetTab1, BtnSetTab2, BtnSetTab3, BtnSetTab4, BtnSetTab5, BtnSetTab6, BtnSetTab7 };
+        System.Windows.Controls.Button?[] btns = { BtnSetTab0, BtnSetTab1, BtnSetTab2, BtnSetTab3, BtnSetTab4, BtnSetTab5, null, BtnSetTab7 };
         for (int i = 0; i < btns.Length; i++)
         {
+            if (btns[i] == null) continue;
             bool active = i == _currentSettingsTab;
-            btns[i].Foreground = active ? activeFg : idleFg;
-            btns[i].BorderBrush = active ? accent : System.Windows.Media.Brushes.Transparent;
-            btns[i].FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+            btns[i]!.Foreground = active ? activeFg : idleFg;
+            btns[i]!.BorderBrush = active ? accent : System.Windows.Media.Brushes.Transparent;
+            btns[i]!.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
         }
     }
 
@@ -975,13 +915,8 @@ public partial class MainWindow : Window
 
     private void QuickGoDevices_Click(object sender, RoutedEventArgs e) => SwitchPage(1);
     private void QuickGoScreenWall_Click(object sender, RoutedEventArgs e) => SwitchPage(8);
-    private void QuickGoAssistQr_Click(object sender, RoutedEventArgs e) { SwitchPage(2); if (QrAssistCard != null) QrAssistCard.Visibility = Visibility.Visible; }
-    private void QuickGoTransfer_Click(object sender, RoutedEventArgs e) => SwitchPage(3);
     private void QuickGoVdd_Click(object sender, RoutedEventArgs e) => SwitchPage(4);
-    private void QuickGoVddBorder_Click(object sender, MouseButtonEventArgs e) => SwitchPage(4);
     private void QuickGoTerminal_Click(object sender, RoutedEventArgs e) => SwitchPage(6);
-    private void QuickGoPortForward_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(6); }
-    private void QuickGoSettings_Click(object sender, RoutedEventArgs e) => SwitchPage(7);
     private void QuickGoSecurity_Click(object sender, RoutedEventArgs e) { SwitchPage(7); SwitchSettingsTab(3); }
 
     // ==================== CONSOLE BENTO FEATURE TOGGLES ====================
@@ -1090,7 +1025,6 @@ public partial class MainWindow : Window
 
         LblSetEncoderBadge.Text = $"● {_sunshine.DetectedEncoderSummary}";
         TxtVddGpuEncoder.Text = $"硬件编码器：{_sunshine.DetectedEncoderSummary}";
-        UpdateHomeP2pSummaryUi();
     }
 
     private void UpdateControlledHeroUi()
@@ -1115,65 +1049,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateHomeP2pSummaryUi()
-    {
-        var dev = _heroDevice;
-        if (LblHeroQuickCode != null)
-        {
-            if (dev != null && !dev.IsSelf)
-            {
-                if (!string.IsNullOrWhiteSpace(dev.DeviceCode))
-                {
-                    string c = dev.DeviceCode.Length == 9
-                        ? $"{dev.DeviceCode[..3]} {dev.DeviceCode[3..6]} {dev.DeviceCode[6..9]}"
-                        : dev.DeviceCode;
-                    LblHeroQuickCode.Text = $"{AppI18n.T("识别码")} {c}";
-                }
-                else
-                {
-                    LblHeroQuickCode.Text = string.IsNullOrWhiteSpace(dev.Address) ? "—" : dev.Address;
-                }
-            }
-            else
-            {
-                LblHeroQuickCode.Text = "—";
-            }
-        }
-        if (LblHeroVpnTag != null)
-        {
-            if (dev != null && !dev.IsSelf)
-            {
-                LblHeroVpnTag.Text = !string.IsNullOrWhiteSpace(dev.Address) ? $" · {dev.Address}" : "";
-            }
-            else
-            {
-                LblHeroVpnTag.Text = "";
-            }
-        }
-    }
-
     private void UpdateHomeFeatureCardsUi()
     {
-        if (MenuHeroPrivacy != null)
-        {
-            MenuHeroPrivacy.Header = _settings.Current.PrivacyBlackScreen ? "🙈 关闭防窥黑屏（当前已开启）" : "🙈 开启防窥黑屏";
-        }
-        if (MenuHeroMute != null)
-        {
-            MenuHeroMute.Header = _hostMutedUi ? "🔊 恢复本机声音（当前已静音）" : "🔇 被控端静音";
-        }
-        if (LblHeroVddPill != null)
-        {
-            LblHeroVddPill.Text = _settings.Current.AutoCloseVirtualDisplayOnDisconnect ? "自动" : "手动";
-        }
         if (SwConsoleAutoVdd != null) SwConsoleAutoVdd.IsChecked = _settings.Current.AutoCloseVirtualDisplayOnDisconnect;
         if (SwConsoleHdr != null) SwConsoleHdr.IsChecked = _settings.Current.EnableHdr;
         if (SwConsole444 != null) SwConsole444.IsChecked = _settings.Current.EnableTrueColor444;
         if (SwConsolePrivacy != null) SwConsolePrivacy.IsChecked = _settings.Current.PrivacyBlackScreen;
     }
-
-    private void QuickTogglePrivacyMenu_Click(object sender, RoutedEventArgs e) => QuickTogglePrivacy_Click(sender, null!);
-    private void QuickToggleMuteMenu_Click(object sender, RoutedEventArgs e) => QuickToggleMute_Click(sender, null!);
 
     private async void DisconnectAllRemote_Click(object sender, RoutedEventArgs e)
     {
@@ -1186,30 +1068,6 @@ public partial class MainWindow : Window
             await _sunshine.RestartAsync();
         }
         RefreshDisplayUi();
-    }
-
-    private async void QuickTogglePrivacy_Click(object sender, MouseButtonEventArgs e)
-    {
-        bool on = !_settings.Current.PrivacyBlackScreen;
-        _settings.Current.PrivacyBlackScreen = on;
-        if (on) _settings.Current.DisplayMode = "virtual_only";
-        else if (_settings.Current.DisplayMode == "virtual_only") _settings.Current.DisplayMode = "virtual_primary";
-        CmbDisplayMode.SelectedIndex = on ? 2 : 1;
-        SwPrivacyBlackScreen.IsChecked = on;
-        _settings.Save();
-        UpdateHomeFeatureCardsUi();
-        await _sunshine.RestartAsync();
-    }
-
-    private void QuickToggleMute_Click(object sender, MouseButtonEventArgs e)
-    {
-        bool nextMute = !_hostMutedUi;
-        if (SystemIntegrationService.SetHostSpeakerMute(nextMute))
-        {
-            _hostMutedUi = nextMute;
-            UpdateHomeFeatureCardsUi();
-            AppendLog(nextMute ? "[快捷控制] 已开启本机被控静音" : "[快捷控制] 已恢复本机声音");
-        }
     }
 
     private void SwAutoCloseVdd_Click(object sender, RoutedEventArgs e)
@@ -1279,17 +1137,18 @@ public partial class MainWindow : Window
 
         foreach (var sw in _settings.Current.ScreenWallHosts)
         {
-            if (sw == null || string.IsNullOrWhiteSpace(sw.Host)) continue;
+            if (sw == null || (string.IsNullOrWhiteSpace(sw.Host) && string.IsNullOrWhiteSpace(sw.DeviceId))) continue;
             if (IsLocalMachineTarget(sw.Host, sw.DeviceId, localIps)) continue;
-            if (list.Any(x => string.Equals(x.Address, sw.Host, StringComparison.OrdinalIgnoreCase)
+            string swKey = !string.IsNullOrWhiteSpace(sw.Host) ? sw.Host : (sw.DeviceId ?? "");
+            if (list.Any(x => (!string.IsNullOrWhiteSpace(sw.Host) && string.Equals(x.Address, sw.Host, StringComparison.OrdinalIgnoreCase))
                               || (!string.IsNullOrEmpty(sw.DeviceId) && x.DeviceCode == sw.DeviceId))) continue;
             list.Add(new DeviceCardModel
             {
-                Id = "wall_" + sw.Host,
-                Name = string.IsNullOrWhiteSpace(sw.Name) ? sw.Host : sw.Name,
+                Id = "wall_" + swKey,
+                Name = string.IsNullOrWhiteSpace(sw.Name) ? swKey : sw.Name,
                 OsType = "Windows",
                 Version = "已添加",
-                Address = sw.Host,
+                Address = sw.Host ?? "",
                 DeviceCode = sw.DeviceId ?? "",
                 IsOnline = false,
                 LastSeenUtc = DateTime.UtcNow.AddMinutes(-10)
@@ -1304,6 +1163,8 @@ public partial class MainWindow : Window
         foreach (var kd in _settings.Current.KnownDevices)
         {
             if (kd == null || string.IsNullOrWhiteSpace(kd.Name)) continue;
+            usedUuids.Add(kd.Id);
+            if (!string.IsNullOrEmpty(kd.SunshineCertUuid)) usedUuids.Add(kd.SunshineCertUuid);
             bool kdIsPc = (kd.OsType ?? "").Contains("Win", StringComparison.OrdinalIgnoreCase)
                           || (kd.OsType ?? "").Contains("PC", StringComparison.OrdinalIgnoreCase)
                           || (kd.OsType ?? "").Contains("Mac", StringComparison.OrdinalIgnoreCase)
@@ -1311,7 +1172,6 @@ public partial class MainWindow : Window
             if (kdIsPc && IsLocalMachineTarget(kd.LastIp, kd.DeviceCode, localIps)) continue;
             if (!string.IsNullOrEmpty(kd.DeviceCode) && list.Any(x => x.DeviceCode == kd.DeviceCode)) continue;
             if (kdIsPc && !string.IsNullOrEmpty(kd.LastIp) && list.Any(x => x.IsPc && string.Equals(x.Address, kd.LastIp, StringComparison.OrdinalIgnoreCase))) continue;
-            if (!string.IsNullOrEmpty(kd.SunshineCertUuid)) usedUuids.Add(kd.SunshineCertUuid);
 
             bool streamingMatch = activeStreaming && (
                 (!string.IsNullOrEmpty(activeCid) && string.Equals(kd.Id, activeCid, StringComparison.OrdinalIgnoreCase))
@@ -1382,10 +1242,6 @@ public partial class MainWindow : Window
         KpiPcDevices.Text = pcs.ToString();
         KpiMobileDevices.Text = mobiles.ToString();
 
-        var remotePcList = all.Where(d => d.IsPc && !d.IsSelf).ToList();
-        _heroDevice = (_heroDevice != null ? remotePcList.FirstOrDefault(d => d.Id == _heroDevice.Id) : null)
-                      ?? remotePcList.FirstOrDefault();
-        RenderSelectedDeviceHero();
         RenderConsolePairedDevices(all);
 
         string q = (TxtDevSearch.Text ?? "").Trim();
@@ -1507,79 +1363,6 @@ public partial class MainWindow : Window
                 SwitchPage(1);
             };
             ConsolePairedDevicesPanel.Children.Add(card);
-        }
-    }
-
-    private void RenderSelectedDeviceHero()
-    {
-        var dev = _heroDevice;
-        bool hasRemotePc = dev != null && !dev.IsSelf && dev.IsPc;
-        if (HomeEmptyRemoteState != null)
-            HomeEmptyRemoteState.Visibility = hasRemotePc ? Visibility.Collapsed : Visibility.Visible;
-        if (HomeRemoteDevicePanel != null)
-            HomeRemoteDevicePanel.Visibility = hasRemotePc ? Visibility.Visible : Visibility.Collapsed;
-        if (!hasRemotePc || dev == null || LblHeroDeviceName == null) return;
-
-        LblHeroDeviceName.Text = dev.Name;
-        if (dev.IsOnline)
-        {
-            BadgeHeroStatus.Background = (System.Windows.Media.Brush)Resources["SecondarySoftBrush"];
-            LblHeroStatus.Text = AppI18n.T("在线");
-            LblHeroStatus.Foreground = (System.Windows.Media.Brush)Resources["SecondaryAccentBrush"];
-        }
-        else
-        {
-            BadgeHeroStatus.Background = (System.Windows.Media.Brush)Resources["PillBgBrush"];
-            LblHeroStatus.Text = AppI18n.T("离线");
-            LblHeroStatus.Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
-        }
-
-        if (HeroPreviewImage != null) HeroPreviewImage.Source = null;
-        if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Visible;
-        if (BtnPickCover != null) BtnPickCover.Visibility = Visibility.Collapsed;
-        if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Collapsed;
-
-        BtnHeroEnterDesktop.Visibility = Visibility.Visible;
-        string addrInfo = !string.IsNullOrWhiteSpace(dev.Address) ? dev.Address : dev.DeviceCode;
-        LblHeroPreviewHint.Text = string.IsNullOrEmpty(dev.Remark)
-            ? $"{addrInfo} · {AppI18n.T("点击封面进入 120Hz 远控")}"
-            : $"{addrInfo} · {dev.Remark}";
-        UpdateHomeP2pSummaryUi();
-    }
-
-    private void RenderQuickLaunchUi()
-    {
-        if (QuickLaunchEmptyState == null || QuickLaunchWrapPanel == null) return;
-        var apps = _settings.Current.QuickLaunchApps;
-        if (apps.Count == 0)
-        {
-            QuickLaunchEmptyState.Visibility = Visibility.Visible;
-            QuickLaunchWrapPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-        QuickLaunchEmptyState.Visibility = Visibility.Collapsed;
-        QuickLaunchWrapPanel.Visibility = Visibility.Visible;
-        QuickLaunchWrapPanel.Children.Clear();
-    }
-
-    private void AddQuickLaunchApp_Click(object sender, MouseButtonEventArgs e)
-    {
-        var dlg = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "选择要添加到快速启动的程序或快捷方式",
-            Filter = "应用程序与快捷方式 (*.exe;*.lnk;*.bat;*.url)|*.exe;*.lnk;*.bat;*.url|所有文件 (*.*)|*.*"
-        };
-        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FileName))
-        {
-            string name = Path.GetFileNameWithoutExtension(dlg.FileName);
-            _settings.Current.QuickLaunchApps.Add(new QuickLaunchAppItem
-            {
-                Name = string.IsNullOrWhiteSpace(name) ? "应用" : name,
-                ExePath = dlg.FileName,
-                IconEmoji = "🚀"
-            });
-            _settings.Save();
-            RenderQuickLaunchUi();
         }
     }
 
@@ -1710,7 +1493,12 @@ public partial class MainWindow : Window
             if (QrAssistCard != null) QrAssistCard.Visibility = Visibility.Visible;
             return;
         }
-        await StartDesktopStreamAsync(_selectedDevice.Address, _selectedDevice.DeviceCode, "");
+        string savedPwd = "";
+        if (!string.IsNullOrWhiteSpace(_selectedDevice.DeviceCode) && _settings.Current.RememberedPasswords.TryGetValue(_selectedDevice.DeviceCode, out var p1))
+            savedPwd = p1;
+        else if (!string.IsNullOrWhiteSpace(_selectedDevice.Address) && _settings.Current.RememberedPasswords.TryGetValue(_selectedDevice.Address, out var p2))
+            savedPwd = p2;
+        await StartDesktopStreamAsync(_selectedDevice.Address, _selectedDevice.DeviceCode, savedPwd);
     }
 
     private void DetailTransfer_Click(object sender, RoutedEventArgs e) => SwitchPage(3);
@@ -1726,10 +1514,38 @@ public partial class MainWindow : Window
         string? newRemark = PromptTextDialog("修改设备备注", $"为「{_selectedDevice.Name}」设置备注名：", _selectedDevice.Remark);
         if (newRemark == null) return;
         _selectedDevice.Remark = newRemark.Trim();
-        var rec = _settings.Current.KnownDevices.FirstOrDefault(x => x.Id == _selectedDevice.Id);
+        var rec = _settings.Current.KnownDevices.FirstOrDefault(x =>
+            string.Equals(x.Id, _selectedDevice.Id, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(_selectedDevice.DeviceCode) && string.Equals(x.DeviceCode, _selectedDevice.DeviceCode, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(_selectedDevice.Address) && string.Equals(x.LastIp, _selectedDevice.Address, StringComparison.OrdinalIgnoreCase)));
         if (rec != null)
         {
             rec.Remark = _selectedDevice.Remark;
+            _settings.Save();
+        }
+        else if (_selectedDevice.Id.StartsWith("wall_", StringComparison.OrdinalIgnoreCase))
+        {
+            var sw = _settings.Current.ScreenWallHosts.FirstOrDefault(x =>
+                (!string.IsNullOrWhiteSpace(_selectedDevice.Address) && string.Equals(x.Host, _selectedDevice.Address, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(_selectedDevice.DeviceCode) && string.Equals(x.DeviceId, _selectedDevice.DeviceCode, StringComparison.OrdinalIgnoreCase)));
+            if (sw != null)
+            {
+                sw.Name = string.IsNullOrWhiteSpace(_selectedDevice.Remark) ? _selectedDevice.Name : _selectedDevice.Remark;
+                _settings.Save();
+            }
+        }
+        else
+        {
+            _settings.Current.KnownDevices.Add(new KnownDeviceRecord
+            {
+                Id = _selectedDevice.Id,
+                Name = _selectedDevice.Name,
+                Remark = _selectedDevice.Remark,
+                OsType = _selectedDevice.OsType,
+                LastIp = _selectedDevice.Address,
+                DeviceCode = _selectedDevice.DeviceCode,
+                LastSeenUtc = DateTime.UtcNow
+            });
             _settings.Save();
         }
         RenderDevicesAndHomeUi();
@@ -2316,7 +2132,7 @@ public partial class MainWindow : Window
         BtnConnectRemote.IsEnabled = false;
         try
         {
-            bool looksLikeIp = target.Contains('.');
+            bool looksLikeIp = target.Contains('.') || target.Contains(':');
             await StartDesktopStreamAsync(looksLikeIp ? target : null, looksLikeIp ? null : target, auth);
         }
         finally { BtnConnectRemote.IsEnabled = true; }
@@ -2686,11 +2502,14 @@ public partial class MainWindow : Window
         ApplyTheme(nextDark);
     }
 
-    private void SwPrivacyBlackScreen_Click(object sender, RoutedEventArgs e)
+    private async void SwPrivacyBlackScreen_Click(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
         bool on = SwPrivacyBlackScreen.IsChecked == true;
         _settings.Current.PrivacyBlackScreen = on;
+        if (on) _settings.Current.DisplayMode = "virtual_only";
+        else if (_settings.Current.DisplayMode == "virtual_only") _settings.Current.DisplayMode = "virtual_primary";
+        CmbDisplayMode.SelectedIndex = on ? 2 : 1;
         _settings.Save();
         UpdateHomeFeatureCardsUi();
         if (_sunshine.IsClientStreaming)
@@ -2705,6 +2524,10 @@ public partial class MainWindow : Window
                     "无法启用隐私黑屏保护（系统拒绝 WDA_EXCLUDEFROMCAPTURE 保护窗口标志，可能与当前显示驱动或录屏策略冲突）。",
                     "隐私黑屏未开启", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+        else
+        {
+            await _sunshine.RestartAsync();
         }
     }
 
@@ -2850,7 +2673,6 @@ public partial class MainWindow : Window
 
         StylePillGroup(new[] { BtnTunModeP2p, BtnTunModeOff }, btn =>
             (btn == BtnTunModeP2p && wanOn) || (btn == BtnTunModeOff && !wanOn));
-        UpdateHomeP2pSummaryUi();
     }
 
     private async void RefreshTunnelDiag_Click(object sender, RoutedEventArgs e)
@@ -2923,97 +2745,6 @@ public partial class MainWindow : Window
             System.Windows.MessageBox.Show("已复制 UltraRelay 极速纯 UDP 中继部署脚本到剪贴板！", "自建 UDP 中继指引", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }
-    }
-
-    private void ToggleAddPortRule_Click(object sender, RoutedEventArgs e)
-    {
-        AddPortRuleBox.Visibility = AddPortRuleBox.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void ConfirmAddPortRule_Click(object sender, RoutedEventArgs e)
-    {
-        string bind = (TxtPrBind.Text ?? "").Trim();
-        string target = (TxtPrTarget.Text ?? "").Trim();
-        if (!bind.Contains(':') || !target.Contains(':'))
-        {
-            System.Windows.MessageBox.Show("监听地址和目标地址均需包含端口（格式如 127.0.0.1:8080）", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        _settings.Current.PortForwardRules.Add(new PortForwardRule
-        {
-            Name = string.IsNullOrWhiteSpace(TxtPrName.Text) ? "自定义映射" : TxtPrName.Text.Trim(),
-            Protocol = CmbPrProto.SelectedIndex == 1 ? "udp" : "tcp",
-            BindAddr = bind,
-            TargetAddr = target,
-            Enabled = true
-        });
-        _settings.Save();
-        AddPortRuleBox.Visibility = Visibility.Collapsed;
-        RenderPortForwardRulesUi();
-    }
-
-    private void RenderPortForwardRulesUi()
-    {
-        PortForwardRulesPanel.Children.Clear();
-        if (_settings.Current.PortForwardRules.Count == 0)
-        {
-            PortForwardRulesPanel.Children.Add(new TextBlock
-            {
-                Text = "暂无自定义端口映射规则。",
-                FontSize = 12.5,
-                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"],
-                Margin = new Thickness(0, 8, 0, 8)
-            });
-            return;
-        }
-
-        foreach (var rule in _settings.Current.PortForwardRules.ToList())
-        {
-            var card = new Border
-            {
-                Background = (System.Windows.Media.Brush)Resources["BgSubCardBrush"],
-                BorderBrush = (System.Windows.Media.Brush)Resources["BorderSubtleBrush"],
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 0, 0, 7)
-            };
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var sp = new StackPanel();
-            sp.Children.Add(new TextBlock
-            {
-                Text = $"{rule.Name}  [{rule.Protocol.ToUpperInvariant()}]",
-                FontWeight = FontWeights.SemiBold, FontSize = 13,
-                Foreground = (System.Windows.Media.Brush)Resources["TextPrimaryBrush"]
-            });
-            sp.Children.Add(new TextBlock
-            {
-                Text = $"{rule.BindAddr}  →  {rule.TargetAddr}",
-                FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 11.5,
-                Foreground = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"]
-            });
-            g.Children.Add(sp);
-
-            var btnDel = new System.Windows.Controls.Button
-            {
-                Content = "删除", Style = (Style)FindResource("GtDangerBtn"),
-                Padding = new Thickness(10, 4, 10, 4), FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            btnDel.Click += (_, _) =>
-            {
-                _settings.Current.PortForwardRules.RemoveAll(x => x.Id == rule.Id);
-                _settings.Save();
-                RenderPortForwardRulesUi();
-            };
-            Grid.SetColumn(btnDel, 1);
-            g.Children.Add(btnDel);
-            card.Child = g;
-            PortForwardRulesPanel.Children.Add(card);
-        }
     }
 
     // ==================== PILL HIGHLIGHT HELPERS ====================
@@ -3223,82 +2954,6 @@ public partial class MainWindow : Window
         return win.ShowDialog() == true ? tb.Text : null;
     }
 
-    // ==================== CUSTOM COVER IMAGE ====================
-
-    private void LoadCustomCoverImage()
-    {
-        if (HeroPreviewImage == null) return;
-        string path = _settings.Current.CustomCoverImagePath ?? "";
-        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
-        {
-            try
-            {
-                var bi = new BitmapImage();
-                bi.BeginInit();
-                bi.CacheOption = BitmapCacheOption.OnLoad;
-                bi.UriSource = new Uri(path, UriKind.Absolute);
-                bi.DecodePixelWidth = 1280;
-                bi.EndInit();
-                bi.Freeze();
-                HeroPreviewImage.Source = bi;
-                if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Collapsed;
-                if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Visible;
-                return;
-            }
-            catch { }
-        }
-        HeroPreviewImage.Source = null;
-        if (HeroDefaultWatermark != null) HeroDefaultWatermark.Visibility = Visibility.Visible;
-        if (BtnResetCover != null) BtnResetCover.Visibility = Visibility.Collapsed;
-    }
-
-    private void BtnPickCover_Click(object sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        var dlg = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "选择自定义封面图片",
-            Filter = "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.webp)|*.jpg;*.jpeg;*.png;*.bmp;*.webp|所有文件|*.*",
-            Multiselect = false
-        };
-        if (dlg.ShowDialog() == true && File.Exists(dlg.FileName))
-        {
-            try
-            {
-                string ext = Path.GetExtension(dlg.FileName);
-                if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
-                Directory.CreateDirectory(_settings.DataDirectory);
-                string dest = Path.Combine(_settings.DataDirectory, $"custom_cover_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}{ext}");
-                File.Copy(dlg.FileName, dest, overwrite: true);
-                string oldPath = _settings.Current.CustomCoverImagePath ?? "";
-                _settings.Current.CustomCoverImagePath = dest;
-                _settings.Save();
-                LoadCustomCoverImage();
-                if (!string.IsNullOrWhiteSpace(oldPath) && oldPath != dest && oldPath.StartsWith(_settings.DataDirectory, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(oldPath); } catch { }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show($"设置自定义封面失败：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-    }
-
-    private void BtnResetCover_Click(object sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        string oldPath = _settings.Current.CustomCoverImagePath ?? "";
-        _settings.Current.CustomCoverImagePath = "";
-        _settings.Save();
-        LoadCustomCoverImage();
-        if (!string.IsNullOrWhiteSpace(oldPath) && oldPath.StartsWith(_settings.DataDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            try { File.Delete(oldPath); } catch { }
-        }
-    }
-
     private void MinWindow_Click(object sender, RoutedEventArgs e)
     {
         PlayMinimizeToTaskbarAnimation(() =>
@@ -3375,19 +3030,29 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (!_allowClose && _settings.Current.MinimizeToTrayOnClose)
+        if (!_allowClose)
         {
-            e.Cancel = true;
-            StopAllPcScreenWallStreams();
-            PlayMinimizeToTrayAnimation(() =>
+            if (_settings.Current.MinimizeToTrayOnClose)
             {
-                Hide();
-                ResetRootTransform();
-                _closingAnimated = false;
-                _tray?.ShowMinimizedBalloon();
-            });
+                e.Cancel = true;
+                StopAllPcScreenWallStreams();
+                PlayMinimizeToTrayAnimation(() =>
+                {
+                    Hide();
+                    ResetRootTransform();
+                    _closingAnimated = false;
+                    _tray?.ShowMinimizedBalloon();
+                });
+                return;
+            }
+            // Program.cs uses ShutdownMode.OnExplicitShutdown: Alt+F4 / taskbar close must run ForceExit()
+            // instead of closing MainWindow while leaving timers/tray alive and crashing on tray double-click!
+            e.Cancel = true;
+            ForceExit();
             return;
         }
+        try { _mainPeripheralTimer?.Stop(); } catch { }
+        try { _mainHwndSource?.RemoveHook(MainPeripheralWndProc); _mainHwndSource = null; } catch { }
         StopAllPcScreenWallStreams();
         base.OnClosing(e);
     }
@@ -3449,19 +3114,44 @@ public partial class MainWindow : Window
         return "";
     }
 
+    private void StyleFlowPillGroup(System.Windows.Controls.Button[] btns, Func<System.Windows.Controls.Button, bool> isSelected, LiquidFlowIndicator? flow)
+    {
+        var activeFg = (System.Windows.Media.Brush)Resources["AccentFgBrush"];
+        var idleFg = (System.Windows.Media.Brush)Resources["TextSecondaryBrush"];
+        System.Windows.Controls.Button? activeBtn = null;
+        foreach (var b in btns)
+        {
+            if (b == null) continue;
+            bool active = isSelected(b);
+            b.Background = System.Windows.Media.Brushes.Transparent;
+            b.BorderBrush = System.Windows.Media.Brushes.Transparent;
+            b.BorderThickness = new Thickness(0);
+            b.Foreground = active ? activeFg : idleFg;
+            b.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
+            if (active) activeBtn = b;
+        }
+        if (activeBtn != null)
+        {
+            flow?.MoveTo(activeBtn, animate: !_initializing);
+        }
+    }
+
     private void UpdateScreenWallControlBarsUi()
     {
-        StylePillGroup(
+        StyleFlowPillGroup(
             new[] { BtnWallLayoutSingle, BtnWallLayoutGrid2, BtnWallLayoutGrid3, BtnWallLayoutList },
-            btn => string.Equals(btn.Tag?.ToString(), _screenWallLayout, StringComparison.OrdinalIgnoreCase));
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallLayout, StringComparison.OrdinalIgnoreCase),
+            WallLayoutFlowIndicator);
 
-        StylePillGroup(
+        StyleFlowPillGroup(
             new[] { BtnWallQualLow, BtnWallQualStd, BtnWallQualHigh, BtnWallQualUltra },
-            btn => string.Equals(btn.Tag?.ToString(), _screenWallQuality, StringComparison.OrdinalIgnoreCase));
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallQuality, StringComparison.OrdinalIgnoreCase),
+            WallQualFlowIndicator);
 
-        StylePillGroup(
+        StyleFlowPillGroup(
             new[] { BtnWallFps5, BtnWallFps15, BtnWallFps30, BtnWallFps60 },
-            btn => string.Equals(btn.Tag?.ToString(), _screenWallFps.ToString(), StringComparison.OrdinalIgnoreCase));
+            btn => string.Equals(btn.Tag?.ToString(), _screenWallFps.ToString(), StringComparison.OrdinalIgnoreCase),
+            WallFpsFlowIndicator);
 
         if (BtnWallPause != null)
         {
@@ -3530,7 +3220,6 @@ public partial class MainWindow : Window
             if (cts != null)
             {
                 try { cts.Cancel(); } catch { }
-                try { cts.Dispose(); } catch { }
             }
         }
     }
@@ -3553,9 +3242,26 @@ public partial class MainWindow : Window
             }
             var cts = new CancellationTokenSource();
             tile.StreamCts = cts;
-            _ = RunPcScreenWallTileStreamAsync(
+            _ = RunWallTileWithOwnedCtsAsync(
                 tile.Host, tile.Port, tile.DeviceId, tile.Auth, _screenWallQuality, _screenWallFps,
-                tile.CompactBadge, tile.Img, tile.Dot, tile.StatusTxt, cts.Token);
+                tile.CompactBadge, tile.Img, tile.Dot, tile.StatusTxt, cts);
+        }
+    }
+
+    private async Task RunWallTileWithOwnedCtsAsync(
+        string host, int port, string deviceId, string auth, string quality, int targetFps, bool compactBadge,
+        System.Windows.Controls.Image imgControl,
+        System.Windows.Shapes.Ellipse dot,
+        TextBlock statusTxt,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            await RunPcScreenWallTileStreamAsync(host, port, deviceId, auth, quality, targetFps, compactBadge, imgControl, dot, statusTxt, cts.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { cts.Dispose(); } catch { }
         }
     }
 
@@ -3841,22 +3547,51 @@ public partial class MainWindow : Window
         bool isList = layoutMode == "list";
         bool isSingle = layoutMode == "single";
         bool isGrid3 = layoutMode == "grid3";
+        bool isHeroTile = _activeWallTiles.Count == 0;
+
+        var goldHalo = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = isHeroTile ? 28 : 16,
+            ShadowDepth = 0,
+            Opacity = isHeroTile ? 0.42 : 0.22,
+            Color = isHeroTile
+                ? System.Windows.Media.Color.FromRgb(245, 199, 107)
+                : System.Windows.Media.Color.FromRgb(63, 227, 197)
+        };
+        var activeGoldBrush = (System.Windows.Media.Brush)Resources["AccentBrush"];
+        var idleRimBrush = isHeroTile
+            ? activeGoldBrush
+            : (System.Windows.Media.Brush)Resources["KineticRimBrush"];
 
         var card = new Border
         {
             CornerRadius = new CornerRadius(18),
             Background = (System.Windows.Media.Brush)Resources["BgCardBrush"],
-            BorderBrush = (System.Windows.Media.Brush)Resources["KineticRimBrush"],
-            BorderThickness = new Thickness(1.1),
-            Margin = isList || isSingle ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 12, 12),
-            ClipToBounds = true
+            BorderBrush = idleRimBrush,
+            BorderThickness = new Thickness(isHeroTile ? 1.6 : 1.15),
+            Margin = isList || isSingle ? new Thickness(0, 0, 0, 14) : new Thickness(0, 0, 14, 14),
+            Effect = goldHalo
         };
-        card.MouseEnter += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["AccentBrush"];
-        card.MouseLeave += (_, _) => card.BorderBrush = (System.Windows.Media.Brush)Resources["KineticRimBrush"];
+        card.MouseEnter += (_, _) =>
+        {
+            card.BorderBrush = activeGoldBrush;
+            card.BorderThickness = new Thickness(1.8);
+            card.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 30, ShadowDepth = 0, Opacity = 0.52,
+                Color = System.Windows.Media.Color.FromRgb(245, 199, 107)
+            };
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            card.BorderBrush = idleRimBrush;
+            card.BorderThickness = new Thickness(isHeroTile ? 1.6 : 1.15);
+            card.Effect = goldHalo;
+        };
 
         var previewWrap = new Grid
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 13, 20)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(8, 11, 18)),
             ClipToBounds = true,
             Cursor = System.Windows.Input.Cursors.Hand
         };
@@ -3868,31 +3603,31 @@ public partial class MainWindow : Window
             (_screenWallQuality is "high" or "ultra") ? BitmapScalingMode.Fant : BitmapScalingMode.Linear);
         previewWrap.Children.Add(img);
 
-        // Obsidian Kinetic Floating Telemetry Pill
+        // Image 2 Frosted Obsidian Floating Telemetry Pill with Champagne-Gold Rim
         var pill = new Border
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(204, 11, 14, 21)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 245, 199, 107)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(10, 4, 11, 4),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(214, 11, 15, 24)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(148, 245, 199, 107)),
+            BorderThickness = new Thickness(1.1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(11, 4.5, 12, 4.5),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(10, 10, 0, 0)
+            Margin = new Thickness(12, 11, 0, 0)
         };
         var pillRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
         var dot = new System.Windows.Shapes.Ellipse
         {
-            Width = 7,
-            Height = 7,
+            Width = 7.5,
+            Height = 7.5,
             Fill = _dotAmber,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0)
+            Margin = new Thickness(0, 0, 6.5, 0)
         };
         var statusTxt = new TextBlock
         {
             Text = AppI18n.T("连接画面中..."),
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 224, 153)),
+            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 226, 160)),
             FontSize = isGrid3 ? 10.5 : 11,
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             FontWeight = FontWeights.SemiBold,

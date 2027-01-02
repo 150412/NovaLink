@@ -21,6 +21,7 @@ import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -45,6 +46,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -60,12 +62,7 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import com.limelight.LimeLog;
-import com.limelight.nvstream.NvConnectionListener;
-import com.limelight.nvstream.av.audio.AudioRenderer;
-import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
-import com.limelight.nvstream.protocol.CertKeyStore;
-import com.limelight.nvstream.protocol.GameStreamAutoPairer;
 import com.limelight.nvstream.protocol.GameStreamHttp;
 import com.moonshinelink.app.model.HostEndpoint;
 import com.moonshinelink.app.net.NativeStreamClient;
@@ -73,6 +70,7 @@ import com.moonshinelink.app.net.StreamInputRouter;
 import com.moonshinelink.app.net.WanDirectClient;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.I18n;
+import com.moonshinelink.app.ui.LiquidDropletBar;
 import com.moonshinelink.app.ui.LiquidGlassDialog;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
@@ -251,6 +249,25 @@ public class StreamActivity extends Activity {
     private int currentPanelPage = PAGE_MAIN;
     private boolean panelOpen = false;
 
+    // Image 4 Replica: Subtle Top Status Strips + Dynamic Island + Attached Notched Frosted Drop-Down Panel
+    private TextView topLeftConnStrip;
+    private TextView topRightStatusStrip;
+    private LinearLayout dynamicIslandPill;
+    private TextView islandSpecLine;
+    private FrameLayout islandDropdownBackdrop;
+    private LinearLayout islandDropdownPanel;
+    private boolean islandPanelOpen = false;
+    private LiquidDropletBar.GoldResolutionSliderView islandResSlider;
+    private LiquidDropletBar islandFpsFlowBar;
+    private final TextView[] islandFpsBtns = new TextView[3];
+    private TextView islandBtnHdr10;
+    private TextView islandBtn444;
+    private LiquidDropletBar islandInputFlowBar;
+    private final TextView[] islandInputBtns = new TextView[2];
+    private TextView islandBtnKeyStudio;
+    private TextView islandBtnMore;
+    private TextView islandFooterTelemetry;
+
     // Pro 3D Camera Control + Bidirectional Clipboard Sync
     private VirtualButtonConfig.Cam3dConfig cam3dConfig;
     private byte cam3dHeldMouseBtn = 0;
@@ -376,14 +393,12 @@ public class StreamActivity extends Activity {
     private volatile String activeNetworkSignature = null;
     private volatile boolean networkCallbackPrimed = false;
     private Runnable pendingHandoverRunnable = null;
-    private volatile GameStreamHttp activeHttpClient = null;
     private volatile NativeStreamClient nativeClient = null;
     private volatile WanDirectClient.UltraLinkSession activeUdpSession = null;
     private final AtomicInteger decodedFrameCounter = new AtomicInteger(0);
     private volatile boolean isWanPenetration = false;
     private volatile boolean isDirectP2pRoute = true;
     private volatile Thread releaseDisplayThread = null;
-    private volatile CertKeyStore activeKeyStore = null;
     private volatile String activeRouteTag = "⚡ LAN UDP";
     private volatile String activeRouteDetail = "局域网极速直连";
     private volatile int activeHttpPort = 47989;
@@ -411,8 +426,6 @@ public class StreamActivity extends Activity {
     };
 
     private final CountDownLatch surfaceReadyLatch = new CountDownLatch(1);
-    private MediaCodecVideoRenderer videoRenderer;
-    private AudioTrackRenderer audioRenderer;
 
     // Touch state
     private int bgPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -758,6 +771,10 @@ public class StreamActivity extends Activity {
             Toast.makeText(this, "已保存虚拟按键布局", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (islandPanelOpen) {
+            setIslandPanelOpen(false);
+            return;
+        }
         if (panelOpen) {
             if (currentPanelPage != PAGE_MAIN) {
                 showPanelPage(PAGE_MAIN);
@@ -821,13 +838,11 @@ public class StreamActivity extends Activity {
         final int cPort = activeCoordPort;
         final boolean isWan = isWanPenetration;
         final String auth = (endpoint != null && endpoint.auth != null) ? endpoint.auth : "";
-        final String certSha = activeKeyStore != null ? activeKeyStore.getClientCertSha256Hex() : "";
         Thread t = new Thread(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("auth", auth);
                 body.put("reason", reason);
-                if (!certSha.isEmpty()) body.put("clientCertSha256", certSha);
                 if (ncRef != null) {
                     NativeStreamClient.RpcResult res = ncRef.callRpc("/api/v1/release-display", body, 1800);
                     if (res != null && res.status == 200) return;
@@ -993,9 +1008,13 @@ public class StreamActivity extends Activity {
 
     @Override
     protected void onPause() {
+        unregisterLiveNetworkHandoverCallback();
         releaseLowLatencyWifiLock();
         if (trackpadEngine != null) trackpadEngine.reset(true);
-        if (virtualControls != null) virtualControls.persistCurrentLayout();
+        if (virtualControls != null) {
+            virtualControls.releaseAll();
+            virtualControls.persistCurrentLayout();
+        }
         persistStreamPreferences(true);
         super.onPause();
     }
@@ -1012,11 +1031,15 @@ public class StreamActivity extends Activity {
         if (rightDockRail != null) rightDockRail.setVisibility(panelOpen && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (miniFloatToggle != null) miniFloatToggle.setVisibility(!panelOpen && !dockCollapsed && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (dockHandleTab != null) dockHandleTab.setVisibility(!panelOpen && dockCollapsed && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
-        if (hudTelemetryText != null) hudTelemetryText.setVisibility(showHud && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (hudTelemetryText != null) hudTelemetryText.setVisibility(View.GONE);
+        if (topLeftConnStrip != null) topLeftConnStrip.setVisibility(showHud && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (topRightStatusStrip != null) topRightStatusStrip.setVisibility(showHud && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
+        if (dynamicIslandPill != null) dynamicIslandPill.setVisibility(!isInPictureInPictureMode && (virtualControls == null || !virtualControls.isEditMode()) ? View.VISIBLE : View.GONE);
         if (mouseButtonsPad != null) mouseButtonsPad.setVisibility(showMouseButtonsPad && !isInPictureInPictureMode ? View.VISIBLE : View.GONE);
         if (virtualControls != null) virtualControls.setVisibility(vis);
         if (isInPictureInPictureMode) {
             if (trackpadEngine != null) trackpadEngine.reset(true);
+            setIslandPanelOpen(false);
             setPanelOpen(false);
         }
         mainHandler.post(this::updateSurfaceLayout);
@@ -1028,6 +1051,15 @@ public class StreamActivity extends Activity {
         if (hasFocus) {
             applyTrueFullscreen();
             updateSurfaceLayout();
+        }
+    }
+
+    @Override
+    public void onPointerCaptureChanged(boolean hasCapture) {
+        super.onPointerCaptureChanged(hasCapture);
+        pointerCaptureLocked = hasCapture;
+        if (!hasCapture && peripheralManager != null) {
+            peripheralManager.releaseGamepadInputs();
         }
     }
 
@@ -1189,6 +1221,44 @@ public class StreamActivity extends Activity {
                 hudTelemetryText.setLayoutParams(lp);
             }
         }
+        if (topLeftConnStrip != null && topLeftConnStrip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) topLeftConnStrip.getLayoutParams();
+            int wantL = dp(14) + cutoutSafeLeft;
+            int wantT = dp(10) + cutoutSafeTop;
+            if (lp.leftMargin != wantL || lp.topMargin != wantT) {
+                lp.leftMargin = wantL;
+                lp.topMargin = wantT;
+                topLeftConnStrip.setLayoutParams(lp);
+            }
+        }
+        if (topRightStatusStrip != null && topRightStatusStrip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) topRightStatusStrip.getLayoutParams();
+            int wantR = dp(14) + cutoutSafeRight;
+            int wantT = dp(10) + cutoutSafeTop;
+            if (lp.rightMargin != wantR || lp.topMargin != wantT) {
+                lp.rightMargin = wantR;
+                lp.topMargin = wantT;
+                topRightStatusStrip.setLayoutParams(lp);
+            }
+        }
+        if (dynamicIslandPill != null && dynamicIslandPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIslandPill.getLayoutParams();
+            int wantT = dp(8) + cutoutSafeTop;
+            if (lp.topMargin != wantT) {
+                lp.topMargin = wantT;
+                dynamicIslandPill.setLayoutParams(lp);
+            }
+        }
+        if (islandDropdownPanel != null && islandDropdownPanel.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) islandDropdownPanel.getLayoutParams();
+            int wantW = Math.min(dp(356), Math.max(dp(260), fullW - cutoutSafeLeft - cutoutSafeRight - dp(24)));
+            int wantT = dp(58) + cutoutSafeTop;
+            if (lp.width != wantW || lp.topMargin != wantT) {
+                lp.width = wantW;
+                lp.topMargin = wantT;
+                islandDropdownPanel.setLayoutParams(lp);
+            }
+        }
 
         if (trackpadGestureHud != null && trackpadGestureHud.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) trackpadGestureHud.getLayoutParams();
@@ -1321,14 +1391,27 @@ public class StreamActivity extends Activity {
             public void surfaceCreated(SurfaceHolder holder) {
                 applySurfaceFrameRate(holder.getSurface());
                 surfaceReadyLatch.countDown();
+                NativeStreamClient nc = nativeClient;
+                if (nc != null && nc.isConnected()) {
+                    nc.onSurfaceAvailable(holder.getSurface());
+                }
             }
             @Override
             public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
                 applySurfaceFrameRate(holder.getSurface());
                 surfaceReadyLatch.countDown();
+                NativeStreamClient nc = nativeClient;
+                if (nc != null && nc.isConnected()) {
+                    nc.onSurfaceAvailable(holder.getSurface());
+                }
             }
             @Override
-            public void surfaceDestroyed(SurfaceHolder holder) {}
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                NativeStreamClient nc = nativeClient;
+                if (nc != null) {
+                    nc.onSurfaceDestroyed();
+                }
+            }
         });
         rootLayout.addView(surfaceView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -1383,8 +1466,10 @@ public class StreamActivity extends Activity {
                         pendingAutoHideRunnable = null;
                     }
                     cursorUnlockedDebounced = false;
+                    setIslandPanelOpen(false);
                     setPanelOpen(false);
                 }
+                if (dynamicIslandPill != null) dynamicIslandPill.setVisibility(editing ? View.GONE : View.VISIBLE);
                 if (miniFloatToggle != null) miniFloatToggle.setVisibility(!editing && !panelOpen && !dockCollapsed ? View.VISIBLE : View.GONE);
                 if (dockHandleTab != null) dockHandleTab.setVisibility(!editing && !panelOpen && dockCollapsed ? View.VISIBLE : View.GONE);
                 refreshAllPanelWidgets();
@@ -1534,7 +1619,7 @@ public class StreamActivity extends Activity {
         hudTelemetryText.setText("00:00:00\n连接中...");
         hudTelemetryText.setClickable(false);
         hudTelemetryText.setFocusable(false);
-        hudTelemetryText.setVisibility(showHud ? View.VISIBLE : View.GONE);
+        hudTelemetryText.setVisibility(View.GONE);
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         hudLp.leftMargin = dp(12);
@@ -1594,6 +1679,9 @@ public class StreamActivity extends Activity {
         stLp.leftMargin = dp(32);
         stLp.rightMargin = dp(32);
         rootLayout.addView(statusBox, stLp);
+
+        // 6b. Image 4 Replica: Subtle Top Status Strips + Frosted Dynamic Island + Notched Drop-Down Panel
+        buildDynamicIslandOverlay();
 
         // 7. Multi-Level Translucent Control Panel + Right Edge Quick Dock Rail
         buildControlPanelSystem();
@@ -1899,6 +1987,419 @@ public class StreamActivity extends Activity {
         }
     }
 
+    // ==================== IMAGE 4 DYNAMIC ISLAND & NOTCHED FROSTED DROP-DOWN ====================
+
+    private void buildDynamicIslandOverlay() {
+        String hostTitle = (endpoint != null && endpoint.hostName != null && !endpoint.hostName.trim().isEmpty())
+                ? endpoint.hostName.trim()
+                : (endpoint != null ? endpoint.displayCode() : "Workstation-Pro");
+
+        // 1. Subtle Top-Left Connection Strip (Image 4 exact style)
+        topLeftConnStrip = new TextView(this);
+        topLeftConnStrip.setText("✦ NovaLink  |  已连接 (主机: " + hostTitle + ")");
+        topLeftConnStrip.setTextColor(0xECF8FAFC);
+        topLeftConnStrip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        topLeftConnStrip.setTypeface(null, Typeface.BOLD);
+        topLeftConnStrip.setShadowLayer(dp(3f), 0f, dp(1f), 0xCC000000);
+        topLeftConnStrip.setClickable(false);
+        topLeftConnStrip.setFocusable(false);
+        topLeftConnStrip.setVisibility(showHud ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams tlLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        tlLp.leftMargin = dp(14);
+        tlLp.topMargin = dp(10);
+        rootLayout.addView(topLeftConnStrip, tlLp);
+
+        // 2. Subtle Top-Right Battery + Signal + Latency Strip (Image 4 exact style)
+        topRightStatusStrip = new TextView(this);
+        topRightStatusStrip.setText("🔋 " + readDeviceBatteryPct() + "%   📶 -- ms");
+        topRightStatusStrip.setTextColor(0xECF8FAFC);
+        topRightStatusStrip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        topRightStatusStrip.setTypeface(null, Typeface.BOLD);
+        topRightStatusStrip.setShadowLayer(dp(3f), 0f, dp(1f), 0xCC000000);
+        topRightStatusStrip.setClickable(false);
+        topRightStatusStrip.setFocusable(false);
+        topRightStatusStrip.setVisibility(showHud ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams trLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        trLp.rightMargin = dp(14);
+        trLp.topMargin = dp(10);
+        rootLayout.addView(topRightStatusStrip, trLp);
+
+        // 3. Backdrop for tapping outside Notched Panel to close
+        islandDropdownBackdrop = new FrameLayout(this);
+        islandDropdownBackdrop.setBackgroundColor(0x28000000);
+        islandDropdownBackdrop.setVisibility(View.GONE);
+        islandDropdownBackdrop.setOnClickListener(v -> setIslandPanelOpen(false));
+        rootLayout.addView(islandDropdownBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 4. Attached Notched Frosted Glass Drop-Down Panel ("画质与流控设置 | Stream & Video Settings")
+        islandDropdownPanel = new LinearLayout(this);
+        islandDropdownPanel.setOrientation(LinearLayout.VERTICAL);
+        islandDropdownPanel.setBackground(new LiquidDropletBar.NotchedFrostedPanelDrawable(this));
+        islandDropdownPanel.setPadding(dp(16), dp(20), dp(16), dp(14));
+        islandDropdownPanel.setClickable(true);
+        islandDropdownPanel.setVisibility(View.GONE);
+        islandDropdownPanel.setClipChildren(false);
+        islandDropdownPanel.setClipToPadding(false);
+
+        // Panel Header Row
+        LinearLayout headRow = new LinearLayout(this);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView titleCn = new TextView(this);
+        titleCn.setText("画质与流控设置");
+        titleCn.setTextColor(0xFFF8FAFC);
+        titleCn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        titleCn.setTypeface(null, Typeface.BOLD);
+        TextView titleEn = new TextView(this);
+        titleEn.setText("  |  Stream & Video Settings");
+        titleEn.setTextColor(0xB8CBD5E1);
+        titleEn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        headRow.addView(titleCn);
+        headRow.addView(titleEn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnCollapse = new TextView(this);
+        btnCollapse.setText("⌃");
+        btnCollapse.setTextColor(0xD8E2E8F0);
+        btnCollapse.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        btnCollapse.setPadding(dp(8), dp(2), dp(2), dp(2));
+        btnCollapse.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            setIslandPanelOpen(false);
+        });
+        headRow.addView(btnCollapse);
+        islandDropdownPanel.addView(headRow);
+
+        // Glowing Champagne-Gold Discrete Resolution Slider (720P — 1080P — 2K — 4K 原画)
+        islandResSlider = new LiquidDropletBar.GoldResolutionSliderView(this);
+        islandResSlider.setSelectedStop(Math.max(0, Math.min(3, 3 - qualityLevel)), false);
+        islandResSlider.setOnStopSelectedListener(stopIdx -> {
+            int targetLevel = Math.max(0, Math.min(3, 3 - stopIdx));
+            if (qualityLevel != targetLevel || displayConfigDirty) {
+                applyQualityLevelParams(targetLevel);
+                displayConfigDirty = false;
+                persistStreamPreferences();
+                refreshAllPanelWidgets();
+                applyLiveReconfig(null);
+            }
+        });
+        LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        sliderLp.topMargin = dp(8);
+        islandDropdownPanel.addView(islandResSlider, sliderLp);
+
+        // Recessed Dark Capsule FPS Flow Bar (60Hz | 90Hz | 120Hz) with Cyan Liquid Water-Droplet Flow
+        islandFpsFlowBar = new LiquidDropletBar(this, true, true);
+        islandFpsFlowBar.setBackground(roundedBg(0x8A1A202A, 20, 0x3AFFFFFF));
+        islandFpsFlowBar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        final int[] islandFpsVals = { 60, 90, 120 };
+        final String[] islandFpsLabels = { "60Hz", "90Hz", "↻ 120Hz" };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            final int targetFps = islandFpsVals[i];
+            TextView tv = new TextView(this);
+            tv.setText(islandFpsLabels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            tv.setTypeface(null, Typeface.BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(6), dp(8), dp(6), dp(8));
+            tv.setOnClickListener(v -> {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                animateDropletPress(v);
+                islandFpsFlowBar.selectIndex(idx, true);
+                if (requestedFps != targetFps) {
+                    requestedFps = targetFps;
+                    fps = targetFps;
+                    displayConfigDirty = false;
+                    requestDisplayRefreshRate(requestedFps);
+                    persistStreamPreferences();
+                    refreshAllPanelWidgets();
+                    applyLiveReconfig(null);
+                }
+            });
+            islandFpsBtns[i] = tv;
+            islandFpsFlowBar.addItem(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        LinearLayout.LayoutParams fpsBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fpsBarLp.topMargin = dp(8);
+        islandDropdownPanel.addView(islandFpsFlowBar, fpsBarLp);
+
+        // Row 1: HDR10 (Gold Water Droplet) | 真彩 4:4:4 (Cyan Water Droplet)
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        islandBtnHdr10 = makeIslandDropletPill("☀  HDR10", v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            animateDropletPress(v);
+            hdrEnabled = !hdrEnabled;
+            if (hdrEnabled && trueColor444Enabled) trueColor444Enabled = false;
+            persistStreamPreferences();
+            refreshAllPanelWidgets();
+            applyLiveReconfig(null);
+        });
+        islandBtn444 = makeIslandDropletPill("◐  真彩 4:4:4", v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            animateDropletPress(v);
+            trueColor444Enabled = !trueColor444Enabled;
+            if (trueColor444Enabled && hdrEnabled) hdrEnabled = false;
+            persistStreamPreferences();
+            refreshAllPanelWidgets();
+            applyLiveReconfig(null);
+        });
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        c1.rightMargin = dp(8);
+        row1.addView(islandBtnHdr10, c1);
+        row1.addView(islandBtn444, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r1Lp.topMargin = dp(10);
+        islandDropdownPanel.addView(row1, r1Lp);
+
+        // Row 2: 精密触控板 | 原生多点 (LiquidDropletBar with flowing cyan water-droplet bridge!)
+        islandInputFlowBar = new LiquidDropletBar(this, true, true);
+        islandInputFlowBar.setBackground(roundedBg(0x881A202A, 20, 0x35FFFFFF));
+        islandInputFlowBar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        final String[] inpLabels = { "👆 精密触控板", "👆 原生多点" };
+        final int[] inpModes = { INPUT_TRACKPAD, INPUT_NATIVE_TOUCH };
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            final int targetMode = inpModes[i];
+            TextView tv = new TextView(this);
+            tv.setText(inpLabels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            tv.setTypeface(null, Typeface.BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(6), dp(9), dp(6), dp(9));
+            tv.setOnClickListener(v -> {
+                DisplayScaleHelper.vibrateTick(v, this, false);
+                animateDropletPress(v);
+                islandInputFlowBar.selectIndex(idx, true);
+                if (trackpadEngine != null) trackpadEngine.reset(true);
+                inputMode = targetMode;
+                persistStreamPreferences();
+                refreshAllPanelWidgets();
+                if (targetMode == INPUT_TRACKPAD && streamStarted.get()) {
+                    StreamInputRouter.sendTrackpadMove((short) 1, (short) 0);
+                    StreamInputRouter.sendTrackpadMove((short) -1, (short) 0);
+                }
+            });
+            islandInputBtns[i] = tv;
+            islandInputFlowBar.addItem(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = dp(8);
+        islandDropdownPanel.addView(islandInputFlowBar, r2Lp);
+
+        // Row 3: 虚拟按键工作室 (Cyan Water Droplet) | 更多高级面板 (Gold Water Droplet)
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        islandBtnKeyStudio = makeIslandDropletPill("⌨  虚拟按键工作室", v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            animateDropletPress(v);
+            setIslandPanelOpen(false);
+            if (virtualControls != null) {
+                if (virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
+                    virtualControls.setProfile(lastNonOffProfile);
+                }
+                virtualControls.setEditMode(true);
+            }
+        });
+        islandBtnMore = makeIslandDropletPill("⚙  全部控制面板", v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            animateDropletPress(v);
+            setIslandPanelOpen(false);
+            setPanelOpen(true);
+        });
+        LinearLayout.LayoutParams c3 = new LinearLayout.LayoutParams(0, dp(40), 1.12f);
+        c3.rightMargin = dp(8);
+        row3.addView(islandBtnKeyStudio, c3);
+        row3.addView(islandBtnMore, new LinearLayout.LayoutParams(0, dp(40), 0.88f));
+        LinearLayout.LayoutParams r3Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r3Lp.topMargin = dp(8);
+        islandDropdownPanel.addView(row3, r3Lp);
+
+        // Footer Telemetry Line (Image 4 exact style)
+        islandFooterTelemetry = new TextView(this);
+        islandFooterTelemetry.setText("LAN UDP · 0.0 Mbps · 0% 丢包 · UltraLink v8.0");
+        islandFooterTelemetry.setTextColor(0x9ECBD5E1);
+        islandFooterTelemetry.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        islandFooterTelemetry.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams ftLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ftLp.topMargin = dp(11);
+        islandDropdownPanel.addView(islandFooterTelemetry, ftLp);
+
+        FrameLayout.LayoutParams dropLp = new FrameLayout.LayoutParams(
+                dp(352), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        dropLp.topMargin = dp(58);
+        rootLayout.addView(islandDropdownPanel, dropLp);
+
+        // 5. Top-Center Frosted Dynamic Island Capsule (Image 4 exact 2-line floating pill)
+        dynamicIslandPill = new LinearLayout(this);
+        dynamicIslandPill.setOrientation(LinearLayout.VERTICAL);
+        dynamicIslandPill.setGravity(Gravity.CENTER);
+        GradientDrawable islandBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ 0xE0282E38, 0xEC161B23 });
+        islandBg.setCornerRadius(dp(26));
+        islandBg.setStroke(dp(1.4f), 0x82FFFFFF);
+        dynamicIslandPill.setBackground(islandBg);
+        dynamicIslandPill.setPadding(dp(22), dp(6), dp(22), dp(7));
+        dynamicIslandPill.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            animateDropletPress(v);
+            setIslandPanelOpen(!islandPanelOpen);
+        });
+
+        TextView islandTitle = new TextView(this);
+        islandTitle.setText("✦ NovaLink");
+        islandTitle.setTextColor(0xFFF8FAFC);
+        islandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        islandTitle.setTypeface(null, Typeface.BOLD);
+        islandTitle.setGravity(Gravity.CENTER);
+        dynamicIslandPill.addView(islandTitle);
+
+        islandSpecLine = new TextView(this);
+        islandSpecLine.setText("4K · 120fps · --ms · HEVC");
+        islandSpecLine.setTextColor(0xDCE8EEF7);
+        islandSpecLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+        islandSpecLine.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        islandSpecLine.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slLp.topMargin = dp(1);
+        dynamicIslandPill.addView(islandSpecLine, slLp);
+
+        FrameLayout.LayoutParams diLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        diLp.topMargin = dp(8);
+        rootLayout.addView(dynamicIslandPill, diLp);
+
+        refreshDynamicIslandWidgets(false);
+    }
+
+    private TextView makeIslandDropletPill(String label, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(0xFFF8FAFC);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(10), dp(6), dp(10), dp(6));
+        tv.setOnClickListener(listener);
+        return tv;
+    }
+
+    private void animateDropletPress(View v) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setScaleX(1.06f);
+        v.setScaleY(0.90f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(new OvershootInterpolator(2.0f)).start();
+    }
+
+    private void setIslandPanelOpen(boolean open) {
+        if (islandDropdownPanel == null || islandDropdownBackdrop == null) return;
+        islandPanelOpen = open;
+        if (open) {
+            if (panelOpen) setPanelOpen(false);
+            if (trackpadEngine != null) trackpadEngine.reset(true);
+            refreshDynamicIslandWidgets(false);
+            islandDropdownBackdrop.animate().cancel();
+            islandDropdownBackdrop.setVisibility(View.VISIBLE);
+            islandDropdownBackdrop.setAlpha(0f);
+            islandDropdownBackdrop.animate().alpha(1f).setDuration(180).start();
+
+            islandDropdownPanel.animate().cancel();
+            islandDropdownPanel.setVisibility(View.VISIBLE);
+            islandDropdownPanel.setPivotY(0f);
+            islandDropdownPanel.setAlpha(0f);
+            islandDropdownPanel.setScaleX(0.93f);
+            islandDropdownPanel.setScaleY(0.88f);
+            islandDropdownPanel.setTranslationY(-dp(8));
+            islandDropdownPanel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(250).setInterpolator(new OvershootInterpolator(1.25f)).start();
+        } else {
+            islandDropdownBackdrop.animate().cancel();
+            islandDropdownBackdrop.animate().alpha(0f).setDuration(140).withEndAction(() -> {
+                if (!islandPanelOpen) islandDropdownBackdrop.setVisibility(View.GONE);
+            }).start();
+
+            islandDropdownPanel.animate().cancel();
+            islandDropdownPanel.animate().alpha(0f).scaleX(0.95f).scaleY(0.92f).translationY(-dp(6))
+                    .setDuration(155).withEndAction(() -> {
+                        if (!islandPanelOpen) {
+                            islandDropdownPanel.setVisibility(View.GONE);
+                            islandDropdownPanel.setTranslationY(0f);
+                            islandDropdownPanel.setScaleX(1f);
+                            islandDropdownPanel.setScaleY(1f);
+                        }
+                    }).start();
+        }
+    }
+
+    private void refreshDynamicIslandWidgets(boolean animate) {
+        if (islandResSlider != null) {
+            islandResSlider.setSelectedStop(Math.max(0, Math.min(3, 3 - qualityLevel)), animate);
+        }
+        if (islandFpsFlowBar != null) {
+            int fpsIdx = requestedFps <= 60 ? 0 : (requestedFps <= 90 ? 1 : 2);
+            islandFpsFlowBar.selectIndex(fpsIdx, animate);
+            for (int i = 0; i < 3; i++) {
+                if (islandFpsBtns[i] != null) {
+                    islandFpsBtns[i].setTextColor(i == fpsIdx ? 0xFFF0FDFA : 0xB8CBD5E1);
+                }
+            }
+        }
+        if (islandBtnHdr10 != null) {
+            islandBtnHdr10.setBackground(new LiquidDropletBar.WaterDropletDrawable(
+                    dp(20), 0xFFF5C76B, hdrEnabled, true));
+            islandBtnHdr10.setTextColor(hdrEnabled ? 0xFFFFF8E1 : 0xCCD5DCE8);
+        }
+        if (islandBtn444 != null) {
+            islandBtn444.setBackground(new LiquidDropletBar.WaterDropletDrawable(
+                    dp(20), 0xFF3FE3C5, trueColor444Enabled, true));
+            islandBtn444.setTextColor(trueColor444Enabled ? 0xFFF0FDFA : 0xCCD5DCE8);
+        }
+        if (islandInputFlowBar != null) {
+            int inpIdx = (inputMode == INPUT_NATIVE_TOUCH) ? 1 : 0;
+            islandInputFlowBar.selectIndex(inpIdx, animate);
+            for (int i = 0; i < 2; i++) {
+                if (islandInputBtns[i] != null) {
+                    islandInputBtns[i].setTextColor(i == inpIdx ? 0xFFF0FDFA : 0xB8CBD5E1);
+                }
+            }
+        }
+        if (islandBtnKeyStudio != null) {
+            boolean keysOn = virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+            islandBtnKeyStudio.setBackground(new LiquidDropletBar.WaterDropletDrawable(
+                    dp(20), 0xFF3FE3C5, keysOn, true));
+            islandBtnKeyStudio.setTextColor(keysOn ? 0xFFF0FDFA : 0xD8E2E8F0);
+        }
+        if (islandBtnMore != null) {
+            islandBtnMore.setBackground(new LiquidDropletBar.WaterDropletDrawable(
+                    dp(20), 0xFFE8C684, false, true));
+            islandBtnMore.setTextColor(0xFFE8C684);
+        }
+    }
+
+    private int readDeviceBatteryPct() {
+        try {
+            BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+            if (bm != null) {
+                int pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                if (pct >= 0 && pct <= 100) return pct;
+            }
+        } catch (Throwable ignored) {}
+        return 100;
+    }
+
     // ==================== MULTI-LEVEL TRANSLUCENT CONTROL PANEL ====================
 
     private void buildControlPanelSystem() {
@@ -1946,6 +2447,7 @@ public class StreamActivity extends Activity {
     private void setPanelOpen(boolean open) {
         panelOpen = open;
         if (open) {
+            if (islandPanelOpen) setIslandPanelOpen(false);
             if (trackpadEngine != null) trackpadEngine.reset(true);
             mainHandler.removeCallbacks(autoFadeDockRunnable);
             if (miniFloatToggle != null) miniFloatToggle.setVisibility(View.GONE);
@@ -2952,7 +3454,9 @@ public class StreamActivity extends Activity {
         lblMoreNetRtt = new TextView(this);
         netCard.addView(makeNavRow(StreamIcons.NETWORK, "性能监控", lblMoreNetRtt, v -> {
             showHud = !showHud;
-            if (hudTelemetryText != null) hudTelemetryText.setVisibility(showHud ? View.VISIBLE : View.GONE);
+            if (hudTelemetryText != null) hudTelemetryText.setVisibility(View.GONE);
+            if (topLeftConnStrip != null) topLeftConnStrip.setVisibility(showHud ? View.VISIBLE : View.GONE);
+            if (topRightStatusStrip != null) topRightStatusStrip.setVisibility(showHud ? View.VISIBLE : View.GONE);
             persistStreamPreferences();
             refreshAllPanelWidgets();
         }));
@@ -3824,6 +4328,7 @@ public class StreamActivity extends Activity {
     }
 
     private void refreshAllPanelWidgets() {
+        refreshDynamicIslandWidgets(true);
         if (tileSound != null) {
             tileSound.setBackground(audioEnabled ? makeAccentGradient(14) : roundedBg(COL_CARD_BG, 14, COL_CARD_STROKE));
         }
@@ -4935,217 +5440,230 @@ public class StreamActivity extends Activity {
 
                 String clientName = com.moonshinelink.app.net.ClientIdentity.getDeviceName();
                 String clientId = com.moonshinelink.app.net.ClientIdentity.getDeviceId(this);
-                NativeStreamClient nc = new NativeStreamClient();
+                final NativeStreamClient nc = new NativeStreamClient();
                 nativeClient = nc;
                 StreamInputRouter.activeNative = nc;
-                nc.attachSession(sess, endpoint.auth, clientId);
+                try {
+                    nc.attachSession(sess, endpoint.auth, clientId);
 
-                // Lock PC virtual display ONCE on connect (Auto Aspect-Matched 4K / Native / Custom W×H — ZERO black bars, ZERO stretching!)
-                if (!isNetworkHandover || !displayPreparedOnce) {
-                    int[] lock = resolveLockedVirtualDisplayRes();
-                    int lockHz = 120;
-                    preparePcVirtualDisplayForPhone(nc, activeResolvedHost, lock[0], lock[1], lockHz);
-                    monitorWidth = lock[0];
-                    monitorHeight = lock[1];
-                    displayPreparedOnce = true;
-                }
-                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
-                    nc.stop();
-                    return;
-                }
+                    // Lock PC virtual display ONCE on connect (Auto Aspect-Matched 4K / Native / Custom W×H — ZERO black bars, ZERO stretching!)
+                    if (!isNetworkHandover || !displayPreparedOnce) {
+                        int[] lock = resolveLockedVirtualDisplayRes();
+                        int lockHz = 120;
+                        preparePcVirtualDisplayForPhone(nc, activeResolvedHost, lock[0], lock[1], lockHz);
+                        monitorWidth = lock[0];
+                        monitorHeight = lock[1];
+                        displayPreparedOnce = true;
+                    }
+                    if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
+                        nc.stop();
+                        return;
+                    }
 
-                setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」(" + width + "×" + height + " @" + fps + "Hz)...");
-                surfaceReadyLatch.await(3, TimeUnit.SECONDS);
-                if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
-                    nc.stop();
-                    return;
-                }
+                    setStatus("正在启动「" + qualityLevelLabel(qualityLevel) + "」(" + width + "×" + height + " @" + fps + "Hz)...");
+                    surfaceReadyLatch.await(3, TimeUnit.SECONDS);
+                    if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
+                        nc.stop();
+                        return;
+                    }
 
-                String startCodec = ("auto".equalsIgnoreCase(preferredCodec) && !useHevc && !isWanPenetration) ? "h264" : preferredCodec;
-                nc.startStream(
-                        clientName,
-                        clientId,
-                        width,
-                        height,
-                        fps,
-                        bitrateKbps,
-                        startCodec,
-                        hdrEnabled,
-                        trueColor444Enabled,
-                        audioEnabled,
-                        surfaceView.getHolder().getSurface(),
-                        new NativeStreamClient.Listener() {
-                            @Override public void onStatus(String msg) {
-                                if (myGen == connectionGen.get()) setStatus(msg);
-                            }
-                            @Override public void onAuthTokenReceived(String token) {
-                                if (token == null || token.isEmpty()) return;
-                                endpoint.auth = token;
-                                if (endpoint.deviceId != null && !endpoint.deviceId.isEmpty()) {
-                                    getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE)
-                                            .edit().putString("auth_" + endpoint.deviceId, token).apply();
+                    String startCodec = ("auto".equalsIgnoreCase(preferredCodec) && !useHevc && !isWanPenetration) ? "h264" : preferredCodec;
+                    nc.startStream(
+                            clientName,
+                            clientId,
+                            width,
+                            height,
+                            fps,
+                            bitrateKbps,
+                            startCodec,
+                            hdrEnabled,
+                            trueColor444Enabled,
+                            audioEnabled,
+                            surfaceView.getHolder().getSurface(),
+                            new NativeStreamClient.Listener() {
+                                @Override public void onStatus(String msg) {
+                                    if (myGen == connectionGen.get()) setStatus(msg);
                                 }
-                            }
-                            @Override public void onMonitorDimensions(int mw, int mh) {
-                                if (myGen != connectionGen.get()) return;
-                                if (mw > 0 && mh > 0) {
-                                    monitorWidth = mw;
-                                    monitorHeight = mh;
-                                }
-                            }
-                            @Override public void onConnected(int w, int h, int negotiatedFps, String codec, String encoder) {
-                                if (myGen != connectionGen.get()) return;
-                                width = w;
-                                height = h;
-                                fps = negotiatedFps;
-                                activeCodecLabel = formatCodecLabel(codec);
-                                activeCodecFlag = "hevc".equalsIgnoreCase(codec)
-                                        ? MoonBridge.VIDEO_FORMAT_H265
-                                        : MoonBridge.VIDEO_FORMAT_H264;
-                                activeHdrState = nc.isActiveHdr10();
-                                active444State = nc.isActiveChroma444();
-                                reconnectAttempts = 0;
-                                streamStartElapsedMs = System.currentTimeMillis();
-                                streamStarted.set(true);
-                                if (inputMode == INPUT_TRACKPAD) {
-                                    mainHandler.postDelayed(() -> {
-                                        if (streamStarted.get() && inputMode == INPUT_TRACKPAD) {
-                                            StreamInputRouter.sendTrackpadMove((short) 1, (short) 0);
-                                            StreamInputRouter.sendTrackpadMove((short) -1, (short) 0);
-                                        }
-                                    }, 180);
-                                }
-                                if (muteHostDuringStream) {
-                                    sendHostRemoteAction("mute", false);
-                                }
-                                fetchPcDisplaysAsync();
-                                mainHandler.post(() -> {
-                                    requestDisplayRefreshRate(fps);
-                                    statusBox.setVisibility(View.GONE);
-                                    errorActionsRow.setVisibility(View.GONE);
-                                    applyTrueFullscreen();
-                                    updateSurfaceLayout();
-                                    updateOverlayLayoutsForViewport();
-                                    if (virtualControls != null) virtualControls.setStreamActive(true);
-                                    sync3dCursorProbeState();
-                                    scheduleDockAutoHide();
-                                    if (isNetworkHandover) {
-                                        Toast.makeText(StreamActivity.this, "已无缝切换至 " + activeRouteTag, Toast.LENGTH_SHORT).show();
+                                @Override public void onAuthTokenReceived(String token) {
+                                    if (token == null || token.isEmpty()) return;
+                                    endpoint.auth = token;
+                                    if (endpoint.deviceId != null && !endpoint.deviceId.isEmpty()) {
+                                        getSharedPreferences(DisplayScaleHelper.PREFS, MODE_PRIVATE)
+                                                .edit().putString("auth_" + endpoint.deviceId, token).apply();
                                     }
-                                });
-                            }
-                            @Override public void onFrameDecoded() {
-                                decodedFrameCounter.incrementAndGet();
-                            }
-                            @Override public void onRttMeasured(long rttMs) {
-                                if (rttMs > 0) lastMeasuredRttMs = rttMs;
-                            }
-                            @Override public void onReconfigApplied(int rw, int rh, int rfps, String rcodec, boolean rhdr, boolean r444) {
-                                if (myGen != connectionGen.get()) return;
-                                if (rw >= 640 && rh >= 360) {
-                                    width = rw;
-                                    height = rh;
                                 }
-                                if (rfps >= 15 && rfps <= 144) fps = rfps;
-                                if (rcodec != null && !rcodec.isEmpty()) {
-                                    activeCodecLabel = formatCodecLabel(rcodec);
-                                    activeCodecFlag = "hevc".equalsIgnoreCase(rcodec)
+                                @Override public void onMonitorDimensions(int mw, int mh) {
+                                    if (myGen != connectionGen.get()) return;
+                                    if (mw > 0 && mh > 0) {
+                                        monitorWidth = mw;
+                                        monitorHeight = mh;
+                                    }
+                                }
+                                @Override public void onConnected(int w, int h, int negotiatedFps, String codec, String encoder) {
+                                    if (myGen != connectionGen.get()) return;
+                                    width = w;
+                                    height = h;
+                                    fps = negotiatedFps;
+                                    activeCodecLabel = formatCodecLabel(codec);
+                                    activeCodecFlag = "hevc".equalsIgnoreCase(codec)
                                             ? MoonBridge.VIDEO_FORMAT_H265
                                             : MoonBridge.VIDEO_FORMAT_H264;
-                                }
-                                activeHdrState = rhdr;
-                                active444State = r444;
-                                mainHandler.post(() -> {
-                                    if (!destroyed.get()) {
+                                    activeHdrState = nc.isActiveHdr10();
+                                    active444State = nc.isActiveChroma444();
+                                    reconnectAttempts = 0;
+                                    streamStartElapsedMs = System.currentTimeMillis();
+                                    streamStarted.set(true);
+                                    if (inputMode == INPUT_TRACKPAD) {
+                                        mainHandler.postDelayed(() -> {
+                                            if (streamStarted.get() && inputMode == INPUT_TRACKPAD) {
+                                                StreamInputRouter.sendTrackpadMove((short) 1, (short) 0);
+                                                StreamInputRouter.sendTrackpadMove((short) -1, (short) 0);
+                                            }
+                                        }, 180);
+                                    }
+                                    if (muteHostDuringStream) {
+                                        sendHostRemoteAction("mute", false);
+                                    }
+                                    fetchPcDisplaysAsync();
+                                    mainHandler.post(() -> {
                                         requestDisplayRefreshRate(fps);
+                                        statusBox.setVisibility(View.GONE);
+                                        errorActionsRow.setVisibility(View.GONE);
+                                        applyTrueFullscreen();
                                         updateSurfaceLayout();
-                                    }
-                                });
-                            }
-                            @Override public void onHostCursorVisibility(boolean visible) {
-                                int nextState = visible ? 1 : 0;
-                                int prevState = lastHostCursorVisState;
-                                if (nextState == prevState) return;
-                                lastHostCursorVisState = nextState;
-                                mainHandler.post(() -> {
-                                    if (pendingAutoHideRunnable != null) {
-                                        mainHandler.removeCallbacks(pendingAutoHideRunnable);
-                                        pendingAutoHideRunnable = null;
-                                    }
-                                    boolean is3dActive = cam3dConfig != null && cam3dConfig.enabled
-                                            && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
-                                    if (!is3dActive) {
-                                        cursorUnlockedDebounced = false;
-                                        return;
-                                    }
-
-                                    boolean autoSwitchMode = (cam3dConfig.triggerMode == 0 || cam3dConfig.autoHideKeys);
-                                    if (!visible) {
-                                        cursorUnlockedDebounced = false;
-                                        if (autoSwitchMode && prevState == 1) {
-                                            StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
+                                        updateOverlayLayoutsForViewport();
+                                        if (virtualControls != null) virtualControls.setStreamActive(true);
+                                        sync3dCursorProbeState();
+                                        scheduleDockAutoHide();
+                                        if (isNetworkHandover) {
+                                            Toast.makeText(StreamActivity.this, "已无缝切换至 " + activeRouteTag, Toast.LENGTH_SHORT).show();
                                         }
-                                        if (virtualControls != null) virtualControls.setAutoHiddenByCursor(false);
-                                    } else {
-                                        final Runnable[] checkUnlock = new Runnable[1];
-                                        checkUnlock[0] = () -> {
-                                            pendingAutoHideRunnable = null;
-                                            if (destroyed.get() || lastHostCursorVisState != 1) return;
-                                            if (cam3dConfig == null || !cam3dConfig.enabled
-                                                    || virtualControls == null
-                                                    || virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
-                                                cursorUnlockedDebounced = false;
-                                                return;
-                                            }
-                                            if (cam3dDragActive) {
-                                                pendingAutoHideRunnable = checkUnlock[0];
-                                                mainHandler.postDelayed(checkUnlock[0], 120);
-                                                return;
-                                            }
-                                            cursorUnlockedDebounced = true;
-                                            if (cam3dConfig.autoHideKeys) {
-                                                virtualControls.setAutoHiddenByCursor(true);
-                                            }
-                                        };
-                                        pendingAutoHideRunnable = checkUnlock[0];
-                                        mainHandler.postDelayed(checkUnlock[0], 180);
-                                    }
-                                });
-                            }
-                            @Override public void onDisconnected(int errorCode, String reason) {
-                                if (myGen != connectionGen.get()) return;
-                                streamStarted.set(false);
-                                lastHostCursorVisState = -1;
-                                cursorUnlockedDebounced = false;
-                                mainHandler.post(() -> {
-                                    if (pendingAutoHideRunnable != null) {
-                                        mainHandler.removeCallbacks(pendingAutoHideRunnable);
-                                        pendingAutoHideRunnable = null;
-                                    }
+                                    });
+                                }
+                                @Override public void onFrameDecoded() {
+                                    decodedFrameCounter.incrementAndGet();
+                                }
+                                @Override public void onRttMeasured(long rttMs) {
+                                    if (rttMs > 0) lastMeasuredRttMs = rttMs;
+                                }
+                                @Override public void onReconfigApplied(int rw, int rh, int rfps, String rcodec, boolean rhdr, boolean r444) {
                                     if (myGen != connectionGen.get()) return;
-                                    if (virtualControls != null) {
-                                        virtualControls.setStreamActive(false);
-                                        virtualControls.releaseAll();
+                                    if (rw >= 640 && rh >= 360) {
+                                        width = rw;
+                                        height = rh;
                                     }
-                                    if (!destroyed.get() && !isSwitchingStream) {
-                                        if (errorCode == 0) {
-                                            exitStreamGracefully(false);
-                                        } else if (autoReconnect && reconnectAttempts < 5) {
-                                            reconnectAttempts++;
-                                            setStatus("网络切换或波动，正在自动重连 (" + reconnectAttempts + "/5)...");
-                                            mainHandler.postDelayed(() -> {
-                                                if (!destroyed.get() && myGen == connectionGen.get()) {
-                                                    restartStreamNow(true, "正在自动重连 (" + reconnectAttempts + "/5)...");
-                                                }
-                                            }, 900);
-                                        } else {
-                                            showFatalError("串流已断开：" + reason);
+                                    if (rfps >= 15 && rfps <= 144) fps = rfps;
+                                    if (rcodec != null && !rcodec.isEmpty()) {
+                                        activeCodecLabel = formatCodecLabel(rcodec);
+                                        activeCodecFlag = "hevc".equalsIgnoreCase(rcodec)
+                                                ? MoonBridge.VIDEO_FORMAT_H265
+                                                : MoonBridge.VIDEO_FORMAT_H264;
+                                    }
+                                    activeHdrState = rhdr;
+                                    active444State = r444;
+                                    mainHandler.post(() -> {
+                                        if (!destroyed.get()) {
+                                            requestDisplayRefreshRate(fps);
+                                            updateSurfaceLayout();
                                         }
-                                    }
-                                });
+                                    });
+                                }
+                                @Override public void onHostCursorVisibility(boolean visible) {
+                                    int nextState = visible ? 1 : 0;
+                                    int prevState = lastHostCursorVisState;
+                                    if (nextState == prevState) return;
+                                    lastHostCursorVisState = nextState;
+                                    mainHandler.post(() -> {
+                                        if (pendingAutoHideRunnable != null) {
+                                            mainHandler.removeCallbacks(pendingAutoHideRunnable);
+                                            pendingAutoHideRunnable = null;
+                                        }
+                                        boolean is3dActive = cam3dConfig != null && cam3dConfig.enabled
+                                                && virtualControls != null && virtualControls.getProfile() != VirtualButtonConfig.PROFILE_OFF;
+                                        if (!is3dActive) {
+                                            cursorUnlockedDebounced = false;
+                                            return;
+                                        }
+
+                                        boolean autoSwitchMode = (cam3dConfig.triggerMode == 0 || cam3dConfig.autoHideKeys);
+                                        if (!visible) {
+                                            cursorUnlockedDebounced = false;
+                                            if (autoSwitchMode && prevState == 1) {
+                                                StreamInputRouter.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0f, 0f, 0f, 0f, 0f, (short) 0);
+                                            }
+                                            if (virtualControls != null) virtualControls.setAutoHiddenByCursor(false);
+                                        } else {
+                                            final Runnable[] checkUnlock = new Runnable[1];
+                                            checkUnlock[0] = () -> {
+                                                pendingAutoHideRunnable = null;
+                                                if (destroyed.get() || lastHostCursorVisState != 1) return;
+                                                if (cam3dConfig == null || !cam3dConfig.enabled
+                                                        || virtualControls == null
+                                                        || virtualControls.getProfile() == VirtualButtonConfig.PROFILE_OFF) {
+                                                    cursorUnlockedDebounced = false;
+                                                    return;
+                                                }
+                                                if (cam3dDragActive) {
+                                                    pendingAutoHideRunnable = checkUnlock[0];
+                                                    mainHandler.postDelayed(checkUnlock[0], 120);
+                                                    return;
+                                                }
+                                                cursorUnlockedDebounced = true;
+                                                if (cam3dConfig.autoHideKeys) {
+                                                    virtualControls.setAutoHiddenByCursor(true);
+                                                }
+                                            };
+                                            pendingAutoHideRunnable = checkUnlock[0];
+                                            mainHandler.postDelayed(checkUnlock[0], 180);
+                                        }
+                                    });
+                                }
+                                @Override public void onDisconnected(int errorCode, String reason) {
+                                    if (myGen != connectionGen.get()) return;
+                                    streamStarted.set(false);
+                                    lastHostCursorVisState = -1;
+                                    cursorUnlockedDebounced = false;
+                                    mainHandler.post(() -> {
+                                        if (pendingAutoHideRunnable != null) {
+                                            mainHandler.removeCallbacks(pendingAutoHideRunnable);
+                                            pendingAutoHideRunnable = null;
+                                        }
+                                        if (myGen != connectionGen.get()) return;
+                                        if (virtualControls != null) {
+                                            virtualControls.setStreamActive(false);
+                                            virtualControls.releaseAll();
+                                        }
+                                        if (!destroyed.get() && !isSwitchingStream) {
+                                            if (errorCode == 0) {
+                                                exitStreamGracefully(false);
+                                            } else if (autoReconnect && reconnectAttempts < 5) {
+                                                reconnectAttempts++;
+                                                setStatus("网络切换或波动，正在自动重连 (" + reconnectAttempts + "/5)...");
+                                                mainHandler.postDelayed(() -> {
+                                                    if (!destroyed.get() && myGen == connectionGen.get()) {
+                                                        restartStreamNow(true, "正在自动重连 (" + reconnectAttempts + "/5)...");
+                                                    }
+                                                }, 900);
+                                            } else {
+                                                showFatalError("串流已断开：" + reason);
+                                            }
+                                        }
+                                    });
+                                }
                             }
-                        }
-                );
+                    );
+                    if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) {
+                        nc.stop();
+                        return;
+                    }
+                } catch (Exception streamErr) {
+                    try { nc.stop(); } catch (Throwable ignored) {}
+                    if (nativeClient == nc) {
+                        nativeClient = null;
+                        StreamInputRouter.activeNative = null;
+                    }
+                    throw streamErr;
+                }
             } catch (Exception e) {
                 if (destroyed.get() || myCancel.get() || myGen != connectionGen.get()) return;
                 LimeLog.severe("Stream connection failed: " + e.getMessage());
@@ -5172,113 +5690,6 @@ public class StreamActivity extends Activity {
                 errorActionsRow.setVisibility(View.VISIBLE);
             }
         });
-    }
-
-    private static boolean tcpProbeFast(String host, int port, int timeoutMs) {
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, port), timeoutMs);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static boolean pingCoordinator(String host, int port, int timeoutMs) {
-        try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(
-                    "http://" + GameStreamHttp.formatUrlHost(host) + ":" + port + "/api/v1/ping").openConnection();
-            conn.setRequestProperty("Connection", "close");
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            return conn.getResponseCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static boolean pingSunshineHttp(String host, int httpPort, int timeoutMs) {
-        try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(
-                    "http://" + GameStreamHttp.formatUrlHost(host) + ":" + httpPort + "/serverinfo?uniqueid=0123456789ABCDEF").openConnection();
-            conn.setRequestProperty("Connection", "close");
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            return conn.getResponseCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static String rewriteRtspTarget(String rtspUrl, String targetHost, int mappedRtspPort) {
-        String hostPart = GameStreamHttp.formatUrlHost(targetHost);
-        try {
-            URI u = URI.create(rtspUrl);
-            int p = mappedRtspPort > 0 ? mappedRtspPort : (u.getPort() > 0 ? u.getPort() : 48010);
-            String scheme = u.getScheme() != null ? u.getScheme() : "rtsp";
-            String path = u.getRawPath() != null ? u.getRawPath() : "";
-            return scheme + "://" + hostPart + ":" + p + path;
-        } catch (Exception e) {
-            return rtspUrl.replaceFirst("://[^/]+", "://" + hostPart + ":" + (mappedRtspPort > 0 ? mappedRtspPort : 48010));
-        }
-    }
-
-    private NvConnectionListener createListener() {
-        return new NvConnectionListener() {
-            @Override public void stageStarting(String stage) { setStatus("正在建立连接：" + stage); }
-            @Override public void stageComplete(String stage) {}
-            @Override public void stageFailed(String stage, int portFlags, int errorCode) {
-                showFatalError("连接阶段失败 [" + stage + "] (错误码 " + errorCode + ")");
-            }
-            @Override public void connectionStarted() {
-                reconnectAttempts = 0;
-                streamStartElapsedMs = System.currentTimeMillis();
-                streamStarted.set(true);
-                if (muteHostDuringStream) {
-                    sendHostRemoteAction("mute", false);
-                }
-                fetchPcDisplaysAsync();
-                mainHandler.post(() -> {
-                    statusBox.setVisibility(View.GONE);
-                    errorActionsRow.setVisibility(View.GONE);
-                    applyTrueFullscreen();
-                    updateSurfaceLayout();
-                    if (virtualControls != null) virtualControls.setStreamActive(true);
-                    scheduleDockAutoHide();
-                });
-            }
-            @Override public void connectionTerminated(int errorCode) {
-                streamStarted.set(false);
-                mainHandler.post(() -> {
-                    if (virtualControls != null) {
-                        virtualControls.setStreamActive(false);
-                        virtualControls.releaseAll();
-                    }
-                    if (!destroyed.get()) {
-                        if (errorCode == 0) {
-                            exitStreamGracefully(false);
-                        } else if (autoReconnect && reconnectAttempts < 2) {
-                            reconnectAttempts++;
-                            setStatus("网络波动断开，正在自动重连 (" + reconnectAttempts + "/2)...");
-                            mainHandler.postDelayed(() -> {
-                                if (!destroyed.get()) restartStreamNow();
-                            }, 1400);
-                        } else {
-                            showFatalError("串流已断开 (code=" + errorCode + ")");
-                        }
-                    }
-                });
-            }
-            @Override public void connectionStatusUpdate(int connectionStatus) {}
-            @Override public void displayMessage(String message) { setStatus(message); }
-            @Override public void displayTransientMessage(String message) {
-                mainHandler.post(() -> Toast.makeText(StreamActivity.this, message, Toast.LENGTH_SHORT).show());
-            }
-            @Override public void rumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {}
-            @Override public void rumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {}
-            @Override public void setHdrMode(boolean enabled, byte[] hdrMetadata) {}
-            @Override public void setMotionEventState(short controllerNumber, byte motionType, short reportRateHz) {}
-            @Override public void setControllerLED(short controllerNumber, byte r, byte g, byte b) {}
-        };
     }
 
     private static String formatResolutionTierLabel(int w, int h) {
@@ -5324,6 +5735,23 @@ public class StreamActivity extends Activity {
                                 "%s\n%s\n%dfps\n%.1f Mbps\n%dms\n%s · %s",
                                 timerStr, activeRouteTag, actualFps, liveKbps / 1000.0, displayRtt, resLabel, codecLabel));
                     }
+                    if (islandSpecLine != null) {
+                        int shownFps = actualFps > 0 ? actualFps : requestedFps;
+                        String extra = liveHdr ? " · ☀ HDR10" : (live444 ? " · ◐ 4:4:4" : "");
+                        islandSpecLine.setText(String.format(Locale.US,
+                                "🖥 %s · %dfps · %dms · %s%s",
+                                resLabel, shownFps, displayRtt, cBase, extra));
+                    }
+                    if (topRightStatusStrip != null) {
+                        topRightStatusStrip.setText(String.format(Locale.US,
+                                "🔋 %d%%   📶 %d ms", readDeviceBatteryPct(), displayRtt));
+                    }
+                    if (islandFooterTelemetry != null) {
+                        String protoLabel = activeRouteTag != null && !activeRouteTag.isEmpty() ? activeRouteTag : "LAN UDP";
+                        islandFooterTelemetry.setText(String.format(Locale.US,
+                                "%s · %.1f Mbps · 0%% 丢包 · UltraLink v8.0",
+                                protoLabel, liveKbps / 1000.0));
+                    }
                     if (lblMainStatusBanner != null) {
                         lblMainStatusBanner.setText(activeRouteDetail + " · " + displayRtt + "ms · " + width + "×" + height);
                         lblMainStatusBanner.setTextColor(rttColor);
@@ -5356,8 +5784,6 @@ public class StreamActivity extends Activity {
         unregisterLiveNetworkHandoverCallback();
         releaseLowLatencyWifiLock();
         try { clipExec.shutdownNow(); } catch (Throwable ignored) {}
-        mainHandler.removeCallbacks(autoFadeDockRunnable);
-        mainHandler.removeCallbacks(clipPollRunnable);
         if (clipChangedListener != null) {
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -5366,8 +5792,9 @@ public class StreamActivity extends Activity {
             clipChangedListener = null;
         }
         cancelPendingMouseDown();
+        cancelPendingMouseUp(false);
         if (trackpadEngine != null) trackpadEngine.reset(false);
-        if (hideGestureHudRunnable != null) mainHandler.removeCallbacks(hideGestureHudRunnable);
+        mainHandler.removeCallbacksAndMessages(null);
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
         }
@@ -5380,7 +5807,7 @@ public class StreamActivity extends Activity {
         }
         if (virtualControls != null) {
             virtualControls.setStreamActive(false);
-            virtualControls.releaseAll();
+            virtualControls.destroy();
         }
         if (!isSwitchingStream) {
             notifyPcReleaseDisplayOnce("activity_destroy");
@@ -5399,204 +5826,6 @@ public class StreamActivity extends Activity {
             }
         }, "MoonShine-Teardown").start();
         super.onDestroy();
-    }
-
-    // ==================== ZERO-QUEUE LOW-LATENCY MEDIACODEC VIDEO RENDERER ====================
-
-    private class MediaCodecVideoRenderer extends VideoDecoderRenderer {
-        private MediaCodec codec;
-        private Thread outputThread;
-        private volatile boolean running = false;
-        private final ByteArrayOutputStream csdBuffer = new ByteArrayOutputStream();
-
-        @Override
-        public int setup(int format, int w, int h, int redrawRate) {
-            try {
-                activeCodecFlag = format;
-                width = w;
-                height = h;
-                mainHandler.post(StreamActivity.this::updateSurfaceLayout);
-
-                String mime = (format & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0
-                        ? MediaFormat.MIMETYPE_VIDEO_HEVC
-                        : MediaFormat.MIMETYPE_VIDEO_AVC;
-
-                Surface surface = surfaceView.getHolder().getSurface();
-                if (surface == null || !surface.isValid()) {
-                    surfaceReadyLatch.await(3, TimeUnit.SECONDS);
-                    surface = surfaceView.getHolder().getSurface();
-                }
-                applySurfaceFrameRate(surface);
-
-                codec = MediaCodec.createDecoderByType(mime);
-                MediaFormat mediaFormat = MediaFormat.createVideoFormat(mime, w, h);
-                mediaFormat.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(30, redrawRate));
-                mediaFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(w * h * 3 / 2, 2 * 1024 * 1024));
-                try { mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 0); } catch (Throwable ignored) {}
-                try { mediaFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(120, redrawRate)); } catch (Throwable ignored) {}
-                if (Build.VERSION.SDK_INT >= 30) {
-                    try { mediaFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1); } catch (Throwable ignored) {}
-                }
-
-                try {
-                    codec.configure(mediaFormat, surface, null, 0);
-                } catch (Exception firstEx) {
-                    LimeLog.warning("Primary MediaCodec configure failed, retrying minimal format: " + firstEx.getMessage());
-                    MediaFormat fallback = MediaFormat.createVideoFormat(mime, w, h);
-                    fallback.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(w * h, 1024 * 1024));
-                    codec.reset();
-                    codec.configure(fallback, surface, null, 0);
-                }
-                try {
-                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
-                } catch (Throwable ignored) {}
-                return 0;
-            } catch (Exception e) {
-                LimeLog.severe("MediaCodec setup failed: " + e.getMessage());
-                return -1;
-            }
-        }
-
-        @Override
-        public void start() {
-            if (codec == null) return;
-            running = true;
-            codec.start();
-            outputThread = new Thread(() -> {
-                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                while (running) {
-                    try {
-                        int latestIdx = codec.dequeueOutputBuffer(info, 8000);
-                        if (latestIdx >= 0) {
-                            int nextIdx;
-                            while ((nextIdx = codec.dequeueOutputBuffer(info, 0)) >= 0) {
-                                codec.releaseOutputBuffer(latestIdx, false);
-                                latestIdx = nextIdx;
-                            }
-                            codec.releaseOutputBuffer(latestIdx, System.nanoTime());
-                            decodedFrameCounter.incrementAndGet();
-                        }
-                    } catch (Throwable t) {
-                        if (!running) break;
-                    }
-                }
-            }, "MoonShine-VideoOut");
-            outputThread.setPriority(Thread.MAX_PRIORITY);
-            outputThread.start();
-        }
-
-        @Override
-        public void stop() {
-            running = false;
-            if (outputThread != null) {
-                try { outputThread.join(400); } catch (InterruptedException ignored) {}
-            }
-            if (codec != null) {
-                try { codec.stop(); } catch (Throwable ignored) {}
-            }
-        }
-
-        @Override
-        public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
-                                    int frameNumber, int frameType, char frameHostProcessingLatency,
-                                    long receiveTimeUs, long enqueueTimeUs) {
-            if (!running || codec == null) return MoonBridge.DR_OK;
-            try {
-                if (decodeUnitType != MoonBridge.BUFFER_TYPE_PICDATA) {
-                    csdBuffer.write(decodeUnitData, 0, decodeUnitLength);
-                    return MoonBridge.DR_OK;
-                }
-
-                int inIdx = codec.dequeueInputBuffer(12000);
-                if (inIdx < 0) return MoonBridge.DR_NEED_IDR;
-                ByteBuffer inBuf = codec.getInputBuffer(inIdx);
-                if (inBuf == null) return MoonBridge.DR_NEED_IDR;
-                inBuf.clear();
-                byte[] csd = csdBuffer.toByteArray();
-                int totalLen = csd.length + decodeUnitLength;
-                if (totalLen > inBuf.capacity()) {
-                    csdBuffer.reset();
-                    return MoonBridge.DR_NEED_IDR;
-                }
-                if (csd.length > 0) {
-                    inBuf.put(csd);
-                    csdBuffer.reset();
-                }
-                inBuf.put(decodeUnitData, 0, decodeUnitLength);
-                int flags = frameType == MoonBridge.FRAME_TYPE_IDR ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                long ptsUs = System.nanoTime() / 1000L;
-                codec.queueInputBuffer(inIdx, 0, totalLen, ptsUs, flags);
-                return MoonBridge.DR_OK;
-            } catch (Throwable t) {
-                csdBuffer.reset();
-                return MoonBridge.DR_NEED_IDR;
-            }
-        }
-
-        @Override
-        public void cleanup() {
-            running = false;
-            if (codec != null) {
-                try { codec.release(); } catch (Throwable ignored) {}
-                codec = null;
-            }
-        }
-
-        @Override public int getCapabilities() { return MoonBridge.CAPABILITY_DIRECT_SUBMIT; }
-        @Override public void setHdrMode(boolean enabled, byte[] hdrMetadata) {}
-    }
-
-    private class AudioTrackRenderer implements AudioRenderer {
-        private AudioTrack track;
-        private volatile boolean active = false;
-
-        @Override
-        public int setup(MoonBridge.AudioConfiguration audioConfiguration, int sampleRate, int samplesPerFrame) {
-            try {
-                int chMask = audioConfiguration.channelCount > 2
-                        ? AudioFormat.CHANNEL_OUT_5POINT1
-                        : AudioFormat.CHANNEL_OUT_STEREO;
-                int minBuf = AudioTrack.getMinBufferSize(sampleRate, chMask, AudioFormat.ENCODING_PCM_16BIT);
-                int bufSize = Math.max(minBuf, samplesPerFrame * audioConfiguration.channelCount * 2 * 4);
-                AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build();
-                AudioFormat fmt = new AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(chMask)
-                        .build();
-                AudioTrack.Builder builder = new AudioTrack.Builder()
-                        .setAudioAttributes(attrs)
-                        .setAudioFormat(fmt)
-                        .setBufferSizeInBytes(bufSize)
-                        .setTransferMode(AudioTrack.MODE_STREAM);
-                if (Build.VERSION.SDK_INT >= 26) {
-                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
-                }
-                track = builder.build();
-                return 0;
-            } catch (Exception e) {
-                LimeLog.warning("AudioTrack setup failed: " + e.getMessage());
-                return -1;
-            }
-        }
-
-        @Override public void start() { if (track != null) { active = true; track.play(); } }
-        @Override public void stop() {
-            active = false;
-            if (track != null) { try { track.pause(); track.flush(); } catch (Throwable ignored) {} }
-        }
-        @Override public void playDecodedAudio(short[] audioData) {
-            if (active && audioEnabled && track != null && audioData != null && audioData.length > 0) {
-                try { track.write(audioData, 0, audioData.length, AudioTrack.WRITE_NON_BLOCKING); } catch (Throwable ignored) {}
-            }
-        }
-        @Override public void cleanup() {
-            active = false;
-            if (track != null) { try { track.release(); } catch (Throwable ignored) {} track = null; }
-        }
     }
 
     private GradientDrawable roundedBg(int color, int radiusDp, int strokeColor) {

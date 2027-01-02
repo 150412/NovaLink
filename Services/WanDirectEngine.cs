@@ -666,12 +666,15 @@ public sealed class WanDirectEngine : IDisposable
                 if (oldPeer.Socket.LocalEndPoint is IPEndPoint oldLep)
                 {
                     string oldIp = oldLep.Address.ToString();
-                    foreach (var extra in _extraWanUdp6)
+                    lock (_lifecycleLock)
                     {
-                        if (string.Equals(extra.Ip, oldIp, StringComparison.OrdinalIgnoreCase))
+                        foreach (var extra in _extraWanUdp6)
                         {
-                            sock = extra.Sock;
-                            break;
+                            if (string.Equals(extra.Ip, oldIp, StringComparison.OrdinalIgnoreCase))
+                            {
+                                sock = extra.Sock;
+                                break;
+                            }
                         }
                     }
                 }
@@ -794,6 +797,9 @@ public sealed class WanDirectEngine : IDisposable
                 ? _settings.Current.CustomUdpRelayAddr.Trim()
                 : clientRelay;
 
+            string effectiveHostRelayToken = (proofValid && _settings.Current.UseCustomUdpRelay)
+                ? (_settings.Current.CustomUdpRelayToken ?? "")
+                : "";
             string ackJson = JsonSerializer.Serialize(new
             {
                 deviceId = _settings.Current.DeviceId,
@@ -806,7 +812,7 @@ public sealed class WanDirectEngine : IDisposable
                 stunIpv4 = !string.IsNullOrEmpty(StunPublicIpv4) ? $"{StunPublicIpv4}:{StunPublicPort}" : "",
                 natType = DetectedNatType,
                 relayAddr = effectiveRelay,
-                relayToken = (proofValid && _settings.Current.UseCustomUdpRelay) ? (_settings.Current.CustomUdpRelayToken ?? "") : "",
+                relayToken = effectiveHostRelayToken,
                 secProto = 3,
                 ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             });
@@ -836,7 +842,7 @@ public sealed class WanDirectEngine : IDisposable
                 ? new IPEndPoint(v4AltAddr!, v4AltPort) : null;
             IPEndPoint? relayEp = (!string.IsNullOrWhiteSpace(effectiveRelay) && TryResolveHostPort(effectiveRelay, _boundPhysV4, out var rAddr, out int rPort))
                 ? new IPEndPoint(rAddr!, rPort) : null;
-            byte[]? relayRoom = relayEp != null ? UltraLinkProtocol.ComputeRelayRoomHash(nonce, _settings.Current.CustomUdpRelayToken) : null;
+            byte[]? relayRoom = relayEp != null ? UltraLinkProtocol.ComputeRelayRoomHash(nonce, effectiveHostRelayToken) : null;
 
             bool sprayPorts = clientNat.Contains("Symmetric", StringComparison.OrdinalIgnoreCase);
 
@@ -869,9 +875,11 @@ public sealed class WanDirectEngine : IDisposable
                         try { _wanUdp6.SendTo(punchV6, xv6); } catch { }
                     }
                 }
-                if (peerV6Ep != null && (round % 4 == 0) && _extraWanUdp6.Count > 0)
+                if (peerV6Ep != null && (round % 4 == 0))
                 {
-                    foreach (var extra in _extraWanUdp6)
+                    List<(Socket Sock, string Ip)> extraSnapshot;
+                    lock (_lifecycleLock) extraSnapshot = _extraWanUdp6.ToList();
+                    foreach (var extra in extraSnapshot)
                     {
                         try { extra.Sock.SendTo(punchV6, peerV6Ep); } catch { }
                     }
@@ -1192,13 +1200,21 @@ public sealed class WanDirectEngine : IDisposable
 
             using var doc = JsonDocument.Parse(ackJson);
             var r = doc.RootElement;
+            if (r.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.False)
+            {
+                string errMsg = r.TryGetProperty("message", out var msgEl) ? (msgEl.GetString() ?? "") : "";
+                if (string.IsNullOrWhiteSpace(errMsg)) errMsg = "访问密码错误或对方已拒绝远程连接";
+                throw new UnauthorizedAccessException(errMsg);
+            }
             string hostLan = r.TryGetProperty("lanIp", out var hl) ? (hl.GetString() ?? "") : "";
             string hostV6 = r.TryGetProperty("ipv6", out var hv6) ? (hv6.GetString() ?? "") : "";
             int hostUdpPort = r.TryGetProperty("udpPort", out var hup) ? hup.GetInt32() : targetUdpPort;
             string hostStun = r.TryGetProperty("stunIpv4", out var hst) ? (hst.GetString() ?? "") : "";
             string hostRelay = r.TryGetProperty("relayAddr", out var hrl) ? (hrl.GetString() ?? "") : effectiveRelay;
             string ackRelayToken = r.TryGetProperty("relayToken", out var hrt) ? (hrt.GetString() ?? "") : "";
-            string effRelayToken = !string.IsNullOrEmpty(ackRelayToken) ? ackRelayToken : (_settings.Current.CustomUdpRelayToken ?? "");
+            string effRelayToken = !string.IsNullOrEmpty(ackRelayToken)
+                ? ackRelayToken
+                : (_settings.Current.UseCustomUdpRelay ? (_settings.Current.CustomUdpRelayToken ?? "") : "");
 
             // Step 4: Race all candidates in parallel with ONE receiver per socket (zero ReceiveFromAsync contention!)
             var winnerTcs = new TaskCompletionSource<UltraLinkClientTransport>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1253,10 +1269,10 @@ public sealed class WanDirectEngine : IDisposable
                                 bool wan = !isLan;
                                 string tag = isV6 ? "IPv6 P2P" : (isRelayed ? "UDP Relay" : (isLan ? "LAN UDP" : "IPv4 P2P"));
                                 var peerEp = (isRelayed && relayEp != null) ? relayEp : from;
-                                if (winnerTcs.TrySetResult(new UltraLinkClientTransport(s, peerEp, winRelay, wan, tag, rtt, new List<Socket> { s })))
-                                {
-                                    try { raceCts.Cancel(); } catch { }
-                                }
+                                // IMPORTANT: Do NOT cancel raceCts synchronously here! WaitAsync(raceCts.Token) would
+                                // fire its synchronous cancellation callback before RunContinuationsAsynchronously
+                                // delivers winnerTcs's result. The awaiter below cancels raceCts immediately upon waking.
+                                winnerTcs.TrySetResult(new UltraLinkClientTransport(s, peerEp, winRelay, wan, tag, rtt, new List<Socket> { s }));
                                 return;
                             }
                         }
@@ -1297,7 +1313,15 @@ public sealed class WanDirectEngine : IDisposable
 
             try
             {
-                var winner = await winnerTcs.Task.WaitAsync(raceCts.Token).ConfigureAwait(false);
+                UltraLinkClientTransport winner;
+                try
+                {
+                    winner = await winnerTcs.Task.WaitAsync(raceCts.Token).ConfigureAwait(false);
+                }
+                catch when (winnerTcs.Task.IsCompletedSuccessfully)
+                {
+                    winner = winnerTcs.Task.Result;
+                }
                 try { raceCts.Cancel(); } catch { }
                 try { await Task.WhenAll(rxTasks).WaitAsync(TimeSpan.FromMilliseconds(200)).ConfigureAwait(false); } catch { }
                 foreach (var s in ownedSockets)
@@ -1597,5 +1621,6 @@ public sealed class WanDirectEngine : IDisposable
         _disposed = true;
         try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
         StopHost(publishOffline: true);
+        try { _punchGate.Dispose(); } catch { }
     }
 }

@@ -249,18 +249,6 @@ public final class UltraLinkProtocol {
             return hmacSha256Hex(key, domain + ":" + idOrConn + ":" + nonceHex + ":" + tsMs);
         }
 
-        public static byte[] deriveSessionKey(String matchedSecret, int connId, String clientNonceHex, String hostNonceHex) {
-            String cid = Long.toString(connId & 0xFFFFFFFFL);
-            String raw = "ms7-sess:" + matchedSecret + ":" + cid + ":"
-                    + clientNonceHex.toLowerCase(Locale.US) + ":" + hostNonceHex.toLowerCase(Locale.US);
-            return sha256(raw);
-        }
-
-        public static String computeHostProofHex(byte[] sessionKey32, String clientNonceHex, String hostNonceHex) {
-            String msg = "ms7-host:" + clientNonceHex.toLowerCase(Locale.US) + ":" + hostNonceHex.toLowerCase(Locale.US);
-            return hmacSha256Hex(sessionKey32, msg);
-        }
-
         public static boolean constantTimeEqualsAscii(String a, String b) {
             if (a == null || b == null) return false;
             byte[] ba = a.trim().toLowerCase(Locale.US).getBytes(StandardCharsets.US_ASCII);

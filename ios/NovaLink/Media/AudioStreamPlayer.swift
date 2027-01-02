@@ -187,18 +187,25 @@ public final class AudioStreamPlayer {
         pendingBuffers = 0
         generation &+= 1
         lock.unlock()
-        guard wasRunning else { return }
+        guard wasRunning || deactivateSession else { return }
 
         audioQueue.async { [weak self] in
             guard let self = self else { return }
-            if self.nodeAttached {
-                self.playerNode.stop()
-            }
-            if self.engine.isRunning {
-                self.engine.stop()
+            if wasRunning {
+                if self.nodeAttached {
+                    self.playerNode.stop()
+                }
+                if self.engine.isRunning {
+                    self.engine.stop()
+                }
             }
             if deactivateSession {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                self.lock.lock()
+                let stillStopped = !self.running
+                self.lock.unlock()
+                if stillStopped {
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
             }
         }
     }

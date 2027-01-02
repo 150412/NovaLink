@@ -76,7 +76,10 @@ public sealed class MqttSignalingClient : IDisposable
         }
         if (added && _connected)
         {
-            _ = SendSubscribeAsync(topic, CancellationToken.None);
+            _ = Task.Run(async () =>
+            {
+                try { await SendSubscribeAsync(topic, CancellationToken.None).ConfigureAwait(false); } catch { }
+            });
         }
     }
 
@@ -219,7 +222,6 @@ public sealed class MqttSignalingClient : IDisposable
 
             _socket = sock;
             _stream = stream;
-            _connected = true;
             promoted = true;
         }
         finally
@@ -231,13 +233,16 @@ public sealed class MqttSignalingClient : IDisposable
             }
         }
 
-        // Subscribe all registered topics
+        // Subscribe all registered topics BEFORE flipping _connected = true so callers waiting on IsAnyConnected
+        // cannot PUBLISH a punch request before SUBSCRIBE reaches the broker!
         List<string> subs;
         lock (_stateLock) subs = _subscriptions.ToList();
         foreach (string t in subs)
         {
-            await SendSubscribeAsync(t, ct).ConfigureAwait(false);
+            await SendSubscribeAsync(t, ct, allowDuringHandshake: true).ConfigureAwait(false);
         }
+
+        _connected = true;
 
         // Notify listener so retained online presence is published immediately on connect/reconnect
         var onConn = _onConnected;
@@ -247,9 +252,9 @@ public sealed class MqttSignalingClient : IDisposable
         }
     }
 
-    private async Task SendSubscribeAsync(string topic, CancellationToken ct)
+    private async Task SendSubscribeAsync(string topic, CancellationToken ct, bool allowDuringHandshake = false)
     {
-        if (!_connected || _stream == null) return;
+        if ((!_connected && !allowDuringHandshake) || _stream == null) return;
         int pid = Interlocked.Increment(ref _nextPacketId) & 0xFFFF;
         if (pid == 0) pid = 1;
         var body = new List<byte>(topic.Length + 6)
@@ -259,7 +264,7 @@ public sealed class MqttSignalingClient : IDisposable
         };
         WriteMqttString(body, topic);
         body.Add(0); // QoS 0
-        await WriteRawAsync(BuildPacket(0x82, body), ct).ConfigureAwait(false);
+        await WriteRawAsync(BuildPacket(0x82, body), ct, allowDuringHandshake).ConfigureAwait(false);
     }
 
     private async Task ReadLoopAsync(CancellationToken ct)
@@ -324,21 +329,28 @@ public sealed class MqttSignalingClient : IDisposable
         }
     }
 
-    private async Task WriteRawAsync(byte[] data, CancellationToken ct)
+    private async Task WriteRawAsync(byte[] data, CancellationToken ct, bool allowDuringHandshake = false)
     {
-        var stream = _stream;
-        if (stream == null || !_connected) return;
-        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        if (_disposed || (!_connected && !allowDuringHandshake) || _stream == null) return;
         try
         {
-            if (_stream != null && _connected)
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        try
+        {
+            var stream = _stream;
+            if (!_disposed && stream != null && (_connected || allowDuringHandshake))
             {
-                await _stream.WriteAsync(data, ct).ConfigureAwait(false);
+                await stream.WriteAsync(data, ct).ConfigureAwait(false);
             }
         }
         finally
         {
-            _writeLock.Release();
+            try { _writeLock.Release(); } catch { }
         }
     }
 
@@ -517,6 +529,5 @@ public sealed class MultiBrokerSignaling : IDisposable
     public void Dispose()
     {
         foreach (var c in _clients) c.Dispose();
-        _clients.Clear();
     }
 }

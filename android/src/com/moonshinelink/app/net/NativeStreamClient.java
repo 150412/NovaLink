@@ -35,6 +35,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -135,10 +136,13 @@ public final class NativeStreamClient {
         FecEntry(int groupCount, byte[] parity) { this.groupCount = groupCount; this.parity = parity; }
     }
 
+    private final AtomicBoolean closing = new AtomicBoolean(false);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private final Object codecLock = new Object();
     private final Object feedLock = new Object();
+    private final Object surfaceOpLock = new Object();
+    private final Object audioInitLock = new Object();
     private final ExecutorService inputExec = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(() -> {
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) {}
@@ -168,6 +172,7 @@ public final class NativeStreamClient {
     private volatile boolean pendingResolutionReconfig = false;
     private volatile boolean reconfigPendingFlush = false;
     private volatile boolean reconfiguringCodecs = false;
+    private volatile boolean surfaceDetached = false;
     private volatile boolean mainDecoderAdaptive = false;
     private volatile boolean chroma444FallbackDisabled = false;
     private final ArrayBlockingQueue<ReadyFrame> auxDecodeQueue = new ArrayBlockingQueue<>(8);
@@ -191,7 +196,7 @@ public final class NativeStreamClient {
     private MediaCodec auxChromaDecoder;
     private TrueColorGlRenderer trueColorRenderer;
     private Thread auxDrainThread;
-    private AudioTrack audioTrack;
+    private volatile AudioTrack audioTrack;
     private final Object audioLock = new Object();
     private final TreeMap<Long, byte[]> audioJitterQueue = new TreeMap<>();
     // Zero-GC packet chunk pool (eliminates ~5,000 byte[] allocations/sec & periodic ART GC game stutters!)
@@ -265,7 +270,7 @@ public final class NativeStreamClient {
     private final AtomicReference<JSONObject> welcomeRef = new AtomicReference<>(null);
 
     public boolean isConnected() {
-        return connected.get() && !closed.get();
+        return connected.get() && !closing.get() && !closed.get();
     }
 
     public int getFecRecoveredCount() {
@@ -290,6 +295,26 @@ public final class NativeStreamClient {
 
     public void setAudioEnabled(boolean enabled) {
         this.audioEnabled = enabled;
+        if (enabled) {
+            if (connected.get() && !closing.get() && !closed.get() && audioTrack == null) {
+                ensureAudioTrackInitialized();
+            }
+        } else {
+            synchronized (audioLock) {
+                audioJitterQueue.clear();
+            }
+        }
+    }
+
+    public void sendFastIdr() {
+        if (closing.get() || closed.get() || session == null) return;
+        try {
+            inputExec.execute(() -> {
+                try {
+                    requestFastIdrImmediate();
+                } catch (Throwable ignored) {}
+            });
+        } catch (RejectedExecutionException ignored) {}
     }
 
     private void sendProtected(byte[] payload) {
@@ -311,12 +336,16 @@ public final class NativeStreamClient {
     public void setNeed3dCursorProbe(final boolean need) {
         if (this.need3dCursorProbe == need) return;
         this.need3dCursorProbe = need;
-        if (this.session != null && !closed.get()) {
-            inputExec.execute(() -> {
-                try {
-                    sendProtected(UltraLinkProtocol.buildKeepalivePacket(false, connId, SystemClock.elapsedRealtime(), (int) lastRttMs, need));
-                } catch (Throwable ignored) {}
-            });
+        if (this.session != null && !closing.get() && !closed.get()) {
+            try {
+                inputExec.execute(() -> {
+                    try {
+                        if (!closing.get() && !closed.get()) {
+                            sendProtected(UltraLinkProtocol.buildKeepalivePacket(false, connId, SystemClock.elapsedRealtime(), (int) lastRttMs, need));
+                        }
+                    } catch (Throwable ignored) {}
+                });
+            } catch (RejectedExecutionException ignored) {}
         }
     }
 
@@ -344,7 +373,13 @@ public final class NativeStreamClient {
         pumpThread = new Thread(this::pumpAndKeepaliveLoop, "MS7-Pump");
         pumpThread.start();
 
-        performKeyExchange(clientId);
+        try {
+            performKeyExchange(clientId);
+        } catch (Throwable t) {
+            stop();
+            if (t instanceof IOException) throw (IOException) t;
+            throw new IOException("加密协商失败: " + t.getMessage(), t);
+        }
     }
 
     private void performKeyExchange(String clientId) throws IOException {
@@ -372,7 +407,11 @@ public final class NativeStreamClient {
             req.put("ts", ts);
             relChannel.sendMessage(UltraLinkProtocol.MSG_KEY_EXCHANGE_REQ, req.toString().getBytes(StandardCharsets.UTF_8));
 
-            if (!kexLatch.await(3000, TimeUnit.MILLISECONDS) || kexRespRef.get() == null) {
+            boolean kexSignaled = kexLatch.await(3000, TimeUnit.MILLISECONDS);
+            if (closing.get() || closed.get()) {
+                throw new IOException("连接已取消");
+            }
+            if (!kexSignaled || kexRespRef.get() == null) {
                 throw new IOException("主机未响应 UltraLink v7.2 加密握手，请将电脑端升级至最新版");
             }
 
@@ -417,11 +456,12 @@ public final class NativeStreamClient {
 
     public RpcResult callRpc(String path, JSONObject bodyObj, int timeoutMs) {
         UltraLinkProtocol.ReliableUdpChannel rel = this.relChannel;
-        if (rel == null || closed.get()) return null;
+        if (rel == null || closing.get() || closed.get()) return null;
         int id = nextRpcId.getAndIncrement();
         CountDownLatch latch = new CountDownLatch(1);
         rpcLatches.put(id, latch);
         try {
+            if (closing.get() || closed.get()) return null;
             JSONObject req = new JSONObject();
             req.put("path", path);
             req.put("auth", authToken);
@@ -433,6 +473,7 @@ public final class NativeStreamClient {
             rel.sendMessage(UltraLinkProtocol.MSG_RPC_REQ, wire);
 
             if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                if (closing.get() || closed.get()) return null;
                 return rpcResults.remove(id);
             }
         } catch (Throwable ignored) {
@@ -860,6 +901,60 @@ public final class NativeStreamClient {
         }
     }
 
+    public void onSurfaceDestroyed() {
+        synchronized (surfaceOpLock) {
+            surfaceDetached = true;
+            this.displaySurface = null;
+            if (closing.get() || closed.get()) return;
+            synchronized (codecLock) {
+                if (trueColorRenderer != null) {
+                    try { trueColorRenderer.detachOutputSurface(); } catch (Throwable ignored) {}
+                } else if (videoDecoder != null) {
+                    try { videoDecoder.stop(); } catch (Throwable ignored) {}
+                    try { videoDecoder.release(); } catch (Throwable ignored) {}
+                    videoDecoder = null;
+                    mainDecoderAdaptive = false;
+                }
+            }
+            gotFirstKeyFrame = false;
+        }
+    }
+
+    public void onSurfaceAvailable(final Surface newSurface) {
+        if (newSurface == null || !newSurface.isValid() || closing.get() || closed.get()) return;
+        synchronized (surfaceOpLock) {
+            this.displaySurface = newSurface;
+            if (!connected.get() || closing.get() || closed.get()) {
+                surfaceDetached = false;
+                return;
+            }
+            boolean reattachedGl = false;
+            synchronized (codecLock) {
+                if (trueColorRenderer != null) {
+                    reattachedGl = trueColorRenderer.attachOutputSurface(newSurface);
+                }
+            }
+            surfaceDetached = false;
+            if (reattachedGl) {
+                gotFirstKeyFrame = false;
+                sendFastIdr();
+                return;
+            }
+            // Direct MediaCodec Surface (HDR10 or GL fallback): recreate decoder bound to the new Surface
+            final String cName = activeCodecName;
+            final int w = activeStreamW;
+            final int h = activeStreamH;
+            final int f = activeStreamFps;
+            final boolean hdr = activeHdr10;
+            final boolean c444 = activeChroma444;
+            new Thread(() -> {
+                if (closing.get() || closed.get()) return;
+                reconfigureDecodersHotLocked(cName, w, h, f, hdr, c444, true);
+                sendFastIdr();
+            }, "MS8-SurfaceReattach").start();
+        }
+    }
+
     private void reconfigureDecodersHotLocked(String codecName, int width, int height, int fps, boolean hdr10, boolean chroma444, boolean forceMainRecreate) {
         Surface outSurf = this.displaySurface;
         if (outSurf == null || !outSurf.isValid() || closed.get()) return;
@@ -1188,37 +1283,49 @@ public final class NativeStreamClient {
         auxDrainThread.start();
     }
 
-    private void initAudioTrack() {
-        try {
-            int minBuf = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            AudioTrack.Builder b = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build())
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setSampleRate(48000)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .build())
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(Math.max(minBuf * 2, 19200));
-            if (Build.VERSION.SDK_INT >= 26) {
-                b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
-            }
-            AudioTrack built = b.build();
-            if (closed.get()) {
-                try { built.release(); } catch (Throwable ignored) {}
-                return;
-            }
-            audioTrack = built;
-            audioTrack.play();
+    private void ensureAudioTrackInitialized() {
+        synchronized (audioInitLock) {
+            if (audioTrack != null || closing.get() || closed.get()) return;
+            initAudioTrack();
+        }
+    }
 
-            audioOutThread = new Thread(this::audioJitterPlaybackLoop, "MS7-AudioOut");
-            audioOutThread.setPriority(Thread.MAX_PRIORITY);
-            audioOutThread.start();
-        } catch (Throwable t) {
-            LimeLog.warning("AudioTrack init failed: " + t.getMessage());
+    private void initAudioTrack() {
+        synchronized (audioInitLock) {
+            if (audioTrack != null || closing.get() || closed.get()) return;
+            try {
+                int minBuf = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+                AudioTrack.Builder b = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setSampleRate(48000)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build())
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(Math.max(minBuf * 2, 19200));
+                if (Build.VERSION.SDK_INT >= 26) {
+                    b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+                }
+                AudioTrack built = b.build();
+                if (closing.get() || closed.get()) {
+                    try { built.release(); } catch (Throwable ignored) {}
+                    return;
+                }
+                audioTrack = built;
+                audioTrack.play();
+
+                if (audioOutThread == null || !audioOutThread.isAlive()) {
+                    audioOutThread = new Thread(this::audioJitterPlaybackLoop, "MS7-AudioOut");
+                    audioOutThread.setPriority(Thread.MAX_PRIORITY);
+                    audioOutThread.start();
+                }
+            } catch (Throwable t) {
+                LimeLog.warning("AudioTrack init failed: " + t.getMessage());
+            }
         }
     }
 
@@ -1417,6 +1524,10 @@ public final class NativeStreamClient {
                         gotFirstKeyFrame = true;
                     }
 
+                    if (surfaceDetached) {
+                        gotFirstKeyFrame = false;
+                        continue;
+                    }
                     MediaCodec dec;
                     synchronized (codecLock) { dec = this.videoDecoder; }
                     if (dec == null) {
@@ -2038,25 +2149,29 @@ public final class NativeStreamClient {
     // ==================== SPLIT INPUT API (UNRELIABLE MOVE + RELIABLE CLICK/KEY) ====================
 
     private void sendUnreliableInput(final byte[] payload) {
-        if (closed.get() || session == null) return;
-        inputExec.execute(() -> {
-            if (session == null || closed.get()) return;
-            byte[] pkt = new byte[12 + payload.length];
-            UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_INPUT);
-            UltraLinkProtocol.writeInt32(pkt, 4, connId);
-            UltraLinkProtocol.writeInt32(pkt, 8, inputSeq.getAndIncrement());
-            System.arraycopy(payload, 0, pkt, 12, payload.length);
-            sendProtected(pkt);
-        });
+        if (closing.get() || closed.get() || session == null) return;
+        try {
+            inputExec.execute(() -> {
+                if (session == null || closing.get() || closed.get()) return;
+                byte[] pkt = new byte[12 + payload.length];
+                UltraLinkProtocol.writeInt32(pkt, 0, UltraLinkProtocol.MAGIC_INPUT);
+                UltraLinkProtocol.writeInt32(pkt, 4, connId);
+                UltraLinkProtocol.writeInt32(pkt, 8, inputSeq.getAndIncrement());
+                System.arraycopy(payload, 0, pkt, 12, payload.length);
+                sendProtected(pkt);
+            });
+        } catch (RejectedExecutionException ignored) {}
     }
 
     private void sendReliableInput(final byte[] payload) {
-        if (closed.get() || relChannel == null) return;
-        inputExec.execute(() -> {
-            if (relChannel != null && !closed.get()) {
-                relChannel.sendMessage(UltraLinkProtocol.MSG_INPUT_REL, payload);
-            }
-        });
+        if (closing.get() || closed.get() || relChannel == null) return;
+        try {
+            inputExec.execute(() -> {
+                if (relChannel != null && !closing.get() && !closed.get()) {
+                    relChannel.sendMessage(UltraLinkProtocol.MSG_INPUT_REL, payload);
+                }
+            });
+        } catch (RejectedExecutionException ignored) {}
     }
 
     public void sendMousePosition(short x, short y, short refW, short refH) {
@@ -2150,43 +2265,56 @@ public final class NativeStreamClient {
         sendReliableInput(new byte[]{ IN_RELEASE_ALL });
     }
 
+    private static void joinQuietly(Thread t, long timeoutMs) {
+        if (t == null || t == Thread.currentThread()) return;
+        try { t.join(timeoutMs); } catch (Throwable ignored) {}
+    }
+
     public void stop() {
-        if (!closed.compareAndSet(false, true)) return;
-        connected.set(false);
+        if (!closing.compareAndSet(false, true)) return;
+        // Send MSG_CLOSE BEFORE flipping closed=true so ReliableUdpChannel actually flushes it on the wire!
         try {
             if (relChannel != null) relChannel.sendMessage(UltraLinkProtocol.MSG_CLOSE, new byte[0]);
+            Thread.sleep(20);
         } catch (Throwable ignored) {}
+
+        closed.set(true);
+        connected.set(false);
+        try { kexLatch.countDown(); } catch (Throwable ignored) {}
+        try { welcomeLatch.countDown(); } catch (Throwable ignored) {}
+        for (CountDownLatch l : rpcLatches.values()) {
+            try { l.countDown(); } catch (Throwable ignored) {}
+        }
+        rpcLatches.clear();
+
         try { inputExec.shutdownNow(); } catch (Throwable ignored) {}
         clearDecodeQueueAndRecycle();
         clearAuxQueueAndRecycle();
         videoChunkPool.clear();
         videoChunkPoolCount.set(0);
-        if (decoderInputThread != null) {
-            try { decoderInputThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (auxInputThread != null) {
-            try { auxInputThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (decoderDrainThread != null) {
-            try { decoderDrainThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (auxDrainThread != null) {
-            try { auxDrainThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (udpReadThread != null) {
-            try { udpReadThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (pumpThread != null) {
-            try { pumpThread.interrupt(); } catch (Throwable ignored) {}
-        }
-        if (audioOutThread != null) {
-            try { audioOutThread.interrupt(); } catch (Throwable ignored) {}
+
+        Thread[] workers = new Thread[]{
+                decoderInputThread, auxInputThread, decoderDrainThread, auxDrainThread,
+                udpReadThread, pumpThread, audioOutThread
+        };
+        for (Thread t : workers) {
+            if (t != null) {
+                try { t.interrupt(); } catch (Throwable ignored) {}
+            }
         }
         synchronized (audioLock) {
             audioJitterQueue.clear();
             audioLock.notifyAll();
         }
         try { if (session != null) session.close(); } catch (Throwable ignored) {}
+
+        // Join decoder & audio threads briefly BEFORE releasing native MediaCodec/EGL/AudioTrack handles
+        joinQuietly(decoderInputThread, 350);
+        joinQuietly(decoderDrainThread, 350);
+        joinQuietly(auxInputThread, 250);
+        joinQuietly(auxDrainThread, 250);
+        joinQuietly(audioOutThread, 300);
+
         synchronized (codecLock) {
             if (videoDecoder != null) {
                 try { videoDecoder.stop(); } catch (Throwable ignored) {}
@@ -2204,10 +2332,13 @@ public final class NativeStreamClient {
                 trueColorRenderer = null;
             }
         }
-        if (audioTrack != null) {
-            try { audioTrack.stop(); } catch (Throwable ignored) {}
-            try { audioTrack.release(); } catch (Throwable ignored) {}
-            audioTrack = null;
+        synchronized (audioInitLock) {
+            AudioTrack at = this.audioTrack;
+            this.audioTrack = null;
+            if (at != null) {
+                try { at.stop(); } catch (Throwable ignored) {}
+                try { at.release(); } catch (Throwable ignored) {}
+            }
         }
     }
 }

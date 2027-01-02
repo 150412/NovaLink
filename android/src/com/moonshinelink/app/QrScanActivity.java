@@ -371,65 +371,106 @@ public class QrScanActivity extends Activity {
         }
     }
 
+    private final Object cameraLock = new Object();
+
     private void openCamera(int viewW, int viewH) {
-        try {
-            CameraManager mgr = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-            String backCam = null;
-            CameraCharacteristics chosenChars = null;
-            for (String id : mgr.getCameraIdList()) {
-                CameraCharacteristics ch = mgr.getCameraCharacteristics(id);
-                Integer facing = ch.get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                    backCam = id;
-                    chosenChars = ch;
-                    break;
-                }
-                if (backCam == null) {
-                    backCam = id;
-                    chosenChars = ch;
-                }
-            }
-            if (backCam == null) return;
-
-            if (chosenChars != null) {
-                Boolean hasFlash = chosenChars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                flashAvailable = Boolean.TRUE.equals(hasFlash);
-                StreamConfigurationMap map = chosenChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                if (map != null) {
-                    Size[] sizes = map.getOutputSizes(SurfaceTexture.class);
-                    if (sizes != null && sizes.length > 0) {
-                        previewSize = pickBestPreviewSize(sizes);
+        synchronized (cameraLock) {
+            if (!cameraResumed || cameraDevice != null) return;
+            try {
+                CameraManager mgr = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                String backCam = null;
+                CameraCharacteristics chosenChars = null;
+                for (String id : mgr.getCameraIdList()) {
+                    CameraCharacteristics ch = mgr.getCameraCharacteristics(id);
+                    Integer facing = ch.get(CameraCharacteristics.LENS_FACING);
+                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                        backCam = id;
+                        chosenChars = ch;
+                        break;
+                    }
+                    if (backCam == null) {
+                        backCam = id;
+                        chosenChars = ch;
                     }
                 }
-            }
-            runOnUiThread(() -> applyCenterCropTransform(viewW, viewH));
+                if (backCam == null) return;
 
-            imageReader = ImageReader.newInstance(960, 720, ImageFormat.YUV_420_888, 2);
-            imageReader.setOnImageAvailableListener(reader -> {
-                Image img = reader.acquireLatestImage();
-                if (img == null) return;
-                try {
-                    if (!decoded.get()) tryDecodeImage(img);
-                } finally {
-                    img.close();
-                }
-            }, bgHandler);
-
-            mgr.openCamera(backCam, new CameraDevice.StateCallback() {
-                @Override public void onOpened(CameraDevice camera) {
-                    if (!cameraResumed || isFinishing() || isDestroyed() || bgHandler == null) {
-                        camera.close();
-                        return;
+                Size yuvSize = new Size(960, 720);
+                if (chosenChars != null) {
+                    Boolean hasFlash = chosenChars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                    flashAvailable = Boolean.TRUE.equals(hasFlash);
+                    StreamConfigurationMap map = chosenChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                    if (map != null) {
+                        Size[] sizes = map.getOutputSizes(SurfaceTexture.class);
+                        if (sizes != null && sizes.length > 0) {
+                            previewSize = pickBestPreviewSize(sizes);
+                        }
+                        Size[] yuvSizes = map.getOutputSizes(ImageFormat.YUV_420_888);
+                        if (yuvSizes != null && yuvSizes.length > 0) {
+                            yuvSize = pickBestYuvSize(yuvSizes);
+                        }
                     }
-                    cameraDevice = camera;
-                    startPreview();
                 }
-                @Override public void onDisconnected(CameraDevice camera) { camera.close(); cameraDevice = null; }
-                @Override public void onError(CameraDevice camera, int error) { camera.close(); cameraDevice = null; }
-            }, bgHandler);
-        } catch (Exception e) {
-            runOnUiThread(() -> Toast.makeText(this, "打开相机失败: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> applyCenterCropTransform(viewW, viewH));
+
+                if (imageReader != null) {
+                    try { imageReader.close(); } catch (Throwable ignored) {}
+                    imageReader = null;
+                }
+                imageReader = ImageReader.newInstance(yuvSize.getWidth(), yuvSize.getHeight(), ImageFormat.YUV_420_888, 2);
+                imageReader.setOnImageAvailableListener(reader -> {
+                    Image img = reader.acquireLatestImage();
+                    if (img == null) return;
+                    try {
+                        if (!decoded.get()) tryDecodeImage(img);
+                    } finally {
+                        img.close();
+                    }
+                }, bgHandler);
+
+                mgr.openCamera(backCam, new CameraDevice.StateCallback() {
+                    @Override public void onOpened(CameraDevice camera) {
+                        synchronized (cameraLock) {
+                            if (!cameraResumed || isFinishing() || isDestroyed() || bgHandler == null) {
+                                camera.close();
+                                return;
+                            }
+                            cameraDevice = camera;
+                            startPreview();
+                        }
+                    }
+                    @Override public void onDisconnected(CameraDevice camera) {
+                        synchronized (cameraLock) {
+                            camera.close();
+                            if (cameraDevice == camera) cameraDevice = null;
+                        }
+                    }
+                    @Override public void onError(CameraDevice camera, int error) {
+                        synchronized (cameraLock) {
+                            camera.close();
+                            if (cameraDevice == camera) cameraDevice = null;
+                        }
+                    }
+                }, bgHandler);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "打开相机失败: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
         }
+    }
+
+    private static Size pickBestYuvSize(Size[] sizes) {
+        Size best = sizes[0];
+        int bestScore = Integer.MAX_VALUE;
+        for (Size s : sizes) {
+            if (s.getWidth() > 1280 || s.getHeight() > 960) continue;
+            if (s.getWidth() < 480 || s.getHeight() < 360) continue;
+            int score = Math.abs(s.getWidth() - 960) + Math.abs(s.getHeight() - 720);
+            if (score < bestScore) {
+                bestScore = score;
+                best = s;
+            }
+        }
+        return best;
     }
 
     private static Size pickBestPreviewSize(Size[] sizes) {
@@ -470,7 +511,7 @@ public class QrScanActivity extends Activity {
     private void startPreview() {
         try {
             SurfaceTexture st = textureView.getSurfaceTexture();
-            if (st == null || cameraDevice == null) return;
+            if (st == null || cameraDevice == null || imageReader == null) return;
             st.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
             if (previewSurface != null) {
                 try { previewSurface.release(); } catch (Throwable ignored) {}
@@ -487,13 +528,21 @@ public class QrScanActivity extends Activity {
             CameraCaptureSession.StateCallback cb = new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession session) {
-                    if (cameraDevice == null) return;
-                    captureSession = session;
-                    try {
-                        session.setRepeatingRequest(previewRequestBuilder.build(), null, bgHandler);
-                    } catch (Exception ignored) {}
+                    synchronized (cameraLock) {
+                        if (cameraDevice == null || !cameraResumed) {
+                            try { session.close(); } catch (Throwable ignored) {}
+                            return;
+                        }
+                        captureSession = session;
+                        try {
+                            session.setRepeatingRequest(previewRequestBuilder.build(), null, bgHandler);
+                        } catch (Exception ignored) {}
+                    }
                 }
-                @Override public void onConfigureFailed(CameraCaptureSession session) {}
+                @Override
+                public void onConfigureFailed(CameraCaptureSession session) {
+                    runOnUiThread(() -> Toast.makeText(QrScanActivity.this, "相机预览初始化失败，可使用底部手动粘贴连接", Toast.LENGTH_SHORT).show());
+                }
             };
 
             if (Build.VERSION.SDK_INT >= 28) {
@@ -553,10 +602,12 @@ public class QrScanActivity extends Activity {
     }
 
     private void closeCamera() {
-        if (captureSession != null) { try { captureSession.close(); } catch (Throwable ignored) {} captureSession = null; }
-        if (cameraDevice != null) { try { cameraDevice.close(); } catch (Throwable ignored) {} cameraDevice = null; }
-        if (previewSurface != null) { try { previewSurface.release(); } catch (Throwable ignored) {} previewSurface = null; }
-        if (imageReader != null) { try { imageReader.close(); } catch (Throwable ignored) {} imageReader = null; }
+        synchronized (cameraLock) {
+            if (captureSession != null) { try { captureSession.close(); } catch (Throwable ignored) {} captureSession = null; }
+            if (cameraDevice != null) { try { cameraDevice.close(); } catch (Throwable ignored) {} cameraDevice = null; }
+            if (previewSurface != null) { try { previewSurface.release(); } catch (Throwable ignored) {} previewSurface = null; }
+            if (imageReader != null) { try { imageReader.close(); } catch (Throwable ignored) {} imageReader = null; }
+        }
     }
 
     private int dp(float v) {

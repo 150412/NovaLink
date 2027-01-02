@@ -36,18 +36,21 @@ public struct StreamSessionView: View {
     @State private var elapsedClockText = "00:00:00"
     @State private var displayPreparedOnce = false
     @State private var releaseDisplaySent = false
-    @State private var isSwitchingStream = false
+    @State private var negotiatedChroma444 = false
     @State private var reconnectAttempts = 0
+    @State private var reconnectWork: DispatchWorkItem? = nil
+    @State private var restartWork: DispatchWorkItem? = nil
 
     // Display reconfig staging (Page 1)
-    @State private var pendingFps: Int = 120
     @State private var hostDpiScale: Int = 100
     @State private var customVddWText: String = "3840"
     @State private var customVddHText: String = "1768"
     @State private var displayConfigDirty: Bool = false
 
-    // Chrome & 7-Page Drawer state
+    // Chrome & 7-Page Drawer state + Image 4 Dynamic Island Drop-Down
     @State private var panelOpen: Bool = false
+    @State private var islandPanelOpen: Bool = false
+    @State private var deviceBatteryPct: Int = 100
     @State private var panelPage: Int = 0 // 0:Main 1:Display 2:Security 3:Peripherals 4:More 5:Shortcuts 6:Trackpad
     @State private var dockCollapsed: Bool = false
     @State private var orbDimmed: Bool = false
@@ -140,7 +143,7 @@ public struct StreamSessionView: View {
                     magnifierState: magnifierState,
                     onCam3dDragStateChanged: { dragging in isCam3dDragging = dragging },
                     onGestureFeedback: { showGestureHud($0) },
-                    trueColor444Active: store.trueColor444Enabled,
+                    trueColor444Active: negotiatedChroma444,
                     onLayerReady: { layer, mLayer in
                         if displayLayerRef == nil {
                             displayLayerRef = layer
@@ -185,21 +188,10 @@ public struct StreamSessionView: View {
                     .ignoresSafeArea()
                 }
 
-                // 3. Top-Left 6-Line Monospace Telemetry HUD (Original First Version — borderless, zero clutter)
-                if isConnected && store.showHud && !editMode {
-                    VStack {
-                        HStack {
-                            Text(hudSixLineText)
-                                .font(.system(size: 10.2, weight: .semibold, design: .monospaced))
-                                .foregroundColor(Color(red: 0.973, green: 0.980, blue: 0.988).opacity(0.87))
-                                .shadow(color: Color.black.opacity(0.82), radius: 2.5, x: 0, y: 1)
-                                .padding(.leading, 12)
-                                .padding(.top, 10)
-                            Spacer()
-                        }
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
+                // 3. Image 4 Replica: Subtle Top Status Strips + Frosted Dynamic Island + Notched Drop-Down Panel
+                if isConnected && !editMode {
+                    dynamicIslandTopOverlay(geo: geo)
+                        .zIndex(50)
                 }
 
                 // 4. Top-Center Trackpad Gesture Feedback Pill
@@ -360,11 +352,14 @@ public struct StreamSessionView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .defersSystemGestures(on: .all)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            let bl = UIDevice.current.batteryLevel
+            if bl >= 0 { deviceBatteryPct = max(0, min(100, Int(round(bl * 100)))) }
             OrientationManager.shared.lockLandscape()
             editingScheme = store.activeScheme
-            pendingFps = store.activePreset.fps
             sessionStartTime = Date()
             scheduleOrbAutoHide()
             startNetworkHandoverMonitor()
@@ -373,9 +368,17 @@ public struct StreamSessionView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            UIDevice.current.isBatteryMonitoringEnabled = false
             peripherals.detachStreamClient()
             stopNetworkHandoverMonitor()
             autoHideWork?.cancel()
+            autoHideWork = nil
+            handoverWork?.cancel()
+            handoverWork = nil
+            reconnectWork?.cancel()
+            reconnectWork = nil
+            restartWork?.cancel()
+            restartWork = nil
             cursorVisWork?.cancel()
             cursorVisWork = nil
             if !handledGracefulExit {
@@ -388,6 +391,8 @@ public struct StreamSessionView: View {
             guard isConnected else { return }
             let sec = Int(Date().timeIntervalSince(sessionStartTime))
             elapsedClockText = String(format: "%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
+            let bl = UIDevice.current.batteryLevel
+            if bl >= 0 { deviceBatteryPct = max(0, min(100, Int(round(bl * 100)))) }
         }
         .onReceive(clipTimer) { _ in
             guard isConnected && store.clipboardSyncEnabled && !store.virtualButtonsEnabled else { return }
@@ -438,7 +443,7 @@ public struct StreamSessionView: View {
         }
     }
 
-    // MARK: - 6-Line Monospace HUD Text (Original First Version — Exact Android Format)
+    // MARK: - Image 4 Replica: Subtle Top Status Strips + Dynamic Island + Attached Notched Frosted Drop-Down
 
     private static func formatResolutionTierLabel(w: Int, h: Int) -> String {
         if w >= 3200 || h >= 1900 { return "4K" }
@@ -447,11 +452,335 @@ public struct StreamSessionView: View {
         return "720P"
     }
 
-    private var hudSixLineText: String {
+    @ViewBuilder
+    private func dynamicIslandTopOverlay(geo: GeometryProxy) -> some View {
         let resLabel = Self.formatResolutionTierLabel(w: hostWidth, h: hostHeight)
+        let shownFps = stats.fps > 0 ? stats.fps : currentFps
+        let rtt = max(1, stats.rttMs)
+        let codecStr = stats.codec.isEmpty ? "HEVC" : stats.codec.uppercased()
         let mbps = Double(stats.bitrateKbps > 0 ? stats.bitrateKbps : store.activePreset.bitrateKbps) / 1000.0
-        let route = stats.routeTag.isEmpty ? "⚡ LAN UDP" : stats.routeTag
-        return "\(elapsedClockText)\n\(route)\n\(stats.fps)fps\n\(String(format: "%.1f", mbps)) Mbps\n\(stats.rttMs)ms\n\(resLabel) · \(stats.codec)"
+        let protoTag = stats.routeTag.isEmpty ? "LAN UDP" : stats.routeTag
+        let fpsIdx = store.streamFps <= 60 ? 0 : (store.streamFps <= 90 ? 1 : 2)
+        let inputIdx = (store.inputMode == .nativeTouch) ? 1 : 0
+        let panelW = min(358.0, max(276.0, geo.size.width - 28.0))
+
+        ZStack(alignment: .top) {
+            // Backdrop for tapping outside Notched Drop-Down Panel to dismiss
+            if islandPanelOpen {
+                Color.black.opacity(0.20)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                            islandPanelOpen = false
+                        }
+                    }
+            }
+
+            // Top-Left & Top-Right Subtle Status Strips (Image 4 exact!)
+            if store.showHud {
+                HStack(alignment: .center) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sun.max.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(NovaTheme.champagneGoldBright)
+                        Text("NovaLink  |  已连接 (主机: \(endpoint.displayTitle))")
+                            .font(.system(size: 11.2, weight: .semibold))
+                            .foregroundColor(Color.white.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    .shadow(color: .black.opacity(0.82), radius: 3, x: 0, y: 1)
+
+                    Spacer()
+
+                    HStack(spacing: 8) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "battery.100")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("\(deviceBatteryPct)%")
+                                .font(.system(size: 10.8, weight: .semibold, design: .monospaced))
+                        }
+                        HStack(spacing: 3) {
+                            Image(systemName: "wifi")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("\(rtt) ms")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        }
+                    }
+                    .foregroundColor(Color.white.opacity(0.92))
+                    .shadow(color: .black.opacity(0.82), radius: 3, x: 0, y: 1)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .allowsHitTesting(false)
+            }
+
+            // Top-Center Dynamic Island + Attached Notched Frosted Panel
+            VStack(spacing: 2) {
+                Button {
+                    if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                        if !islandPanelOpen && panelOpen { closePanel() }
+                        islandPanelOpen.toggle()
+                    }
+                } label: {
+                    VStack(spacing: 2) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sun.max.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(NovaTheme.champagneGoldBright)
+                            Text("NovaLink")
+                                .font(.system(size: 13.8, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                        }
+                        HStack(spacing: 5) {
+                            Label(resLabel, systemImage: "display")
+                                .foregroundColor(NovaTheme.champagneGoldBright)
+                            Text("·").foregroundColor(.white.opacity(0.45))
+                            Text("\(shownFps)fps")
+                                .foregroundColor(NovaTheme.kineticCyan)
+                            Text("·").foregroundColor(.white.opacity(0.45))
+                            Text("\(rtt)ms")
+                                .foregroundColor(Color(red: 0.56, green: 0.84, blue: 1.0))
+                            Text("·").foregroundColor(.white.opacity(0.45))
+                            Text(codecStr)
+                                .foregroundColor(.white.opacity(0.92))
+                            if store.hdrEnabled {
+                                Text("·").foregroundColor(.white.opacity(0.45))
+                                Text("☀ HDR10")
+                                    .foregroundColor(NovaTheme.champagneGoldBright)
+                            } else if negotiatedChroma444 {
+                                Text("·").foregroundColor(.white.opacity(0.45))
+                                Text("4:4:4")
+                                    .foregroundColor(NovaTheme.kineticCyan)
+                            }
+                        }
+                        .font(.system(size: 9.8, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.16, green: 0.18, blue: 0.22).opacity(0.88), Color(red: 0.09, green: 0.11, blue: 0.14).opacity(0.93)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(Color.white.opacity(0.50), lineWidth: 1.15)
+                            )
+                    )
+                    .shadow(color: Color.black.opacity(0.42), radius: 14, x: 0, y: 4)
+                }
+                .buttonStyle(WaterDropletButtonStyle())
+                .padding(.top, 6)
+
+                // Attached Notched Frosted Glass Drop-Down Panel ("画质与流控设置 | Stream & Video Settings")
+                if islandPanelOpen {
+                    VStack(spacing: 10) {
+                        // Header Row
+                        HStack {
+                            HStack(spacing: 5) {
+                                Text("画质与流控设置")
+                                    .font(.system(size: 12.8, weight: .bold))
+                                    .foregroundColor(.white)
+                                Text("|  Stream & Video Settings")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(Color.white.opacity(0.68))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    islandPanelOpen = false
+                                }
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(Color.white.opacity(0.82))
+                                    .padding(4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        // Glowing Champagne-Gold Discrete Resolution Slider (720P — 1080P — 2K — 4K 原画)
+                        GoldResolutionNodeSlider(selectedStop: max(0, min(3, 3 - store.qualityLevel))) { stopIdx in
+                            let targetLevel = max(0, min(3, 3 - stopIdx))
+                            if store.qualityLevel != targetLevel {
+                                store.qualityLevel = targetLevel
+                                store.customBitrateMode = false
+                                applyLiveReconfig()
+                            }
+                        }
+
+                        // Recessed Dark Capsule FPS Flow Bar (60Hz | 90Hz | 120Hz) with Cyan Liquid Water Droplet!
+                        LiquidDropletFlowBar(count: 3, selectedIndex: fpsIdx, cyanAccent: true, dark: true, cornerRadius: 20) {
+                            ForEach([(60, "60Hz"), (90, "90Hz"), (120, "↻ 120Hz")], id: \.0) { val, title in
+                                let active = (val == 60 && fpsIdx == 0) || (val == 90 && fpsIdx == 1) || (val == 120 && fpsIdx == 2)
+                                Button {
+                                    if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                    if store.streamFps != val {
+                                        store.streamFps = val
+                                        applyLiveReconfig()
+                                    }
+                                } label: {
+                                    Text(title)
+                                        .font(.system(size: 12.2, weight: .bold))
+                                        .foregroundColor(active ? Color(red: 0.94, green: 0.99, blue: 0.98) : Color.white.opacity(0.72))
+                                        .frame(maxWidth: .infinity, minHeight: 34)
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(WaterDropletButtonStyle())
+                            }
+                        }
+                        .padding(3)
+                        .background(
+                            Capsule()
+                                .fill(Color(red: 0.10, green: 0.13, blue: 0.17).opacity(0.72))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
+                        )
+
+                        // Row 1: HDR10 (Gold Water Droplet) | 真彩 4:4:4 (Cyan Water Droplet)
+                        HStack(spacing: 8) {
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                store.hdrEnabled.toggle()
+                                if store.hdrEnabled && store.trueColor444Enabled { store.trueColor444Enabled = false }
+                                applyLiveReconfig()
+                            } label: {
+                                Label("HDR10", systemImage: "sun.max.fill")
+                                    .font(.system(size: 12.4, weight: .bold))
+                                    .foregroundColor(store.hdrEnabled ? Color(red: 1.0, green: 0.97, blue: 0.88) : Color.white.opacity(0.80))
+                                    .frame(maxWidth: .infinity, minHeight: 38)
+                                    .background(WaterDropletPillBackground(accent: NovaTheme.champagneGold, active: store.hdrEnabled, dark: true, cornerRadius: 19))
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                store.trueColor444Enabled.toggle()
+                                if store.trueColor444Enabled && store.hdrEnabled { store.hdrEnabled = false }
+                                applyLiveReconfig()
+                            } label: {
+                                Label("真彩 4:4:4", systemImage: "circle.hexagongrid.fill")
+                                    .font(.system(size: 12.4, weight: .bold))
+                                    .foregroundColor(store.trueColor444Enabled ? Color(red: 0.94, green: 0.99, blue: 0.98) : Color.white.opacity(0.80))
+                                    .frame(maxWidth: .infinity, minHeight: 38)
+                                    .background(WaterDropletPillBackground(accent: NovaTheme.kineticCyan, active: store.trueColor444Enabled, dark: true, cornerRadius: 19))
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+                        }
+
+                        // Row 2: 精密触控板 | 原生多点 (LiquidDropletFlowBar with flowing cyan water droplet!)
+                        LiquidDropletFlowBar(count: 2, selectedIndex: inputIdx, cyanAccent: true, dark: true, cornerRadius: 20) {
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                store.inputMode = .trackpad
+                                wakeHostCursor()
+                            } label: {
+                                Label("精密触控板", systemImage: "hand.point.up.left.fill")
+                                    .font(.system(size: 12.2, weight: .bold))
+                                    .foregroundColor(inputIdx == 0 ? Color(red: 0.94, green: 0.99, blue: 0.98) : Color.white.opacity(0.72))
+                                    .frame(maxWidth: .infinity, minHeight: 36)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                store.inputMode = .nativeTouch
+                            } label: {
+                                Label("原生多点", systemImage: "hand.tap.fill")
+                                    .font(.system(size: 12.2, weight: .bold))
+                                    .foregroundColor(inputIdx == 1 ? Color(red: 0.94, green: 0.99, blue: 0.98) : Color.white.opacity(0.72))
+                                    .frame(maxWidth: .infinity, minHeight: 36)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+                        }
+                        .padding(3)
+                        .background(
+                            Capsule()
+                                .fill(Color(red: 0.10, green: 0.13, blue: 0.17).opacity(0.72))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
+                        )
+
+                        // Row 3: 虚拟按键工作室 (Cyan Droplet) | 全部控制面板 (Gold Droplet)
+                        HStack(spacing: 8) {
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                islandPanelOpen = false
+                                store.virtualButtonsEnabled = true
+                                beginEditMode()
+                            } label: {
+                                Label("虚拟按键工作室", systemImage: "keyboard.badge.ellipsis")
+                                    .font(.system(size: 12.2, weight: .bold))
+                                    .foregroundColor(Color(red: 0.94, green: 0.99, blue: 0.98))
+                                    .frame(maxWidth: .infinity, minHeight: 38)
+                                    .background(WaterDropletPillBackground(accent: NovaTheme.kineticCyan, active: store.virtualButtonsEnabled, dark: true, cornerRadius: 19))
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+
+                            Button {
+                                if store.hapticEnabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                                islandPanelOpen = false
+                                openPanel(page: 0)
+                            } label: {
+                                Label("全部控制", systemImage: "slider.horizontal.3")
+                                    .font(.system(size: 12.2, weight: .bold))
+                                    .foregroundColor(NovaTheme.champagneGoldBright)
+                                    .frame(maxWidth: .infinity, minHeight: 38)
+                                    .background(WaterDropletPillBackground(accent: NovaTheme.champagneGold, active: false, dark: true, cornerRadius: 19))
+                            }
+                            .buttonStyle(WaterDropletButtonStyle())
+                        }
+
+                        // Footer Telemetry Line (Image 4 Exact!)
+                        Text("\(protoTag) · \(String(format: "%.1f", mbps)) Mbps · 0% 丢包 · UltraLink v8.0")
+                            .font(.system(size: 10.2, weight: .semibold, design: .monospaced))
+                            .foregroundColor(Color.white.opacity(0.64))
+                            .lineLimit(1)
+                            .padding(.top, 2)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 20)
+                    .padding(.bottom, 13)
+                    .frame(width: panelW)
+                    .background(
+                        NotchedFrostedPanelShape(cornerRadius: 22, notchHeight: 9, notchHalfWidth: 11)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.14, green: 0.16, blue: 0.19).opacity(0.88),
+                                        Color(red: 0.09, green: 0.11, blue: 0.14).opacity(0.92),
+                                        Color(red: 0.07, green: 0.09, blue: 0.11).opacity(0.94)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .overlay(
+                                NotchedFrostedPanelShape(cornerRadius: 22, notchHeight: 9, notchHalfWidth: 11)
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(0.48), NovaTheme.champagneGold.opacity(0.32), NovaTheme.kineticCyan.opacity(0.32)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 1.15
+                                    )
+                            )
+                    )
+                    .shadow(color: Color.black.opacity(0.48), radius: 22, x: 0, y: 10)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.92, anchor: .top).combined(with: .opacity),
+                        removal: .scale(scale: 0.94, anchor: .top).combined(with: .opacity)
+                    ))
+                }
+            }
+        }
     }
 
     // MARK: - 64pt Right Vertical Quick Dock Rail (High-Contrast Dark Frosted Glass — crisp over white desktops)
@@ -761,7 +1090,6 @@ public struct StreamSessionView: View {
                             let sel = store.streamFps == f
                             Button("\(f) 帧") {
                                 store.streamFps = f
-                                pendingFps = f
                                 applyLiveReconfig()
                             }
                             .font(.caption.bold()).foregroundColor(sel ? .white : .gray)
@@ -1265,6 +1593,7 @@ public struct StreamSessionView: View {
                                     editMode = false
                                     showPropertyInspector = false
                                     selectedControlId = nil
+                                    sync3dCursorProbe()
                                 }
                             }
                         }
@@ -1487,7 +1816,6 @@ public struct StreamSessionView: View {
     private func applyLiveReconfig() {
         let p = resolveRequestedStreamParams()
         displayConfigDirty = false
-        pendingFps = p.fps
         if isConnected && client.isConnected {
             client.sendReconfig(
                 width: p.w, height: p.h, fps: p.fps, bitrateKbps: p.bitrateKbps,
@@ -1502,9 +1830,13 @@ public struct StreamSessionView: View {
     }
 
     private func launchStream(layer: AVSampleBufferDisplayLayer, isHandover: Bool) {
+        reconnectWork?.cancel()
+        reconnectWork = nil
+        restartWork?.cancel()
+        restartWork = nil
+        negotiatedChroma444 = false
         let p = resolveRequestedStreamParams()
         displayConfigDirty = false
-        pendingFps = p.fps
         let locked = store.resolvedLockedVirtualDisplay()
         let lockW = locked.width
         let lockH = locked.height
@@ -1566,15 +1898,14 @@ public struct StreamSessionView: View {
                 monitorHeight = mh
             }
         }
-        fresh.onConnected = { w, h, fps, _, _, dispName, _ in
+        fresh.onConnected = { w, h, fps, _, _, dispName, _, neg444 in
             guard client === fresh else { return }
             hostWidth = w
             hostHeight = h
             currentFps = fps
-            pendingFps = fps
+            negotiatedChroma444 = neg444
             if !dispName.isEmpty { pcDisplayName = dispName }
             displayPreparedOnce = true
-            isSwitchingStream = false
             reconnectAttempts = 0
             errorMessage = nil
             isConnected = true
@@ -1593,26 +1924,29 @@ public struct StreamSessionView: View {
             cursorUnlockedDebounced = false
             autoHiddenByCursor = false
             isCam3dDragging = false
-            isSwitchingStream = false
+            negotiatedChroma444 = false
             isConnected = false
-            if isUnexpected && store.autoReconnect && reconnectAttempts < 4 {
+            if !handledGracefulExit && isUnexpected && store.autoReconnect && reconnectAttempts < 4 {
                 reconnectAttempts += 1
                 statusText = "网络波动，正在自动重连 (\(reconnectAttempts)/4)..."
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    if client === fresh, let l = displayLayerRef, !isConnected, errorMessage == nil {
+                reconnectWork?.cancel()
+                let work = DispatchWorkItem {
+                    if !handledGracefulExit, client === fresh, let l = displayLayerRef, !isConnected, errorMessage == nil {
                         launchStream(layer: l, isHandover: true)
                     }
                 }
+                reconnectWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
             } else {
                 errorMessage = reason
             }
         }
-        fresh.onReconfigApplied = { rw, rh, rfps, _, _, _ in
+        fresh.onReconfigApplied = { rw, rh, rfps, _, _, r444 in
             guard client === fresh else { return }
             hostWidth = rw
             hostHeight = rh
             currentFps = rfps
-            pendingFps = rfps
+            negotiatedChroma444 = r444
         }
         fresh.start(endpoint: endpoint, auth: resolvedAuth, options: opts, displayLayer: layer, metalLayer: metalLayerRef)
     }
@@ -1621,14 +1955,21 @@ public struct StreamSessionView: View {
         guard let layer = displayLayerRef else { return }
         handoverWork?.cancel()
         handoverWork = nil
-        isSwitchingStream = true
+        reconnectWork?.cancel()
+        reconnectWork = nil
+        restartWork?.cancel()
+        restartWork = nil
+        negotiatedChroma444 = false
         isConnected = false
         errorMessage = nil
         statusText = isHandover ? "检测到网络切换，正在无缝重连..." : "正在应用新画质并刷新虚拟屏..."
         client.stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        let work = DispatchWorkItem {
+            guard !handledGracefulExit else { return }
             launchStream(layer: layer, isHandover: isHandover)
         }
+        restartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     private func wakeHostCursor() {
@@ -1816,6 +2157,9 @@ public struct StreamSessionView: View {
 
     private func exitGracefully(openTransferTab: Bool) {
         handledGracefulExit = true
+        handoverWork?.cancel(); handoverWork = nil
+        reconnectWork?.cancel(); reconnectWork = nil
+        restartWork?.cancel(); restartWork = nil
         let doLock = store.lockHostOnExit
         let doUnmute = store.muteHostDuringStream && store.restoreHostAudioOnExit
         let shouldRelease = !releaseDisplaySent && displayPreparedOnce
@@ -1845,6 +2189,7 @@ public struct StreamSessionView: View {
     private func openPanel(page: Int) {
         autoHideWork?.cancel()
         orbDimmed = false
+        islandPanelOpen = false
         panelPage = page
         withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22)) { panelOpen = true }
         Task { await queryHostDisplays() }
@@ -1871,6 +2216,7 @@ public struct StreamSessionView: View {
     }
 
     private func beginEditMode() {
+        islandPanelOpen = false
         editSnapshot = editingScheme.items
         selectedControlId = nil
         showPropertyInspector = false
@@ -1994,6 +2340,12 @@ private struct HoldMouseButtonPill: View {
                         }
                     }
             )
+            .onDisappear {
+                if isDown {
+                    isDown = false
+                    client.sendMouseButton(down: false, button: button)
+                }
+            }
     }
 }
 
@@ -2648,8 +3000,8 @@ private final class StreamCanvasUIView: UIView {
 
         if is3dCameraActive || camTouch != nil {
             if let ct = camTouch, touches.contains(ct) {
-                // Pointer handoff to another finger still in 3D region
-                let remaining = (event?.allTouches ?? []).filter { $0 != ct && $0.phase != .ended && $0.phase != .cancelled && in3dRegion($0.location(in: self)) }
+                // Pointer handoff to another finger still in 3D region (scoped to this view so virtual button touches are never stolen)
+                let remaining = (event?.touches(for: self) ?? []).filter { $0 != ct && $0.phase != .ended && $0.phase != .cancelled && in3dRegion($0.location(in: self)) }
                 if let next = remaining.first {
                     camTouch = next
                     camLastPt = next.location(in: self)

@@ -465,6 +465,10 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 if (doc.RootElement.TryGetProperty("action", out var aEl)) act = (aEl.GetString() ?? "").Trim().ToLowerInvariant();
             }
             catch { }
+            if (_isPreLoginServiceHost && act != "cad")
+            {
+                return JsonResp(409, new { ok = false, error = "预登录服务模式仅支持发送 Ctrl+Alt+Del 解锁指令" });
+            }
             if (act is "lock" or "sleep" or "reboot" or "shutdown" && !_settings.Current.AllowRemotePower)
             {
                 return JsonResp(403, new { ok = false, error = "电脑端安全设置中尚未开启「允许远程锁屏 / 电源指令」" });
@@ -784,44 +788,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         return sb.ToString();
     }
 
-    private bool IsPairedSunshineClientCert(string? clientCertSha256)
+    private static string GetQueryAuth(HttpContext ctx)
     {
-        if (string.IsNullOrWhiteSpace(clientCertSha256)) return false;
-        string needle = clientCertSha256.Trim();
-        string statePath = Path.Combine(_settings.SunshineConfigDirectory, "sunshine_state.json");
-        if (!File.Exists(statePath)) return false;
-        try
-        {
-            string raw = File.ReadAllText(statePath, Encoding.UTF8);
-            using var doc = JsonDocument.Parse(raw);
-            if (!doc.RootElement.TryGetProperty("root", out var rootEl)
-                || !rootEl.TryGetProperty("named_devices", out var devsEl)
-                || devsEl.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-            foreach (var item in devsEl.EnumerateArray())
-            {
-                if (!item.TryGetProperty("cert", out var cEl)) continue;
-                string pem = cEl.GetString() ?? "";
-                string b64 = pem.Replace("-----BEGIN CERTIFICATE-----", "", StringComparison.Ordinal)
-                                .Replace("-----END CERTIFICATE-----", "", StringComparison.Ordinal)
-                                .Replace("\r", "").Replace("\n", "").Replace(" ", "").Trim();
-                if (string.IsNullOrEmpty(b64)) continue;
-                try
-                {
-                    byte[] der = Convert.FromBase64String(b64);
-                    string hex = Convert.ToHexString(SHA256.HashData(der));
-                    if (string.Equals(hex, needle, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-                catch { }
-            }
-        }
-        catch { }
-        return false;
+        string? acct = ctx.Request.Query["acctAuth"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(acct)) return acct;
+        string? qAuth = ctx.Request.Query["auth"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(qAuth)) return qAuth;
+        return ctx.Request.Headers["X-MoonShine-Auth"].FirstOrDefault() ?? "";
     }
 
     private static bool FixedTimeSecretEquals(string candidate, string? expected)
@@ -914,22 +887,13 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 usedTempPasscode = true;
                 return true;
             }
-            if (!IsPairedSunshineClientCert(clientCertSha256))
+            // Allow stale rotated temporary passcode fallback ONLY on direct LAN when LAN passwordless is enabled
+            if (allowStaleTokenFallback && _settings.Current.AllowLanPasswordless && IsDirectNonLoopbackPrivateLan(remoteIp))
             {
-                // Allow stale rotated temporary passcode fallback ONLY on direct LAN when LAN passwordless is enabled
-                if (allowStaleTokenFallback && _settings.Current.AllowLanPasswordless && IsDirectNonLoopbackPrivateLan(remoteIp))
-                {
-                    return true;
-                }
-                RecordAuthFailure(remoteIp);
-                return false;
+                return true;
             }
-            return true;
-        }
-
-        if (IsPairedSunshineClientCert(clientCertSha256))
-        {
-            return true;
+            RecordAuthFailure(remoteIp);
+            return false;
         }
 
         return _settings.Current.AllowLanPasswordless && IsDirectNonLoopbackPrivateLan(remoteIp);
@@ -1012,8 +976,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         // === Static Custom Cover Preview JPEG (/api/v1/screen/preview) ===
         _app.MapGet("/api/v1/screen/preview", (HttpContext ctx) =>
         {
-            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
-                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            string auth = GetQueryAuth(ctx);
             if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权访问封面" }, statusCode: 401);
@@ -1030,8 +993,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         // === Live Dynamic-Quality & Multi-FPS (5~60fps) Screen Wall MJPEG Stream (/api/v1/screen-wall/stream) ===
         _app.MapGet("/api/v1/screen-wall/stream", async (HttpContext ctx) =>
         {
-            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
-                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            string auth = GetQueryAuth(ctx);
             if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 ctx.Response.StatusCode = 401;
@@ -1121,8 +1083,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         // === Live Screen Wall Single JPEG Frame (/api/v1/screen-wall/frame) ===
         _app.MapGet("/api/v1/screen-wall/frame", async (HttpContext ctx) =>
         {
-            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
-                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            string auth = GetQueryAuth(ctx);
             if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "Unauthorized" }, statusCode: 401);
@@ -1399,6 +1360,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
             _log($"[自动虚拟屏] 收到客户端 ({req.ClientName ?? "Mobile"} @ {ctx.Connection.RemoteIpAddress}) 虚拟屏锁定请求: {w}×{h}@{hz}Hz (HDR={req.Hdr}, DPI={(effDpi >= 100 ? effDpi + "%" : "auto")})");
 
+            _screenWall.SetYieldDxgiToStream(true);
             var (active, freshlyActivated, devName) = await VirtualDisplayManager.EnsurePhoneFullscreenVirtualDisplayAsync(
                 _extractor.VddDir, w, h, hz, pw, ph, _log, ctx.RequestAborted, req.Hdr, effDpi);
 
@@ -1409,8 +1371,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
                 bool needRestart = freshlyActivated
                                    || !_sunshine.IsBoundToVirtualDisplay
                                    || !string.Equals(_sunshine.BoundVirtualDisplayName, devName, StringComparison.OrdinalIgnoreCase)
-                                   || !_settings.Current.UseVirtualDisplay
-                                   || string.IsNullOrWhiteSpace(_settings.Current.VirtualDisplayOutputName);
+                                   || !_settings.Current.UseVirtualDisplay;
                 if (needRestart)
                 {
                     _settings.Current.UseVirtualDisplay = true;
@@ -1622,16 +1583,16 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
             {
                 return Results.Json(new { ok = false, error = "电脑端已关闭远程连接权限" }, statusCode: 403);
             }
-            if (_isPreLoginServiceHost)
-            {
-                return Results.Json(new { ok = false, error = "预登录服务模式暂不支持桌面快捷操作" }, statusCode: 409);
-            }
             if (!IsAuthorized(req.Auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权操作" }, statusCode: 401);
             }
 
             string act = req.Action.Trim().ToLowerInvariant();
+            if (_isPreLoginServiceHost && act != "cad")
+            {
+                return Results.Json(new { ok = false, error = "预登录服务模式仅支持发送 Ctrl+Alt+Del 解锁指令" }, statusCode: 409);
+            }
             if (act is "lock" or "sleep" or "reboot" or "shutdown" && !_settings.Current.AllowRemotePower)
             {
                 return Results.Json(new { ok = false, error = "电脑端安全设置中尚未开启「允许远程锁屏 / 电源指令」" }, statusCode: 403);
@@ -1884,8 +1845,7 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
         // === Quick Launch Apps API (快速启动同步与远程拉起) ===
         _app.MapGet("/api/v1/quicklaunch/list", (HttpContext ctx) =>
         {
-            string auth = ctx.Request.Query["acctAuth"].FirstOrDefault()
-                          ?? ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            string auth = GetQueryAuth(ctx);
             if (!IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true))
             {
                 return Results.Json(new { ok = false, error = "未授权访问快速启动列表" }, statusCode: 401);
@@ -1949,21 +1909,34 @@ public sealed class PairingCoordinatorService : IAsyncDisposable, IDisposable
 
         _app.MapGet("/connect", (HttpContext ctx) =>
         {
-            string id = ctx.Request.Query["id"].FirstOrDefault() ?? _settings.Current.DeviceId;
+            string auth = GetQueryAuth(ctx);
+            bool authed = IsAuthorized(auth, ctx.Connection.RemoteIpAddress, out _, allowStaleTokenFallback: true);
+            string? qId = ctx.Request.Query["id"].FirstOrDefault();
+            if (!authed && string.IsNullOrWhiteSpace(qId))
+            {
+                return Results.Json(new { ok = false, error = "Unauthorized" }, statusCode: 401);
+            }
+            string id = !string.IsNullOrWhiteSpace(qId) ? qId : _settings.Current.DeviceId;
             string ip = ctx.Request.Query["ip"].FirstOrDefault()
-                        ?? LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault()
+                        ?? (authed ? LanDiscoveryService.GetActiveLanIPv4Addresses().FirstOrDefault() : null)
                         ?? ctx.Request.Host.Host;
-            string name = ctx.Request.Query["name"].FirstOrDefault() ?? _settings.Current.EffectiveDeviceName;
-            string auth = ctx.Request.Query["auth"].FirstOrDefault() ?? "";
+            string name = ctx.Request.Query["name"].FirstOrDefault() ?? (authed ? _settings.Current.EffectiveDeviceName : "NovaLink Host");
             int hp = int.TryParse(ctx.Request.Query["hp"].FirstOrDefault(), out var hpv) ? hpv : _settings.Current.SunshineHttpPort;
             int hsp = int.TryParse(ctx.Request.Query["hsp"].FirstOrDefault(), out var hspv) ? hspv : _settings.Current.SunshineHttpsPort;
             int cp = int.TryParse(ctx.Request.Query["cp"].FirstOrDefault(), out var cpv) ? cpv : _settings.Current.CoordinatorPort;
+            int up = int.TryParse(ctx.Request.Query["up"].FirstOrDefault(), out var upv) ? upv : (authed ? _wan.ListenUdpPort : UltraLinkProtocol.DefaultUdpPort);
 
             string relay = ctx.Request.Query["r"].FirstOrDefault() ?? ctx.Request.Query["relay"].FirstOrDefault() ?? "";
-            string ipv6 = ctx.Request.Query["ipv6"].FirstOrDefault() ?? _wan.PublicIpv6;
+            string relayToken = ctx.Request.Query["rt"].FirstOrDefault() ?? "";
+            string mac = ctx.Request.Query["mac"].FirstOrDefault() ?? "";
+            string np = ctx.Request.Query["np"].FirstOrDefault() ?? "";
+            string ipv6 = ctx.Request.Query["ipv6"].FirstOrDefault() ?? (authed ? _wan.PublicIpv6 : "");
             string relaySuffix = string.IsNullOrWhiteSpace(relay) ? "" : $"&r={Uri.EscapeDataString(relay)}";
+            string rtSuffix = string.IsNullOrWhiteSpace(relayToken) ? "" : $"&rt={Uri.EscapeDataString(relayToken)}";
+            string macSuffix = string.IsNullOrWhiteSpace(mac) ? "" : $"&mac={Uri.EscapeDataString(mac)}";
+            string npSuffix = string.IsNullOrWhiteSpace(np) ? "" : $"&np={Uri.EscapeDataString(np)}";
             string v6Suffix = string.IsNullOrWhiteSpace(ipv6) ? "" : $"&ipv6={Uri.EscapeDataString(ipv6)}";
-            string deepLink = $"moonshine://connect?id={Uri.EscapeDataString(id)}&ip={Uri.EscapeDataString(ip)}&name={Uri.EscapeDataString(name)}&auth={Uri.EscapeDataString(auth)}&hp={hp}&hsp={hsp}&cp={cp}&v7=1&up={_wan.ListenUdpPort}{v6Suffix}{relaySuffix}";
+            string deepLink = $"moonshine://connect?id={Uri.EscapeDataString(id)}&ip={Uri.EscapeDataString(ip)}&name={Uri.EscapeDataString(name)}&auth={Uri.EscapeDataString(auth)}&hp={hp}&hsp={hsp}&cp={cp}&v7=1&up={up}{v6Suffix}{relaySuffix}{rtSuffix}{macSuffix}{npSuffix}";
             string html = BuildMobileLandingHtml(name, id, ip, deepLink, auth);
             return Results.Content(html, "text/html; charset=utf-8");
         });

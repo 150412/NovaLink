@@ -34,8 +34,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
@@ -67,6 +69,7 @@ import com.moonshinelink.app.net.WanPresenceMonitor;
 import com.moonshinelink.app.net.WolSender;
 import com.moonshinelink.app.ui.DisplayScaleHelper;
 import com.moonshinelink.app.ui.I18n;
+import com.moonshinelink.app.ui.LiquidDropletBar;
 import com.moonshinelink.app.ui.LiquidGlassDialog;
 import com.moonshinelink.app.ui.StreamIcons;
 import com.moonshinelink.app.ui.TogglePillView;
@@ -206,6 +209,11 @@ public class MainActivity extends Activity {
     private final FrameLayout[] navIconCapsules = new FrameLayout[5];
     private final ImageView[] navIconViews = new ImageView[5];
     private final TextView[] navLabels = new TextView[5];
+    private LiquidDropletBar bottomNavFlowBar;
+    private TextView lblDirectIdBigDisplay;
+    private View directIdCursorView;
+    private final Handler uiBlinkHandler = new Handler(Looper.getMainLooper());
+    private Runnable cursorBlinkRunnable;
     private boolean uiReadyForAnim = false;
 
     // Tab 1 (Dedicated Multi-Quality & Multi-FPS Live Screen Wall with 3 Switchable Layouts)
@@ -311,6 +319,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         activityForeground = false;
         vpnUiHandler.removeCallbacks(vpnUiTickRunnable);
+        uiBlinkHandler.removeCallbacksAndMessages(null);
         wanPresenceMonitor.stop();
         screenWallClient.stopAll();
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
@@ -577,17 +586,18 @@ public class MainActivity extends Activity {
         mainShell.addView(contentFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         spatialShell.addView(mainShell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating Liquid-Glass Capsule Navigation Dock (5 Tabs: 设备 / 屏幕墙 / 直连 / 文件 / 设置)
+        // Floating Liquid-Glass Capsule Navigation Dock (Image 1 Exact Style + Flowing Cyan Water-Droplet Bridge!)
         LinearLayout bottomWrap = new LinearLayout(this);
         bottomWrap.setOrientation(LinearLayout.VERTICAL);
         bottomWrap.setBackgroundColor(Color.TRANSPARENT);
+        bottomWrap.setClipChildren(false);
+        bottomWrap.setClipToPadding(false);
         bottomWrap.setPadding(dp(12), dp(4), dp(12), dp(12));
 
-        LinearLayout bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setBackground(new FloatingGlassDrawable(cNavBg, darkTheme, dp(30)));
-        bottomBar.setElevation(0f);
-        bottomBar.setPadding(dp(5), dp(5.5f), dp(5), dp(5.5f));
+        bottomNavFlowBar = new LiquidDropletBar(this, true, darkTheme);
+        bottomNavFlowBar.setBackground(new FloatingGlassDrawable(cNavBg, darkTheme, dp(32)));
+        bottomNavFlowBar.setElevation(0f);
+        bottomNavFlowBar.setPadding(dp(5), dp(5.5f), dp(5), dp(5.5f));
 
         final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.WINDOWS, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
         final String[] labels = { "设备", "屏幕墙", "直连", "文件", "设置" };
@@ -596,7 +606,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(2), dp(4.5f), dp(2), dp(4.5f));
+            item.setPadding(dp(2), dp(6f), dp(2), dp(6f));
             attachPressSpring(item, 0.92f);
             item.setOnClickListener(v -> {
                 DisplayScaleHelper.vibrateTick(v, this, false);
@@ -610,22 +620,22 @@ public class MainActivity extends Activity {
 
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
-            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            lb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
             lb.setSingleLine(true);
             lb.setEllipsize(TextUtils.TruncateAt.END);
             lb.setLetterSpacing(0.01f);
             lb.setGravity(Gravity.CENTER);
             lb.setPadding(0, dp(2), 0, 0);
 
-            item.addView(capsule, new LinearLayout.LayoutParams(dp(42), dp(25)));
+            item.addView(capsule, new LinearLayout.LayoutParams(dp(36), dp(22)));
             item.addView(lb);
             navItems[i] = item;
             navIconCapsules[i] = capsule;
             navIconViews[i] = iv;
             navLabels[i] = lb;
-            bottomBar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bottomNavFlowBar.addItem(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        bottomWrap.addView(bottomBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottomWrap.addView(bottomNavFlowBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         spatialShell.addView(bottomWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         rootStack.addView(spatialShell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -676,25 +686,28 @@ public class MainActivity extends Activity {
                 pages[i].setAlpha(1f);
             }
         }
+        if (bottomNavFlowBar != null) {
+            bottomNavFlowBar.selectIndex(idx, animate);
+        }
         final int[] navIconKinds = { StreamIcons.DEVICES_DUAL, StreamIcons.WINDOWS, StreamIcons.CLOUD, StreamIcons.FILE_XFER, StreamIcons.USER_CHECK };
         for (int i = 0; i < 5; i++) {
             boolean active = (i == idx);
-            int iconCol = active ? Color.WHITE : cSubText;
-            int lblCol = active ? (darkTheme ? 0xFFF8FAFC : cAccent) : cSubText;
+            int iconCol = active ? (darkTheme ? 0xFFF0FDFA : Color.WHITE) : cSubText;
+            int lblCol = active ? (darkTheme ? 0xFFF0FDFA : Color.WHITE) : cSubText;
             if (navItems[i] != null) {
-                navItems[i].setBackground(active ? new GlassCardDrawable(cAccentSoft, darkTheme, dp(22)) : null);
+                navItems[i].setBackground(null);
             }
             if (navIconCapsules[i] != null) {
-                navIconCapsules[i].setBackground(active ? makePrimaryGradient(13) : null);
+                navIconCapsules[i].setBackground(null);
                 if (active && animate) {
                     navIconCapsules[i].animate().cancel();
-                    navIconCapsules[i].setScaleX(0.80f);
-                    navIconCapsules[i].setScaleY(0.80f);
+                    navIconCapsules[i].setScaleX(0.84f);
+                    navIconCapsules[i].setScaleY(1.12f);
                     navIconCapsules[i].animate().withLayer().scaleX(1f).scaleY(1f)
-                            .setDuration(220).setInterpolator(new OvershootInterpolator(1.6f)).start();
+                            .setDuration(280).setInterpolator(new OvershootInterpolator(2.0f)).start();
                 }
             }
-            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], iconCol, dp(17)));
+            if (navIconViews[i] != null) navIconViews[i].setImageDrawable(StreamIcons.create(navIconKinds[i], iconCol, dp(18)));
             if (navLabels[i] != null) {
                 navLabels[i].setTextColor(lblCol);
                 navLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
@@ -721,19 +734,19 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(16), dp(18), dp(104));
 
-        // Apple HIG Large Title Header (clean typographic focus + 44dp floating glass controls)
+        // Image 1 Left Phone Header: Bold Champagne-Gold "NovaLink" + Glass Orbs
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
         headRow.setGravity(Gravity.CENTER_VERTICAL);
-        headRow.setPadding(dp(2), dp(6), dp(2), dp(16));
+        headRow.setPadding(dp(2), dp(6), dp(2), dp(12));
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("设备");
-        tvTitle.setTextColor(cText);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f);
+        tvTitle.setText("NovaLink");
+        tvTitle.setTextColor(darkTheme ? 0xFFE8C684 : 0xFFB8862E);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setLetterSpacing(-0.02f);
         titleCol.addView(tvTitle);
@@ -763,6 +776,38 @@ public class MainActivity extends Activity {
         scLp.leftMargin = dp(10);
         headRow.addView(scanOrb, scLp);
         root.addView(headRow);
+
+        // Image 1 Emerald-Cyan Frosted Status Pill: "● 局域网节点已就绪 · Online: LAN Node Ready"
+        LinearLayout lanStatusPill = new LinearLayout(this);
+        lanStatusPill.setOrientation(LinearLayout.HORIZONTAL);
+        lanStatusPill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable statusPillBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                darkTheme ? new int[]{ 0xCC0D2426, 0xCC0E1C22 } : new int[]{ 0xE6E6F7F3, 0xE6EFFBF7 });
+        statusPillBg.setCornerRadius(dp(14));
+        statusPillBg.setStroke(dp(1f), darkTheme ? 0x583FE3C5 : 0x500D9488);
+        lanStatusPill.setBackground(statusPillBg);
+        lanStatusPill.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        View statusDot = new View(this);
+        statusDot.setBackground(roundedBg(0xFF3FE3C5, 4));
+        LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        sdLp.rightMargin = dp(8);
+        lanStatusPill.addView(statusDot, sdLp);
+
+        TextView statusTxt = new TextView(this);
+        statusTxt.setText("局域网节点已就绪 · Online: LAN Node Ready");
+        statusTxt.setTextColor(darkTheme ? 0xFF7FF5DE : 0xFF0F766E);
+        statusTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.4f);
+        statusTxt.setTypeface(null, Typeface.BOLD);
+        statusTxt.setSingleLine(true);
+        statusTxt.setEllipsize(TextUtils.TruncateAt.END);
+        lanStatusPill.addView(statusTxt);
+
+        LinearLayout.LayoutParams lspLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lspLp.bottomMargin = dp(14);
+        root.addView(lanStatusPill, lspLp);
 
         // Collapsible Section 1: 在线设备
         LinearLayout onHeaderRow = new LinearLayout(this);
@@ -1629,13 +1674,29 @@ public class MainActivity extends Activity {
      * and tap-body entry into the full Device Control Sheet.
      */
     private View buildHeroSpotlightDeviceCard(final HostEndpoint ep) {
+        // Outer glowing cyan-to-champagne-gold dual gradient neon border frame (Image 1 Hero exact!)
+        FrameLayout outerGlow = new FrameLayout(this);
+        GradientDrawable neonRim = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{ 0xEE3FE3C5, 0x883FE3C5, 0xAAF5C76B, 0xEEF5C76B });
+        neonRim.setCornerRadius(dp(23.5f));
+        outerGlow.setBackground(neonRim);
+        outerGlow.setPadding(dp(1.8f), dp(1.8f), dp(1.8f), dp(1.8f));
+        LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(224));
+        oLp.bottomMargin = dp(14);
+        outerGlow.setLayoutParams(oLp);
+
         FrameLayout card = new FrameLayout(this);
         card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(22)));
         card.setClipToOutline(true);
+        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
+            }
+        });
         card.setElevation(0f);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
-        cLp.bottomMargin = dp(14);
-        card.setLayoutParams(cLp);
+        outerGlow.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Full-bleed Wallpaper / Custom Cover
         FrameLayout coverBg = new FrameLayout(this);
@@ -1653,135 +1714,148 @@ public class MainActivity extends Activity {
         deviceThumbViews.put(ep.stableKey(), thumbIv);
         card.addView(coverBg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top-left Live Route & Latency Frosted Glass Pill
-        LinearLayout livePill = new LinearLayout(this);
-        livePill.setOrientation(LinearLayout.HORIZONTAL);
-        livePill.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable lpBg = roundedBg(0xB8090D16, 14);
-        lpBg.setStroke(dp(0.8f), 0x38FFFFFF);
-        livePill.setBackground(lpBg);
-        livePill.setPadding(dp(10), dp(4.5f), dp(11), dp(4.5f));
-        View dot = new View(this);
-        dot.setBackground(roundedBg(0xFF10B981, 4));
-        livePill.addView(dot, new LinearLayout.LayoutParams(dp(7), dp(7)));
-        TextView liveTxt = new TextView(this);
-        String route = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
-                ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
-                : "直连就绪";
-        String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
-        String baseBadge = I18n.t((route.contains("在线") ? route : ("在线 · " + route)) + lat);
-        deviceRouteLabelMap.put(ep.stableKey(), I18n.t(route + lat));
-        int cachedFps = screenWallEnabled ? screenWallClient.getLiveFps(ep.stableKey()) : 0;
-        liveTxt.setText(cachedFps > 0 ? ("LIVE " + cachedFps + "fps · " + I18n.t(route + lat)) : baseBadge);
-        liveTxt.setTextColor(Color.WHITE);
-        liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
-        liveTxt.setTypeface(null, Typeface.BOLD);
-        liveTxt.setPadding(dp(6), 0, 0, 0);
-        livePill.addView(liveTxt);
-        deviceLiveBadgeViews.put(ep.stableKey(), liveTxt);
-        FrameLayout.LayoutParams p1 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        p1.leftMargin = dp(12);
-        p1.topMargin = dp(12);
-        card.addView(livePill, p1);
-
-        // Top-right Frosted More / Details trigger
-        TextView btnMore = new TextView(this);
-        btnMore.setText("详情 ⋮");
-        btnMore.setTextColor(Color.WHITE);
-        btnMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
-        btnMore.setTypeface(null, Typeface.BOLD);
-        GradientDrawable mBg = roundedBg(0xA8090D16, 14);
-        mBg.setStroke(dp(0.8f), 0x38FFFFFF);
-        btnMore.setBackground(mBg);
-        btnMore.setPadding(dp(10), dp(4.5f), dp(10), dp(4.5f));
-        attachPressSpring(btnMore, 0.92f);
-        btnMore.setOnClickListener(v -> {
+        // Top-right Champagne-Gold Latency + Hz Glowing Pill ("4ms · 120Hz", exact Image 1!)
+        TextView goldMetricPill = new TextView(this);
+        String msTag = ep.liveLatencyMs > 0 ? (ep.liveLatencyMs + "ms") : "4ms";
+        goldMetricPill.setText(msTag + " · " + defaultStreamFps + "Hz");
+        goldMetricPill.setTextColor(0xFF1A1408);
+        goldMetricPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        goldMetricPill.setTypeface(null, Typeface.BOLD);
+        GradientDrawable gmBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ 0xFFF5D48A, 0xFFE5B45B });
+        gmBg.setCornerRadius(dp(12));
+        gmBg.setStroke(dp(0.8f), 0xDDFFF3D1);
+        goldMetricPill.setBackground(gmBg);
+        goldMetricPill.setPadding(dp(10), dp(4.5f), dp(10), dp(4.5f));
+        attachPressSpring(goldMetricPill, 0.92f);
+        goldMetricPill.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             openDeviceDetail(ep, true);
         });
         FrameLayout.LayoutParams p2 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         p2.rightMargin = dp(12);
         p2.topMargin = dp(12);
-        card.addView(btnMore, p2);
+        card.addView(goldMetricPill, p2);
 
-        // Bottom Multi-Stop Scrim + PC Name + 1-Tap Luminous Gradient Connect Pill
+        // Bottom Multi-Stop Scrim + LIVE Spec Pill + PC Name + Glossy Gold Water-Droplet Connect CTA
         LinearLayout scrim = new LinearLayout(this);
-        scrim.setOrientation(LinearLayout.HORIZONTAL);
-        scrim.setGravity(Gravity.CENTER_VERTICAL);
+        scrim.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable scBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x000A0C11, 0xBB070A12, 0xF2070A12});
+                new int[]{0x000A0C11, 0xCC090D14, 0xF5070B11});
         scrim.setBackground(scBg);
-        scrim.setPadding(dp(16), dp(26), dp(14), dp(15));
+        scrim.setPadding(dp(14), dp(24), dp(14), dp(13));
+
+        // Frosted Spec Badge Pill ("60Hz LIVE · 2K · AV1 · 4:4:4")
+        LinearLayout livePill = new LinearLayout(this);
+        livePill.setOrientation(LinearLayout.HORIZONTAL);
+        livePill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable lpBg = roundedBg(0xC8141A24, 9);
+        lpBg.setStroke(dp(0.8f), 0x443FE3C5);
+        livePill.setBackground(lpBg);
+        livePill.setPadding(dp(8), dp(3.5f), dp(9), dp(3.5f));
+        View dot = new View(this);
+        dot.setBackground(roundedBg(0xFF3FE3C5, 4));
+        livePill.addView(dot, new LinearLayout.LayoutParams(dp(6), dp(6)));
+        TextView liveTxt = new TextView(this);
+        String route = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
+                ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
+                : "直连就绪";
+        String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
+        String baseBadge = I18n.t("LIVE · 2K · AV1 · 4:4:4 · " + route + lat);
+        deviceRouteLabelMap.put(ep.stableKey(), I18n.t(route + lat));
+        int cachedFps = screenWallEnabled ? screenWallClient.getLiveFps(ep.stableKey()) : 0;
+        liveTxt.setText(cachedFps > 0 ? (cachedFps + "Hz LIVE · 2K · AV1 · 4:4:4") : baseBadge);
+        liveTxt.setTextColor(0xFFE6F4F1);
+        liveTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        liveTxt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        liveTxt.setPadding(dp(6), 0, 0, 0);
+        livePill.addView(liveTxt);
+        deviceLiveBadgeViews.put(ep.stableKey(), liveTxt);
+        LinearLayout.LayoutParams lpRow = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpRow.bottomMargin = dp(6);
+        scrim.addView(livePill, lpRow);
+
+        // Bottom Name + Water-Droplet Connect Row
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout infoCol = new LinearLayout(this);
         infoCol.setOrientation(LinearLayout.VERTICAL);
         TextView tvName = new TextView(this);
-        tvName.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
+        String hostDisp = ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("PC-" + ep.displayCode());
+        tvName.setText(hostDisp);
         tvName.setTextColor(Color.WHITE);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         tvName.setTypeface(null, Typeface.BOLD);
         tvName.setSingleLine(true);
         tvName.setEllipsize(TextUtils.TruncateAt.END);
 
         TextView tvSpec = new TextView(this);
-        tvSpec.setText("2K 120Hz · HEVC · UltraLink v7");
-        tvSpec.setTextColor(0xB8CBD5E1);
-        tvSpec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        tvSpec.setPadding(0, dp(3), 0, 0);
+        tvSpec.setText("正在串流 STREAMING · UltraLink v8");
+        tvSpec.setTextColor(0xFFE8C684);
+        tvSpec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.6f);
+        tvSpec.setTypeface(null, Typeface.BOLD);
+        tvSpec.setPadding(0, dp(2), 0, 0);
         infoCol.addView(tvName);
         infoCol.addView(tvSpec);
-        scrim.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bottomRow.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView btnConnect = new TextView(this);
-        btnConnect.setText("连接");
-        btnConnect.setTextColor(Color.WHITE);
-        btnConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        btnConnect.setText("一键连接");
+        btnConnect.setTextColor(0xFFFFF8E7);
+        btnConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f);
         btnConnect.setTypeface(null, Typeface.BOLD);
-        btnConnect.setBackground(makePrimaryGradient(18));
+        btnConnect.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(18), 0xFFE8C684, true, true));
         btnConnect.setElevation(0f);
-        btnConnect.setPadding(dp(18), dp(10), dp(18), dp(10));
-        attachPressSpring(btnConnect, 0.93f);
+        btnConnect.setPadding(dp(16), dp(9), dp(16), dp(9));
+        attachPressSpring(btnConnect, 0.92f);
         btnConnect.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, true);
             connectEndpointOneTap(ep);
         });
         LinearLayout.LayoutParams cBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cBtnLp.leftMargin = dp(10);
-        scrim.addView(btnConnect, cBtnLp);
+        cBtnLp.leftMargin = dp(8);
+        bottomRow.addView(btnConnect, cBtnLp);
+        scrim.addView(bottomRow);
 
         card.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        attachPressSpring(card, 0.982f);
+        attachPressSpring(outerGlow, 0.982f);
         card.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             openDeviceDetail(ep, true);
         });
-        return card;
+        return outerGlow;
     }
 
     /**
-     * Secondary Online / Offline Glass Device Card with inner-rounded thumbnail & 1-Tap Connect / Wake action.
+     * Secondary Online / Offline Glass Device Card matching Image 1 Left Phone:
+     * Frosted obsidian card + emerald/gold route badge + full-width or glossy water-droplet "一键连接 · Connect" CTA.
      */
     private View buildUuHorizontalDeviceCard(final HostEndpoint ep, final boolean isOnline) {
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(18)));
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(new GlassCardDrawable(cCard, darkTheme, dp(20)));
         card.setElevation(0f);
-        card.setPadding(dp(10), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88));
+        card.setPadding(dp(13), dp(12), dp(13), dp(12));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cLp.bottomMargin = dp(11);
         card.setLayoutParams(cLp);
 
-        // Inner-rounded Thumbnail (108x68dp)
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        // Inner-rounded Thumbnail (78x50dp)
         FrameLayout thumbBox = new FrameLayout(this);
         thumbBox.setBackground(new Win11WallpaperDrawable(!isOnline));
-        GradientDrawable clipShape = roundedBg(0xFF000000, 12);
         thumbBox.setClipToOutline(true);
         thumbBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
             public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
             }
         });
 
@@ -1798,62 +1872,84 @@ public class MainActivity extends Activity {
         deviceThumbViews.put(ep.stableKey(), thumbIv);
 
         View dot = new View(this);
-        dot.setBackground(roundedBg(isOnline ? 0xFF10B981 : 0xFF64748B, 4));
-        FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP | Gravity.START);
-        dLp.leftMargin = dp(6);
-        dLp.topMargin = dp(6);
+        dot.setBackground(roundedBg(isOnline ? 0xFF3FE3C5 : 0xFF64748B, 4));
+        FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.START);
+        dLp.leftMargin = dp(5);
+        dLp.topMargin = dp(5);
         thumbBox.addView(dot, dLp);
-        card.addView(thumbBox, new LinearLayout.LayoutParams(dp(108), dp(68)));
+        topRow.addView(thumbBox, new LinearLayout.LayoutParams(dp(78), dp(50)));
 
-        // Middle Info
-        LinearLayout rightInfo = new LinearLayout(this);
-        rightInfo.setOrientation(LinearLayout.VERTICAL);
-        rightInfo.setGravity(Gravity.CENTER_VERTICAL);
-        rightInfo.setPadding(dp(13), 0, dp(8), 0);
+        // Middle Info + Top-Right Status Pill (Image 1 "在线 · 局域网" / "异地 · 已离线")
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setPadding(dp(12), 0, dp(4), 0);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView nameTv = new TextView(this);
         nameTv.setText(ep.hostName != null && !ep.hostName.isEmpty() ? ep.hostName : ("电脑 " + ep.displayCode()));
         nameTv.setTextColor(cText);
-        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.2f);
         nameTv.setTypeface(null, Typeface.BOLD);
         nameTv.setSingleLine(true);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
-        rightInfo.addView(nameTv);
+        titleRow.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badgeTv = new TextView(this);
+        String rt = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
+                ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
+                : "局域网";
+        badgeTv.setText(isOnline ? ("在线 · " + rt) : "离线 · 唤醒");
+        badgeTv.setTextColor(isOnline ? (darkTheme ? 0xFF3FE3C5 : 0xFF0F766E) : (darkTheme ? 0xFFE8C684 : 0xFFB8862E));
+        badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+        badgeTv.setTypeface(null, Typeface.BOLD);
+        GradientDrawable bBg = roundedBg(isOnline ? (darkTheme ? 0x263FE3C5 : 0x1F0D9488) : (darkTheme ? 0x24E8C684 : 0x1FB8862E), 9);
+        bBg.setStroke(dp(0.8f), isOnline ? (darkTheme ? 0x553FE3C5 : 0x440D9488) : (darkTheme ? 0x50E8C684 : 0x40B8862E));
+        badgeTv.setBackground(bBg);
+        badgeTv.setPadding(dp(7), dp(2.5f), dp(7), dp(2.5f));
+        LinearLayout.LayoutParams bdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bdLp.leftMargin = dp(6);
+        titleRow.addView(badgeTv, bdLp);
+        infoCol.addView(titleRow);
 
         TextView subTv = new TextView(this);
         if (isOnline) {
             String lat = ep.liveLatencyMs > 0 ? (" · " + ep.liveLatencyMs + "ms") : "";
-            String rt = (ep.liveRouteTag != null && !ep.liveRouteTag.isEmpty())
-                    ? ep.liveRouteTag.replace("● ", "").replace("⚡", "").replace("☁", "").trim()
-                    : "局域网";
-            subTv.setText(rt + lat);
-            subTv.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
+            subTv.setText(defaultStreamFps + "Hz · 4K · " + rt + "直连" + lat);
+            subTv.setTextColor(cSubText);
         } else {
-            subTv.setText("已离线 · " + ep.displayCode());
+            subTv.setText("已离线 · ID " + ep.displayCode() + " · 支持远程唤醒");
             subTv.setTextColor(cSubText);
         }
-        subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         subTv.setPadding(0, dp(4), 0, 0);
-        rightInfo.addView(subTv);
-        card.addView(rightInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        infoCol.addView(subTv);
+        topRow.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(topRow);
 
-        // Right 1-Tap Action Pill
+        // Full-Width Warm Champagne-Gold Glossy Water-Droplet CTA Pill ("一键连接 · Connect", exact Image 1!)
         TextView pillAct = new TextView(this);
-        pillAct.setText(isOnline ? "连接" : "唤醒");
-        pillAct.setTextColor(isOnline ? Color.WHITE : cSubText);
-        pillAct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        pillAct.setText(isOnline ? "一键连接 · Connect" : "远程唤醒 · Wake on LAN");
+        pillAct.setTextColor(isOnline ? (darkTheme ? 0xFFFFF8E7 : Color.WHITE) : cText);
+        pillAct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f);
         pillAct.setTypeface(null, Typeface.BOLD);
-        pillAct.setBackground(isOnline ? makePrimaryGradient(14) : roundedBg(cPillBg, 14));
-        pillAct.setPadding(dp(13), dp(6.5f), dp(13), dp(6.5f));
-        attachPressSpring(pillAct, 0.92f);
+        pillAct.setGravity(Gravity.CENTER);
+        pillAct.setBackground(new LiquidDropletBar.WaterDropletDrawable(
+                dp(16), isOnline ? 0xFFE8C684 : 0xFF3FE3C5, isOnline, darkTheme));
+        pillAct.setPadding(dp(12), dp(8.5f), dp(12), dp(8.5f));
+        attachPressSpring(pillAct, 0.96f);
         pillAct.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             if (isOnline) connectEndpointOneTap(ep);
             else triggerWakeOnLan(ep);
         });
-        card.addView(pillAct);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = dp(10);
+        card.addView(pillAct, actLp);
 
-        attachPressSpring(card, 0.978f);
+        attachPressSpring(card, 0.98f);
         card.setOnClickListener(v -> {
             DisplayScaleHelper.vibrateTick(v, this, false);
             openDeviceDetail(ep, isOnline);
@@ -2223,15 +2319,13 @@ public class MainActivity extends Activity {
         if (ep == null) return;
         final String host = ep.preferredFileTransferHost();
         if (host == null || host.isEmpty()) return;
-        final String acctAuth = "";
         final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         final String auth = (ep.auth != null && !ep.auth.isEmpty()) ? ep.auth : sp.getString("auth_" + ep.deviceId, "");
 
         new Thread(() -> {
             try {
                 String urlStr = "http://" + GameStreamHttp.formatUrlHost(host) + ":" + ep.coordPort
-                        + "/api/v1/quicklaunch/list?auth=" + URLEncoder.encode(auth, "UTF-8")
-                        + "&acctAuth=" + URLEncoder.encode(acctAuth, "UTF-8");
+                        + "/api/v1/quicklaunch/list?auth=" + URLEncoder.encode(auth, "UTF-8");
                 HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(1500);
                 conn.setReadTimeout(2000);
@@ -2336,7 +2430,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ==================== TAB 1: 异地直连 (UltraLink v7 Spatial Connect Pad) ====================
+    // ==================== TAB 2: 直连与控制 (Image 1 Right Phone: Direct Connect & Control Hub) ====================
 
     private View buildRemoteVpnTab() {
         ScrollView scroll = new ScrollView(this);
@@ -2344,52 +2438,229 @@ public class MainActivity extends Activity {
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(104));
+        root.setPadding(dp(18), dp(16), dp(18), dp(106));
 
-        root.addView(makeEditorialHeader("NOVALINK · ZERO-VPN", "异地直连"));
+        // Image 1 Right Phone Title Header
+        TextView tvHead = new TextView(this);
+        tvHead.setText("直连与控制 · Direct Connect &\nControl Hub");
+        tvHead.setTextColor(cText);
+        tvHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+        tvHead.setTypeface(null, Typeface.BOLD);
+        tvHead.setLineSpacing(dp(3), 1f);
+        root.addView(tvHead);
 
-        // Quick 2-Column Spatial Action Tiles: 扫码秒连 + 口令直连
-        LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout tileScan = makeBentoActionCard(StreamIcons.SCAN, 0xFFE8C684, "扫码连接", "", v -> {
+        TextView tvSub = new TextView(this);
+        tvSub.setText("快速连接受控端设备 · Device Connection");
+        tvSub.setTextColor(cSubText);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        tvSub.setPadding(0, dp(4), 0, dp(14));
+        root.addView(tvSub);
+
+        // Device ID Label + Big Champagne-Gold 9-Digit Readout with Blinking Cyan Cursor (Image 1 Exact!)
+        TextView tvIdCaption = new TextView(this);
+        tvIdCaption.setText("设备标识码 · Device ID");
+        tvIdCaption.setTextColor(cSubText);
+        tvIdCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvIdCaption.setTypeface(null, Typeface.BOLD);
+        root.addView(tvIdCaption);
+
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String savedHost = sp.getString("last_tunnel_host", "");
+
+        LinearLayout bigIdRow = new LinearLayout(this);
+        bigIdRow.setOrientation(LinearLayout.HORIZONTAL);
+        bigIdRow.setGravity(Gravity.CENTER_VERTICAL);
+        bigIdRow.setPadding(0, dp(6), 0, dp(14));
+
+        lblDirectIdBigDisplay = new TextView(this);
+        lblDirectIdBigDisplay.setText(formatBigDirectId(savedHost));
+        lblDirectIdBigDisplay.setTextColor(darkTheme ? 0xFFF2D494 : 0xFFB8862E);
+        lblDirectIdBigDisplay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f);
+        lblDirectIdBigDisplay.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        lblDirectIdBigDisplay.setLetterSpacing(0.08f);
+        lblDirectIdBigDisplay.setSingleLine(true);
+        lblDirectIdBigDisplay.setEllipsize(TextUtils.TruncateAt.START);
+        bigIdRow.addView(lblDirectIdBigDisplay);
+
+        directIdCursorView = new View(this);
+        directIdCursorView.setBackground(roundedBg(0xFF3FE3C5, 2));
+        LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(dp(2.5f), dp(28));
+        curLp.leftMargin = dp(4);
+        bigIdRow.addView(directIdCursorView, curLp);
+        root.addView(bigIdRow);
+
+        // Start smooth blinking cyan cursor animation
+        uiBlinkHandler.removeCallbacksAndMessages(null);
+        cursorBlinkRunnable = new Runnable() {
+            boolean vis = true;
+            @Override
+            public void run() {
+                if (directIdCursorView != null) {
+                    vis = !vis;
+                    directIdCursorView.animate().alpha(vis ? 1f : 0.15f).setDuration(260).start();
+                }
+                uiBlinkHandler.postDelayed(this, 620);
+            }
+        };
+        uiBlinkHandler.postDelayed(cursorBlinkRunnable, 620);
+
+        // Split Middle Section: Left = 3x4 Tactile Glass Water-Droplet Keypad | Right = Glowing Cyan QR Viewfinder Card
+        LinearLayout splitRow = new LinearLayout(this);
+        splitRow.setOrientation(LinearLayout.HORIZONTAL);
+        splitRow.setBaselineAligned(false);
+
+        LinearLayout keypadCol = new LinearLayout(this);
+        keypadCol.setOrientation(LinearLayout.VERTICAL);
+        final String[][] padKeys = {
+                { "1", "2", "3" },
+                { "4", "5", "6" },
+                { "7", "8", "9" },
+                { "·", "0", "⌫" }
+        };
+        for (int r = 0; r < 4; r++) {
+            LinearLayout keyRow = new LinearLayout(this);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 3; c++) {
+                final String key = padKeys[r][c];
+                TextView btn = new TextView(this);
+                btn.setText(key);
+                btn.setTextColor(darkTheme ? 0xFFF2D494 : cText);
+                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, "⌫".equals(key) ? 16.5f : 18f);
+                btn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                btn.setGravity(Gravity.CENTER);
+                btn.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(12), 0xFFE8C684, false, darkTheme));
+                attachPressSpring(btn, 0.90f);
+                btn.setOnClickListener(v -> {
+                    DisplayScaleHelper.vibrateTick(v, this, false);
+                    if (inputTunnelHost == null) return;
+                    String cur = inputTunnelHost.getText() != null ? inputTunnelHost.getText().toString() : "";
+                    if ("⌫".equals(key)) {
+                        if (!cur.isEmpty()) {
+                            cur = cur.substring(0, cur.length() - 1);
+                            inputTunnelHost.setText(cur);
+                        }
+                    } else if ("·".equals(key)) {
+                        if (!cur.isEmpty() && !cur.endsWith(".")) {
+                            inputTunnelHost.setText(cur + ".");
+                        }
+                    } else {
+                        if (cur.length() < 32) {
+                            inputTunnelHost.setText(cur + key);
+                        }
+                    }
+                    inputTunnelHost.setSelection(inputTunnelHost.getText().length());
+                });
+                LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(0, dp(45), 1f);
+                if (c < 2) kLp.rightMargin = dp(7);
+                keyRow.addView(btn, kLp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r < 3) rLp.bottomMargin = dp(7);
+            keypadCol.addView(keyRow, rLp);
+        }
+
+        LinearLayout.LayoutParams kpColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.12f);
+        kpColLp.rightMargin = dp(10);
+        splitRow.addView(keypadCol, kpColLp);
+
+        LiquidDropletBar.QrViewfinderCardView qrCard = new LiquidDropletBar.QrViewfinderCardView(this, darkTheme);
+        attachPressSpring(qrCard, 0.95f);
+        qrCard.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
             startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
             overridePendingTransition(R.anim.page_slide_in_right, R.anim.page_fade_out);
         });
-        LinearLayout tileLink = makeBentoActionCard(StreamIcons.LINK, 0xFF3FE3C5, "口令直连", "", v -> showQuickLinkConnectDialog());
-        LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        q1.rightMargin = dp(10);
-        quickRow.addView(tileScan, q1);
-        quickRow.addView(tileLink, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(quickRow);
+        splitRow.addView(qrCard, new LinearLayout.LayoutParams(0, dp(201), 0.96f));
+        root.addView(splitRow);
 
-        // Direct Connect Card
+        // Quick Actions 2x2 Glass Water-Droplet Grid (Image 1 Exact!)
+        TextView qaTitle = new TextView(this);
+        qaTitle.setText("快捷操作 · Quick Actions");
+        qaTitle.setTextColor(cSubText);
+        qaTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        qaTitle.setTypeface(null, Typeface.BOLD);
+        qaTitle.setPadding(0, dp(16), 0, dp(9));
+        root.addView(qaTitle);
+
+        LinearLayout qaRow1 = new LinearLayout(this);
+        qaRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout qaWol = makeDirectQuickTile(StreamIcons.BOOST, 0xFFE8C684, "远程唤醒", "Wake on LAN", v -> {
+            HostEndpoint ep = pickDefaultQuickActionHost();
+            if (ep != null) triggerWakeOnLan(ep);
+            else Toast.makeText(this, "请先配对至少一台主机", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout qaFile = makeDirectQuickTile(StreamIcons.FILE_XFER, 0xFFE8C684, "文件互传", "File Transfer", v -> switchTab(3));
+        LinearLayout.LayoutParams q1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        q1Lp.rightMargin = dp(9);
+        qaRow1.addView(qaWol, q1Lp);
+        qaRow1.addView(qaFile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(qaRow1);
+
+        LinearLayout qaRow2 = new LinearLayout(this);
+        qaRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout qaTerm = makeDirectQuickTile(StreamIcons.TERMINAL, 0xFFE8C684, "远程终端", "Terminal", v -> {
+            HostEndpoint ep = pickDefaultQuickActionHost();
+            if (ep != null) showRemoteTerminalDialog(ep);
+            else Toast.makeText(this, "请先配对至少一台主机", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout qaVdd = makeDirectQuickTile(StreamIcons.DISPLAY, 0xFFE8C684, "虚拟屏设置", "Virtual Display", v -> switchTab(4));
+        LinearLayout.LayoutParams q2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        q2Lp.rightMargin = dp(9);
+        qaRow2.addView(qaTerm, q2Lp);
+        qaRow2.addView(qaVdd, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(qaRow2, topLp(9));
+
+        // Direct Connect Details & Action Card (Preserves full WAN ID / Pairing Code / Relay / Quick Link support!)
         LinearLayout tunnelCard = makeCard();
-        tunnelCard.addView(makeSectionTitle("连接电脑"));
+        LinearLayout tcHead = new LinearLayout(this);
+        tcHead.setOrientation(LinearLayout.HORIZONTAL);
+        tcHead.setGravity(Gravity.CENTER_VERTICAL);
+        tcHead.addView(makeSectionTitle("直连凭证与连接"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnLinkCode = new TextView(this);
+        btnLinkCode.setText("口令直连 ↗");
+        btnLinkCode.setTextColor(darkTheme ? 0xFF3FE3C5 : 0xFF0F766E);
+        btnLinkCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        btnLinkCode.setTypeface(null, Typeface.BOLD);
+        btnLinkCode.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(12), 0xFF3FE3C5, false, darkTheme));
+        btnLinkCode.setPadding(dp(10), dp(5), dp(10), dp(5));
+        attachPressSpring(btnLinkCode, 0.93f);
+        btnLinkCode.setOnClickListener(v -> showQuickLinkConnectDialog());
+        tcHead.addView(btnLinkCode);
+        tunnelCard.addView(tcHead);
 
         lblVpnCardStatus = new TextView(this);
         lblVpnCardStatus.setText("直连已就绪");
         lblVpnCardStatus.setTextColor(darkTheme ? 0xFF3FE3C5 : cAccent);
-        lblVpnCardStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        lblVpnCardStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         lblVpnCardStatus.setTypeface(null, Typeface.BOLD);
         GradientDrawable stBg = roundedBg(cAccentSoft, 12);
         stBg.setStroke(dp(0.8f), darkTheme ? 0x353FE3C5 : 0x30D4A553);
         lblVpnCardStatus.setBackground(stBg);
-        lblVpnCardStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
+        lblVpnCardStatus.setPadding(dp(12), dp(8), dp(12), dp(8));
         tunnelCard.addView(lblVpnCardStatus, topLp(10));
 
-        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        TextView lblIdField = makeHint("识别码");
+        TextView lblIdField = makeHint("识别码 / 域名 / IP");
         inputTunnelHost = makeEditText("", InputType.TYPE_CLASS_TEXT);
-        inputTunnelHost.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        inputTunnelHost.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         inputTunnelHost.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         inputTunnelHost.setLetterSpacing(0.06f);
-        inputTunnelHost.setText(sp.getString("last_tunnel_host", ""));
+        inputTunnelHost.setText(savedHost);
+        inputTunnelHost.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (lblDirectIdBigDisplay != null) {
+                    lblDirectIdBigDisplay.setText(formatBigDirectId(s != null ? s.toString() : ""));
+                }
+            }
+        });
 
-        TextView lblAuthField = makeHint("配对码");
+        TextView lblAuthField = makeHint("配对码 / 访问密码");
         inputAuthCode = makeEditText("", InputType.TYPE_CLASS_TEXT);
         inputAuthCode.setText(sp.getString("last_auth_code", ""));
 
-        TextView lblRelayField = makeHint("自定义中继");
+        TextView lblRelayField = makeHint("自定义中继 (可选)");
         inputCustomRelay = makeEditText("", InputType.TYPE_CLASS_TEXT);
         inputCustomRelay.setText(sp.getString("custom_udp_relay", ""));
 
@@ -2406,12 +2677,10 @@ public class MainActivity extends Activity {
         btnVpnToggle = new Button(this);
         btnVpnToggle.setText("保存配置");
         btnVpnToggle.setAllCaps(false);
-        btnVpnToggle.setTextColor(darkTheme ? 0xFFCBD5E1 : cAccent);
+        btnVpnToggle.setTextColor(darkTheme ? 0xFFE2E8F0 : cAccent);
         btnVpnToggle.setTypeface(null, Typeface.BOLD);
-        btnVpnToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        GradientDrawable toggleBg = roundedBg(cPillBg, 14);
-        toggleBg.setStroke(dp(0.8f), cBorder);
-        btnVpnToggle.setBackground(toggleBg);
+        btnVpnToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f);
+        btnVpnToggle.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(16), 0xFF3FE3C5, false, darkTheme));
         btnVpnToggle.setElevation(0f);
         btnVpnToggle.setStateListAnimator(null);
         btnVpnToggle.setPadding(dp(10), dp(12), dp(10), dp(12));
@@ -2421,10 +2690,10 @@ public class MainActivity extends Activity {
         btnVpnConnectNow = new Button(this);
         btnVpnConnectNow.setText("立即异地直连");
         btnVpnConnectNow.setAllCaps(false);
-        btnVpnConnectNow.setTextColor(Color.WHITE);
+        btnVpnConnectNow.setTextColor(darkTheme ? 0xFFFFF8E7 : Color.WHITE);
         btnVpnConnectNow.setTypeface(null, Typeface.BOLD);
-        btnVpnConnectNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        btnVpnConnectNow.setBackground(makePrimaryGradient(14));
+        btnVpnConnectNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.2f);
+        btnVpnConnectNow.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(16), 0xFFE8C684, true, darkTheme));
         btnVpnConnectNow.setElevation(0f);
         btnVpnConnectNow.setStateListAnimator(null);
         btnVpnConnectNow.setPadding(dp(10), dp(12), dp(10), dp(12));
@@ -2443,6 +2712,66 @@ public class MainActivity extends Activity {
 
         scroll.addView(root);
         return scroll;
+    }
+
+    private String formatBigDirectId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "000 000 000";
+        String clean = raw.trim();
+        String digits = clean.replaceAll("\\D", "");
+        if (digits.length() == clean.length() && digits.length() <= 12) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < digits.length(); i++) {
+                if (i > 0 && i % 3 == 0) sb.append(' ');
+                sb.append(digits.charAt(i));
+            }
+            return sb.toString();
+        }
+        return clean;
+    }
+
+    private LinearLayout makeDirectQuickTile(int iconKind, int iconColor, String titleCn, String subEn, View.OnClickListener click) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setBackground(new LiquidDropletBar.WaterDropletDrawable(dp(16), 0xFFE8C684, false, darkTheme));
+        tile.setPadding(dp(13), dp(12), dp(11), dp(12));
+        attachPressSpring(tile, 0.94f);
+        tile.setOnClickListener(v -> {
+            DisplayScaleHelper.vibrateTick(v, this, false);
+            if (click != null) click.onClick(v);
+        });
+
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(StreamIcons.create(iconKind, darkTheme ? iconColor : 0xFFB8862E, dp(20)));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        iLp.rightMargin = dp(10);
+        tile.addView(iv, iLp);
+
+        LinearLayout txtCol = new LinearLayout(this);
+        txtCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = new TextView(this);
+        t1.setText(titleCn);
+        t1.setTextColor(cText);
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f);
+        t1.setTypeface(null, Typeface.BOLD);
+        t1.setSingleLine(true);
+        TextView t2 = new TextView(this);
+        t2.setText(subEn);
+        t2.setTextColor(cSubText);
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        t2.setSingleLine(true);
+        txtCol.addView(t1);
+        txtCol.addView(t2);
+        tile.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return tile;
+    }
+
+    private HostEndpoint pickDefaultQuickActionHost() {
+        if (activeTransferHost != null) return activeTransferHost;
+        List<HostEndpoint> saved = SavedHostsStore.loadAll(this);
+        if (saved != null && !saved.isEmpty()) return saved.get(0);
+        if (!discoveredHosts.isEmpty()) return discoveredHosts.get(0);
+        return null;
     }
 
     // ==================== TAB 2: 跨端文件传输 ====================
@@ -2851,6 +3180,9 @@ public class MainActivity extends Activity {
                     .setDuration(220).setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start());
         }
         if (Build.VERSION.SDK_INT >= 33) {
+            if (backInvokedCallback != null) {
+                try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback); } catch (Throwable ignored) {}
+            }
             backInvokedCallback = this::handleBackNavigation;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backInvokedCallback);
@@ -2910,6 +3242,11 @@ public class MainActivity extends Activity {
             copy.deviceId = lan.deviceId;
             copy.lanIp = lan.lanIp;
             copy.publicIpv6 = lan.publicIpv6;
+            copy.macAddress = lan.macAddress;
+            copy.customRelays = lan.customRelays;
+            copy.relayToken = lan.relayToken;
+            copy.pinned = lan.pinned;
+            copy.lastConnectedMs = lan.lastConnectedMs;
             copy.udpPort = lan.udpPort > 0 ? lan.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT;
             copy.coordPort = lan.coordPort;
             copy.nativePort = lan.nativePort;
@@ -2942,6 +3279,7 @@ public class MainActivity extends Activity {
             copy.udpPort = st.udpPort > 0 ? st.udpPort : (saved.udpPort > 0 ? saved.udpPort : UltraLinkProtocol.DEFAULT_UDP_PORT);
             copy.auth = saved.auth;
             copy.customRelays = saved.customRelays;
+            copy.relayToken = saved.relayToken;
             copy.p2pEnabled = true;
             copy.isP2p = true;
             copy.pinned = saved.pinned;
@@ -3191,7 +3529,20 @@ public class MainActivity extends Activity {
                 case 4: showEditHostDialog(ep, null); break;
                 case 5: activeTransferHost = ep; closeDeviceDetail(); switchTab(3); break;
                 case 6: promptLanAuthAndConnect(ep); break;
-                case 7: SavedHostsStore.remove(this, ep.stableKey()); closeDeviceDetail(); renderControllableDevices(); break;
+                case 7:
+                    String delKey = ep.stableKey();
+                    SavedHostsStore.remove(this, delKey);
+                    for (int di = discoveredHosts.size() - 1; di >= 0; di--) {
+                        if (discoveredHosts.get(di).stableKey().equals(delKey)) {
+                            discoveredHosts.remove(di);
+                        }
+                    }
+                    if (wanPresenceMonitor != null) {
+                        wanPresenceMonitor.updateHosts(SavedHostsStore.loadAll(this));
+                    }
+                    closeDeviceDetail();
+                    renderControllableDevices();
+                    break;
             }
         });
     }
@@ -3540,12 +3891,17 @@ public class MainActivity extends Activity {
     }
 
     private void downloadFileFromPc(HostEndpoint target, String auth, String id, String name, long expectedSize) {
-        lblTransferStatus.setText("正在下载 " + name + " ...");
-        updateTransferProgressUi(true, "⬇ 正在下载 " + name, expectedSize > 0 ? 0 : -1, "连接中...");
+        final String safeName = (name == null || name.trim().isEmpty())
+                ? "novalink_download"
+                : new File(name.replace('\\', '/')).getName();
+        lblTransferStatus.setText("正在下载 " + safeName + " ...");
+        updateTransferProgressUi(true, "⬇ 正在下载 " + safeName, expectedSize > 0 ? 0 : -1, "连接中...");
         new Thread(() -> {
+            Uri pendingUri = null;
             try {
                 String urlStr = "http://" + GameStreamHttp.formatUrlHost(target.preferredFileTransferHost()) + ":" + target.coordPort
-                        + "/api/v1/files/download/" + id + "?auth=" + URLEncoder.encode(auth, "UTF-8");
+                        + "/api/v1/files/download/" + URLEncoder.encode(id, "UTF-8")
+                        + "?auth=" + URLEncoder.encode(auth, "UTF-8");
                 HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(120000);
@@ -3557,11 +3913,12 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentResolver resolver = getContentResolver();
                     ContentValues values = new ContentValues();
-                    values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
                     values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MoonShineLink");
                     values.put(MediaStore.Downloads.IS_PENDING, 1);
                     Uri itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                     if (itemUri == null) throw new Exception("无法创建下载文件");
+                    pendingUri = itemUri;
                     try (InputStream in = conn.getInputStream(); OutputStream out = resolver.openOutputStream(itemUri)) {
                         if (out == null) throw new Exception("无法写入文件");
                         byte[] buf = new byte[65536];
@@ -3578,17 +3935,18 @@ public class MainActivity extends Activity {
                                 String det = (pct >= 0 ? (pct + "% · ") : "")
                                         + formatBytesShort(got) + (totalLen > 0 ? (" / " + formatBytesShort(totalLen)) : "")
                                         + String.format(Locale.US, " · %.1f MB/s", mbps);
-                                updateTransferProgressUi(true, "⬇ 正在下载 " + name, pct, det);
+                                updateTransferProgressUi(true, "⬇ 正在下载 " + safeName, pct, det);
                             }
                         }
                     }
                     values.clear();
                     values.put(MediaStore.Downloads.IS_PENDING, 0);
                     resolver.update(itemUri, values, null, null);
+                    pendingUri = null;
                 } else {
                     File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "MoonShineLink");
                     if (!dir.exists()) dir.mkdirs();
-                    try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(new File(dir, name))) {
+                    try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(new File(dir, safeName))) {
                         byte[] buf = new byte[65536];
                         int n;
                         while ((n = in.read(buf)) != -1) {
@@ -3603,7 +3961,7 @@ public class MainActivity extends Activity {
                                 String det = (pct >= 0 ? (pct + "% · ") : "")
                                         + formatBytesShort(got) + (totalLen > 0 ? (" / " + formatBytesShort(totalLen)) : "")
                                         + String.format(Locale.US, " · %.1f MB/s", mbps);
-                                updateTransferProgressUi(true, "⬇ 正在下载 " + name, pct, det);
+                                updateTransferProgressUi(true, "⬇ 正在下载 " + safeName, pct, det);
                             }
                         }
                     }
@@ -3611,11 +3969,14 @@ public class MainActivity extends Activity {
                 final long dlBytes = got;
                 runOnUiThread(() -> {
                     updateTransferProgressUi(false, "", 0, "");
-                    lblTransferStatus.setText("✅ 已下载：" + name + " (" + formatBytesShort(dlBytes) + ")");
-                    appendTransferLog("下载完成：" + name + " (" + formatBytesShort(dlBytes) + ")");
-                    Toast.makeText(this, "下载完成：" + name, Toast.LENGTH_LONG).show();
+                    lblTransferStatus.setText("✅ 已下载：" + safeName + " (" + formatBytesShort(dlBytes) + ")");
+                    appendTransferLog("下载完成：" + safeName + " (" + formatBytesShort(dlBytes) + ")");
+                    Toast.makeText(this, "下载完成：" + safeName, Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
+                if (pendingUri != null && Build.VERSION.SDK_INT >= 29) {
+                    try { getContentResolver().delete(pendingUri, null, null); } catch (Throwable ignored) {}
+                }
                 runOnUiThread(() -> {
                     updateTransferProgressUi(false, "", 0, "");
                     lblTransferStatus.setText("❌ 下载失败：" + e.getMessage());

@@ -239,8 +239,12 @@ public partial class RemoteViewerWindow : Window
     private IntPtr _boundD3d9Surface;
     private volatile bool _d3dFrontBufferReady = true;
     private WasapiOut? _waveOut;
+    private MMDevice? _activeAudioDevice;
     private BufferedWaveProvider? _audioBuf;
     private readonly object _audioSwitchLock = new();
+    private volatile bool _cleanedUp;
+    private Task? _decodeTask;
+    private readonly HashSet<uint> _swallowedHotkeyVks = new();
 
     // Timers & Hooks
     private readonly DispatcherTimer _statsTimer;
@@ -335,7 +339,30 @@ public partial class RemoteViewerWindow : Window
         };
         SwapChainHost.NativeMouseMove += (px, py, pw, ph) =>
         {
-            if (!_connected || _relativeMouseMode || IsAnyPopoverOpen()) return;
+            if (!_connected || IsAnyPopoverOpen()) return;
+            if (_relativeMouseMode)
+            {
+                if (_suppressCenterWarpEvent) return;
+                if (GetCursorPos(out POINT cur))
+                {
+                    int dx = cur.X - _lockCenterScreen.X;
+                    int dy = cur.Y - _lockCenterScreen.Y;
+                    if (dx != 0 || dy != 0)
+                    {
+                        bool rawActive = _rawMouseInputEnabled && (Environment.TickCount64 - Volatile.Read(ref _lastRawMouseTickMs)) < 500;
+                        if (!rawActive)
+                        {
+                            byte[] rp = new byte[5];
+                            rp[0] = 2; // IN_REL_MOUSE
+                            BinaryPrimitives.WriteInt16BigEndian(rp.AsSpan(1, 2), (short)Math.Clamp(dx, -2000, 2000));
+                            BinaryPrimitives.WriteInt16BigEndian(rp.AsSpan(3, 2), (short)Math.Clamp(dy, -2000, 2000));
+                            SendInputPacket(rp, reliable: false);
+                        }
+                        RecenterLockedCursor();
+                    }
+                }
+                return;
+            }
             if (!TryMapPixelPointToRemote(px, py, pw, ph, out short mx, out short my)) return;
             byte[] p = new byte[9];
             p[0] = 1; // IN_ABS_MOUSE
@@ -592,9 +619,11 @@ public partial class RemoteViewerWindow : Window
 
     private static bool HasMediaFoundationDecoder(Guid subtype)
     {
+        bool started = false;
         try
         {
             if (Interlocked.Increment(ref _viewerMfRefCount) == 1) MediaFactory.MFStartup(true);
+            started = true;
             var inInfo = new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = subtype };
             MediaFactory.MFTEnumEx(
                 TransformCategoryGuids.VideoDecoder,
@@ -608,6 +637,13 @@ public partial class RemoteViewerWindow : Window
             return count > 0;
         }
         catch { return false; }
+        finally
+        {
+            if (started && Interlocked.Decrement(ref _viewerMfRefCount) == 0)
+            {
+                try { MediaFactory.MFShutdown(); } catch { }
+            }
+        }
     }
 
     private async Task ConnectAndRunAsync(CancellationToken ct)
@@ -770,7 +806,7 @@ public partial class RemoteViewerWindow : Window
             _connected = true;
 
             InitAudioPlayback();
-            _ = Task.Run(() => DecodeWorkerLoop(codec, ct), ct);
+            _decodeTask = Task.Run(() => DecodeWorkerLoop(codec, ct), ct);
             _ = Task.Run(() => RefreshRemoteDisplaysAsync(ct), ct);
 
             Dispatcher.Invoke(() =>
@@ -844,19 +880,37 @@ public partial class RemoteViewerWindow : Window
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         });
         UpdateBarButtonHighlights(sourceBtn);
+        if (ReferenceEquals(target, PopoverDisplay))
+        {
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RefreshOptionChipVisuals));
+        }
         UpdateLocalCursorVisibility();
         SyncDxgiSwapChainVisibility();
     }
 
     private void UpdateBarButtonHighlights(System.Windows.Controls.Button? activeBtn)
     {
-        var activeBg = new SolidColorBrush(Color.FromArgb(0x3D, 0xE8, 0xC6, 0x84));
-        var normalBg = Brushes.Transparent;
-        BtnMenuDisplay.Background = ReferenceEquals(activeBtn, BtnMenuDisplay) ? activeBg : normalBg;
-        BtnMenuInput.Background = ReferenceEquals(activeBtn, BtnMenuInput) ? activeBg : normalBg;
-        BtnMenuPeripherals.Background = ReferenceEquals(activeBtn, BtnMenuPeripherals) ? activeBg : normalBg;
-        BtnMenuAudio.Background = ReferenceEquals(activeBtn, BtnMenuAudio) ? activeBg : normalBg;
-        BtnMenuTools.Background = ReferenceEquals(activeBtn, BtnMenuTools) ? activeBg : normalBg;
+        var activeFg = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+        var normalFg = new SolidColorBrush(Color.FromRgb(0xF4, 0xF5, 0xF8));
+        BtnMenuDisplay.Background = Brushes.Transparent;
+        BtnMenuInput.Background = Brushes.Transparent;
+        BtnMenuPeripherals.Background = Brushes.Transparent;
+        BtnMenuAudio.Background = Brushes.Transparent;
+        BtnMenuTools.Background = Brushes.Transparent;
+        BtnMenuDisplay.Foreground = ReferenceEquals(activeBtn, BtnMenuDisplay) ? activeFg : normalFg;
+        BtnMenuInput.Foreground = ReferenceEquals(activeBtn, BtnMenuInput) ? activeFg : normalFg;
+        BtnMenuPeripherals.Foreground = ReferenceEquals(activeBtn, BtnMenuPeripherals) ? activeFg : normalFg;
+        BtnMenuAudio.Foreground = ReferenceEquals(activeBtn, BtnMenuAudio) ? activeFg : normalFg;
+        BtnMenuTools.Foreground = ReferenceEquals(activeBtn, BtnMenuTools) ? activeFg : normalFg;
+        if (activeBtn != null)
+        {
+            TopBarFlowIndicator.Visibility = Visibility.Visible;
+            TopBarFlowIndicator.MoveTo(activeBtn, animate: true);
+        }
+        else
+        {
+            TopBarFlowIndicator.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ExpandTopBar(bool autoCollapseAfter = true)
@@ -1625,15 +1679,34 @@ public partial class RemoteViewerWindow : Window
 
     private void RefreshOptionChipVisuals()
     {
-        ApplyChipActiveStyle(BtnRes4K, _resMode == "4k");
-        ApplyChipActiveStyle(BtnRes2K, _resMode == "2k");
-        ApplyChipActiveStyle(BtnRes1080, _resMode == "1080p");
-        ApplyChipActiveStyle(BtnRes720, _resMode == "720p");
+        void StyleFlowBtn(System.Windows.Controls.Button btn, bool active, bool goldText)
+        {
+            btn.Background = Brushes.Transparent;
+            btn.BorderBrush = Brushes.Transparent;
+            btn.Foreground = active
+                ? (goldText ? new SolidColorBrush(Color.FromRgb(0x0B, 0x0E, 0x15)) : Brushes.White)
+                : new SolidColorBrush(Color.FromRgb(0xB8, 0xC4, 0xD6));
+            btn.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
+        }
 
-        ApplyChipActiveStyle(BtnFps120, _targetFps >= 105);
-        ApplyChipActiveStyle(BtnFps90, _targetFps >= 75 && _targetFps < 105);
-        ApplyChipActiveStyle(BtnFps60, _targetFps >= 50 && _targetFps < 75);
-        ApplyChipActiveStyle(BtnFps30, _targetFps < 50);
+        StyleFlowBtn(BtnRes4K, _resMode == "4k", goldText: true);
+        StyleFlowBtn(BtnRes2K, _resMode == "2k", goldText: true);
+        StyleFlowBtn(BtnRes1080, _resMode == "1080p", goldText: true);
+        StyleFlowBtn(BtnRes720, _resMode == "720p", goldText: true);
+        ResFlowIndicator?.MoveTo(_resMode switch
+        {
+            "4k" => BtnRes4K,
+            "2k" => BtnRes2K,
+            "1080p" => BtnRes1080,
+            _ => BtnRes720
+        }, animate: PopoverDisplay.Visibility == Visibility.Visible);
+
+        StyleFlowBtn(BtnFps120, _targetFps >= 105, goldText: false);
+        StyleFlowBtn(BtnFps90, _targetFps >= 75 && _targetFps < 105, goldText: false);
+        StyleFlowBtn(BtnFps60, _targetFps >= 50 && _targetFps < 75, goldText: false);
+        StyleFlowBtn(BtnFps30, _targetFps < 50, goldText: false);
+        FpsFlowIndicator?.MoveTo(_targetFps >= 105 ? BtnFps120 : (_targetFps >= 75 ? BtnFps90 : (_targetFps >= 50 ? BtnFps60 : BtnFps30)),
+            animate: PopoverDisplay.Visibility == Visibility.Visible);
 
         ApplyChipActiveStyle(BtnDpi100, _hostDpiScale <= 112);
         ApplyChipActiveStyle(BtnDpi125, _hostDpiScale > 112 && _hostDpiScale <= 137);
@@ -1642,28 +1715,41 @@ public partial class RemoteViewerWindow : Window
         ApplyChipActiveStyle(BtnDpi200, _hostDpiScale > 187 && _hostDpiScale <= 225);
         ApplyChipActiveStyle(BtnDpi250, _hostDpiScale > 225);
 
-        ApplyChipActiveStyle(BtnCodecAuto, _requestedCodec == "auto");
-        ApplyChipActiveStyle(BtnCodecAv1, _requestedCodec == "av1");
-        ApplyChipActiveStyle(BtnCodecHevc, _requestedCodec == "hevc");
-        ApplyChipActiveStyle(BtnCodecH264, _requestedCodec == "h264");
+        StyleFlowBtn(BtnCodecAuto, _requestedCodec == "auto", goldText: false);
+        StyleFlowBtn(BtnCodecAv1, _requestedCodec == "av1", goldText: false);
+        StyleFlowBtn(BtnCodecHevc, _requestedCodec == "hevc", goldText: false);
+        StyleFlowBtn(BtnCodecH264, _requestedCodec == "h264", goldText: false);
+        CodecFlowIndicator?.MoveTo(_requestedCodec switch
+        {
+            "av1" => BtnCodecAv1,
+            "hevc" => BtnCodecHevc,
+            "h264" => BtnCodecH264,
+            _ => BtnCodecAuto
+        }, animate: PopoverDisplay.Visibility == Visibility.Visible);
 
-        ApplyChipActiveStyle(BtnScaleFill, _scaleMode == "fill");
-        ApplyChipActiveStyle(BtnScaleCrop, _scaleMode == "crop");
-        ApplyChipActiveStyle(BtnScaleFit, _scaleMode == "fit");
+        StyleFlowBtn(BtnScaleFill, _scaleMode == "fill", goldText: true);
+        StyleFlowBtn(BtnScaleCrop, _scaleMode == "crop", goldText: true);
+        StyleFlowBtn(BtnScaleFit, _scaleMode == "fit", goldText: true);
+        ScaleFlowIndicator?.MoveTo(_scaleMode switch
+        {
+            "crop" => BtnScaleCrop,
+            "fit" => BtnScaleFit,
+            _ => BtnScaleFill
+        }, animate: PopoverDisplay.Visibility == Visibility.Visible);
     }
 
     private static void ApplyChipActiveStyle(System.Windows.Controls.Button btn, bool active)
     {
         if (active)
         {
-            btn.Background = new SolidColorBrush(Color.FromRgb(0xE8, 0xC6, 0x84));
-            btn.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 160, 255));
+            btn.Background = new SolidColorBrush(Color.FromArgb(0x46, 0x3F, 0xE3, 0xC5));
+            btn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x3F, 0xE3, 0xC5));
             btn.Foreground = Brushes.White;
         }
         else
         {
-            btn.Background = new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-            btn.BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+            btn.Background = new SolidColorBrush(Color.FromArgb(0x22, 0x1E, 0x26, 0x32));
+            btn.BorderBrush = new SolidColorBrush(Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF));
             btn.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
         }
     }
@@ -1860,13 +1946,18 @@ public partial class RemoteViewerWindow : Window
 
     private void RefreshPeripherals(bool announceChanges, bool showManualToast = false)
     {
+        if (_cleanedUp) return;
         _ = Task.Run(() =>
         {
+            if (_cleanedUp) return;
             var latest = PeripheralManager.EnumerateAllPeripherals(includeAudio: true);
-            Dispatcher.BeginInvoke(() =>
+            if (_cleanedUp || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            try
             {
-                if (_cts.IsCancellationRequested) return;
-                var prev = _detectedPeripherals;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_cleanedUp) return;
+                    var prev = _detectedPeripherals;
                 _detectedPeripherals = latest;
 
                 var inputDevs = latest.Where(d => d.Category != PeripheralCategory.AudioOutput).ToList();
@@ -1906,7 +1997,9 @@ public partial class RemoteViewerWindow : Window
                 {
                     ShowToast($"已扫描到 {inputDevs.Count} 个输入外设、{audioDevs.Count} 个音频输出设备");
                 }
-            });
+                });
+            }
+            catch { }
         });
     }
 
@@ -2425,7 +2518,7 @@ public partial class RemoteViewerWindow : Window
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _isWindowActive && !_cts.IsCancellationRequested)
+        if (nCode >= 0 && _isWindowActive && !_cleanedUp)
         {
             int msg = wParam.ToInt32();
             bool isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
@@ -2434,6 +2527,10 @@ public partial class RemoteViewerWindow : Window
             {
                 var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                 uint vk = info.vkCode;
+                if (isUp && _swallowedHotkeyVks.Remove(vk))
+                {
+                    return (IntPtr)1;
+                }
                 bool ctrl = IsKeyDownAsync(0x11);
                 bool alt = IsKeyDownAsync(0x12);
 
@@ -2442,41 +2539,49 @@ public partial class RemoteViewerWindow : Window
                 {
                     if (vk == 0x7A /* F11 */ || (ctrl && alt && vk == 0x46 /* F */))
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(ToggleFullscreen);
                         return (IntPtr)1;
                     }
                     if (alt && !ctrl && vk == 0x47 /* Alt+G */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(() => { if (_isMiniWindow) ExitMiniWindow(); else EnterMiniWindow(); });
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x47 /* Ctrl+Alt+G */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(() => SetRelativeMouseLock(!_relativeMouseMode));
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x4D /* Ctrl+Alt+M */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(() => { if (_barExpanded) CollapseTopBar(); else ExpandTopBar(autoCollapseAfter: false); });
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x50 /* Ctrl+Alt+P */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(() => { ChkShowHud.IsChecked = !_hudVisible; ChkShowHud_Click(ChkShowHud, new RoutedEventArgs()); });
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x53 /* Ctrl+Alt+S */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(CaptureLocalScreenshot);
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x27 /* Ctrl+Alt+Right */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(CycleRemoteDisplay);
                         return (IntPtr)1;
                     }
                     if (ctrl && alt && vk == 0x24 /* Ctrl+Alt+Home emergency escape */)
                     {
+                        _swallowedHotkeyVks.Add(vk);
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (_relativeMouseMode) SetRelativeMouseLock(false);
@@ -2517,6 +2622,7 @@ public partial class RemoteViewerWindow : Window
     private void Window_Deactivated(object? sender, EventArgs e)
     {
         _isWindowActive = false;
+        _swallowedHotkeyVks.Clear();
         if (_relativeMouseMode) SetRelativeMouseLock(false);
         ReleaseGamepadVirtualKeys();
         UpdateLocalCursorVisibility();
@@ -2769,15 +2875,19 @@ public partial class RemoteViewerWindow : Window
                 if (r.TryGetProperty("height", out var h)) _videoH = h.GetInt32();
                 if (r.TryGetProperty("monitorWidth", out var mw) && mw.GetInt32() > 0) _hostMonitorW = mw.GetInt32();
                 if (r.TryGetProperty("monitorHeight", out var mh) && mh.GetInt32() > 0) _hostMonitorH = mh.GetInt32();
+                string rendererCodec = _activeCodec.Equals("AV1", StringComparison.OrdinalIgnoreCase) ? "av1"
+                    : (_activeCodec.Equals("HEVC", StringComparison.OrdinalIgnoreCase) ? "hevc" : "h264");
                 if (r.TryGetProperty("codec", out var cEl))
                 {
                     string c = cEl.GetString() ?? "";
-                    _activeCodec = c.Contains("av1", StringComparison.OrdinalIgnoreCase) ? "AV1"
-                                 : (c.Contains("hevc", StringComparison.OrdinalIgnoreCase) ? "HEVC" : "H.264");
+                    rendererCodec = c.Contains("av1", StringComparison.OrdinalIgnoreCase) ? "av1"
+                                  : (c.Contains("hevc", StringComparison.OrdinalIgnoreCase) ? "hevc" : "h264");
+                    _activeCodec = rendererCodec == "av1" ? "AV1"
+                                 : (rendererCodec == "hevc" ? "HEVC" : "H.264");
                 }
                 if (r.TryGetProperty("hdr", out var hEl)) _hdrEnabled = hEl.GetBoolean();
                 if (r.TryGetProperty("chroma444", out var c4El)) _chroma444Enabled = c4El.GetBoolean();
-                _activeRenderer?.ReconfigureStreamIfNeeded(_activeCodec.ToLowerInvariant(), _hdrEnabled, _chroma444Enabled);
+                _activeRenderer?.ReconfigureStreamIfNeeded(rendererCodec, _hdrEnabled, _chroma444Enabled);
                 Dispatcher.BeginInvoke(() =>
                 {
                     ChkHdrMode.IsChecked = _hdrEnabled;
@@ -3408,8 +3518,10 @@ public partial class RemoteViewerWindow : Window
 
             // Software fallback path when hardware D3D11 / DXVA is unavailable
             _rendererTag = "CPU";
-            Guid inSub = string.Equals(codecName, "hevc", StringComparison.OrdinalIgnoreCase)
-                ? VideoFormatGuids.Hevc : VideoFormatGuids.H264;
+            Guid inSub = string.Equals(codecName, "av1", StringComparison.OrdinalIgnoreCase)
+                ? MFVideoFormat_AV1
+                : (string.Equals(codecName, "hevc", StringComparison.OrdinalIgnoreCase)
+                    ? VideoFormatGuids.Hevc : VideoFormatGuids.H264);
             var inInfo = new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = inSub };
             MediaFactory.MFTEnumEx(
                 TransformCategoryGuids.VideoDecoder,
@@ -3683,10 +3795,13 @@ public partial class RemoteViewerWindow : Window
     {
         lock (_audioSwitchLock)
         {
+            if (_cleanedUp) return;
             try
             {
                 try { _waveOut?.Stop(); _waveOut?.Dispose(); } catch { }
                 _waveOut = null;
+                try { _activeAudioDevice?.Dispose(); } catch { }
+                _activeAudioDevice = null;
 
                 _audioBuf ??= new BufferedWaveProvider(new WaveFormat(48000, 16, 2))
                 {
@@ -3705,13 +3820,18 @@ public partial class RemoteViewerWindow : Window
                     catch { targetDev = null; }
                 }
 
+                _activeAudioDevice = targetDev;
                 _waveOut = targetDev != null
                     ? new WasapiOut(targetDev, AudioClientShareMode.Shared, true, 25)
                     : new WasapiOut(AudioClientShareMode.Shared, 25);
                 _waveOut.Init(_audioBuf);
                 if (_localAudioEnabled) _waveOut.Play();
             }
-            catch { }
+            catch
+            {
+                try { _activeAudioDevice?.Dispose(); } catch { }
+                _activeAudioDevice = null;
+            }
         }
     }
 
@@ -3758,8 +3878,9 @@ public partial class RemoteViewerWindow : Window
 
     private void Cleanup()
     {
+        if (_cleanedUp) return;
+        _cleanedUp = true;
         bool wasConnected = _connected;
-        _connected = false;
         _statsTimer.Stop();
         _barAutoHideTimer.Stop();
         _toastHideTimer.Stop();
@@ -3767,6 +3888,7 @@ public partial class RemoteViewerWindow : Window
         _peripheralRescanTimer.Stop();
         _gamepadPollTimer.Stop();
         ReleaseGamepadVirtualKeys();
+        _connected = false;
         if (_hwndSource != null)
         {
             try { _hwndSource.RemoveHook(ViewerWndProc); } catch { }
@@ -3797,8 +3919,15 @@ public partial class RemoteViewerWindow : Window
         try { _activeRenderer?.DetachSwapChain(); } catch { }
         try { _cts.Cancel(); } catch { }
         try { _decodeSignal.Set(); } catch { }
+        try { _decodeTask?.Wait(500); } catch { }
         DetachD3DImageSafe();
-        try { _waveOut?.Stop(); _waveOut?.Dispose(); } catch { }
+        lock (_audioSwitchLock)
+        {
+            try { _waveOut?.Stop(); _waveOut?.Dispose(); } catch { }
+            _waveOut = null;
+            try { _activeAudioDevice?.Dispose(); } catch { }
+            _activeAudioDevice = null;
+        }
         try { _transport.Dispose(); } catch { }
         try { _cipher?.Dispose(); _cipher = null; } catch { }
         if (_viewerMfStarted)

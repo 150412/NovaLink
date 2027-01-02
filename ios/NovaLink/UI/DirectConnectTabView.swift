@@ -139,55 +139,15 @@ public struct DirectConnectTabView: View {
                             }
                             .frame(maxWidth: .infinity)
 
-                            // Luminous QR Scan Lens Tile
+                            // Image 1 Glowing Cyan QR Viewfinder Card ("扫码连接 · QR Scan")
                             Button {
                                 if store.hapticEnabled { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
                                 showQrScanner = true
                             } label: {
-                                VStack(spacing: 12) {
-                                    Spacer()
-                                    ZStack {
-                                        Circle()
-                                            .fill(NovaTheme.cyanSoft(dark: dark))
-                                            .frame(width: 68, height: 68)
-                                        Circle()
-                                            .strokeBorder(NovaTheme.secondaryAccent(dark: dark).opacity(0.65), lineWidth: 1.4)
-                                            .frame(width: 58, height: 58)
-                                        Image(systemName: "qrcode.viewfinder")
-                                            .font(.system(size: 28, weight: .medium))
-                                            .foregroundColor(NovaTheme.secondaryAccent(dark: dark))
-                                    }
-                                    .shadow(color: NovaTheme.secondaryAccent(dark: dark).opacity(dark ? 0.45 : 0.20), radius: 14)
-
-                                    VStack(spacing: 2) {
-                                        Text("扫码连接 · QR Scan")
-                                            .font(.system(size: 13.5, weight: .bold))
-                                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                                        Text("QR SCAN")
-                                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                            .tracking(1.0)
-                                            .foregroundColor(NovaTheme.secondaryAccent(dark: dark))
-                                    }
-                                    Spacer()
-                                }
-                                .frame(width: 118, height: 200)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                        .fill(NovaTheme.inputBg(dark: dark))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .strokeBorder(
-                                                    LinearGradient(
-                                                        colors: [NovaTheme.secondaryAccent(dark: dark).opacity(0.55), NovaTheme.accent(dark: dark).opacity(0.25)],
-                                                        startPoint: .topLeading,
-                                                        endPoint: .bottomTrailing
-                                                    ),
-                                                    lineWidth: 1.0
-                                                )
-                                        )
-                                )
+                                QrViewfinderCard(dark: dark)
+                                    .frame(width: 124, height: 200)
                             }
-                            .buttonStyle(NovaSpringButtonStyle())
+                            .buttonStyle(WaterDropletButtonStyle())
                         }
                     }
 
@@ -229,42 +189,46 @@ public struct DirectConnectTabView: View {
                     }
                     .padding(.top, 2)
 
-                    // Primary Gold Connect CTA
+                    // Primary Glossy Gold Water-Droplet Connect CTA
                     Button(action: startDirectConnect) {
                         Label("立即直连 · 4K 120Hz", systemImage: "bolt.horizontal.fill")
-                            .font(.system(size: 15.5, weight: .bold))
-                            .foregroundColor(NovaTheme.onAccentText(dark: dark))
+                            .font(.system(size: 15.2, weight: .bold))
+                            .foregroundColor(dark ? Color(red: 1.0, green: 0.97, blue: 0.90) : .white)
                             .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(NovaTheme.buttonGradient(dark: dark)))
-                            .shadow(color: NovaTheme.accent(dark: dark).opacity(dark ? 0.36 : 0.24), radius: 12, x: 0, y: 4)
+                            .background(WaterDropletPillBackground(accent: NovaTheme.accent(dark: dark), active: true, dark: dark, cornerRadius: 17))
                     }
-                    .buttonStyle(NovaSpringButtonStyle())
+                    .buttonStyle(WaterDropletButtonStyle())
                     .padding(.top, 4)
                 }
                 .padding(16)
                 .liquidGlassCard(cornerRadius: 24)
 
-                // 2x2 Quick Action Magnetic Tiles (matching mockup bottom grid)
-                Text("快捷操作 · QUICK ACTIONS")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .tracking(1.1)
+                // 2x2 Water-Droplet Quick Action Tiles (exact Image 1 Right Phone bottom grid!)
+                Text("快捷操作 · Quick Actions")
+                    .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(NovaTheme.textSecondary(dark: dark))
                     .padding(.top, 2)
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    quickBento(icon: "link", color: NovaTheme.accent(dark: dark), title: "口令直连", sub: "Invite Link") {
+                    quickBento(icon: "power", color: NovaTheme.accent(dark: dark), title: "远程唤醒", sub: "Wake on LAN") {
+                        if let ep = store.offlineHosts.first ?? store.savedHosts.first, !ep.macAddress.trimmingCharacters(in: .whitespaces).isEmpty {
+                            let ok = HostApiClient.sendWakeOnLan(macAddress: ep.macAddress)
+                            alertMessage = ok ? "已向 \(ep.displayTitle) 发送 Wake-on-LAN 唤醒包" : "MAC 地址格式无效"
+                        } else {
+                            let clip = UIPasteboard.general.string ?? ""
+                            pasteLinkText = (clip.lowercased().contains("moonshine://") || clip.lowercased().contains("/connect?")) ? clip : ""
+                            showLinkDialog = true
+                        }
+                    }
+                    quickBento(icon: "arrow.left.arrow.right", color: NovaTheme.accent(dark: dark), title: "文件互传", sub: "File Transfer") {
+                        store.selectedTab = 3
+                    }
+                    quickBento(icon: "terminal", color: NovaTheme.accent(dark: dark), title: "口令直连", sub: "Invite / Link") {
                         let clip = UIPasteboard.general.string ?? ""
                         pasteLinkText = (clip.lowercased().contains("moonshine://") || clip.lowercased().contains("/connect?")) ? clip : ""
                         showLinkDialog = true
                     }
-                    quickBento(icon: "arrow.up.arrow.down", color: NovaTheme.secondaryAccent(dark: dark), title: "文件互传", sub: "File Transfer") {
-                        store.selectedTab = 3
-                    }
-                    quickBento(icon: "network", color: NovaTheme.sky, title: "刷新网络", sub: "Probe IPv6/STUN") {
-                        store.refreshNetworkInfo()
-                        alertMessage = store.localIPv6.isEmpty ? "已保存中继并刷新网络（当前 IPv4 STUN 模式）" : "已保存中继并刷新（公网 IPv6：\(store.localIPv6)）"
-                    }
-                    quickBento(icon: "slider.horizontal.3", color: NovaTheme.amber, title: "画质与外观", sub: "Display & Theme") {
+                    quickBento(icon: "display.2", color: NovaTheme.accent(dark: dark), title: "虚拟屏设置", sub: "Virtual Display") {
                         store.selectedTab = 4
                     }
                 }
@@ -320,16 +284,12 @@ public struct DirectConnectTabView: View {
             }
         } label: {
             Text(digit)
-                .font(.system(size: 19, weight: .semibold, design: .monospaced))
-                .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                .font(.system(size: 19, weight: .bold, design: .monospaced))
+                .foregroundColor(dark ? NovaTheme.champagneGoldBright : NovaTheme.textPrimary(dark: dark))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(NovaTheme.inputBg(dark: dark))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(NovaTheme.borderColor(dark: dark), lineWidth: 0.8))
-                )
+                .background(WaterDropletPillBackground(accent: NovaTheme.accent(dark: dark), active: false, dark: dark, cornerRadius: 12))
         }
-        .buttonStyle(NovaSpringButtonStyle(scale: 0.92))
+        .buttonStyle(WaterDropletButtonStyle())
     }
 
     private func keypadActionButton(label: String? = nil, systemImage: String? = nil, dark: Bool, action: @escaping () -> Void) -> some View {
@@ -339,20 +299,16 @@ public struct DirectConnectTabView: View {
         } label: {
             Group {
                 if let img = systemImage {
-                    Image(systemName: img).font(.system(size: 15, weight: .semibold))
+                    Image(systemName: img).font(.system(size: 15, weight: .bold))
                 } else {
                     Text(label ?? "").font(.system(size: 12, weight: .bold))
                 }
             }
-            .foregroundColor(NovaTheme.textSecondary(dark: dark))
+            .foregroundColor(dark ? NovaTheme.champagneGold : NovaTheme.textSecondary(dark: dark))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(NovaTheme.inputBg(dark: dark))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(NovaTheme.borderColor(dark: dark), lineWidth: 0.8))
-            )
+            .background(WaterDropletPillBackground(accent: NovaTheme.accent(dark: dark), active: false, dark: dark, cornerRadius: 12))
         }
-        .buttonStyle(NovaSpringButtonStyle(scale: 0.92))
+        .buttonStyle(WaterDropletButtonStyle())
     }
 
     private func quickBento(icon: String, color: Color, title: String, sub: String, action: @escaping () -> Void) -> some View {
@@ -360,27 +316,26 @@ public struct DirectConnectTabView: View {
         return Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .semibold))
                     .foregroundColor(color)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(color.opacity(dark ? 0.15 : 0.11)))
+                    .frame(width: 34, height: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(NovaTheme.textPrimary(dark: dark))
                         .lineLimit(1)
                     Text(sub)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: 9.8, design: .monospaced))
                         .foregroundColor(NovaTheme.textSecondary(dark: dark))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12)
+            .padding(.horizontal, 11).padding(.vertical, 11)
+            .background(WaterDropletPillBackground(accent: NovaTheme.accent(dark: dark), active: false, dark: dark, cornerRadius: 16))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .liquidGlassCard(cornerRadius: 16, interactive: true)
         }
-        .buttonStyle(NovaSpringButtonStyle())
+        .buttonStyle(WaterDropletButtonStyle())
     }
 
     private func startDirectConnect() {

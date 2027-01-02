@@ -80,7 +80,7 @@ public final class NativeStreamClient {
 
     public var onStatus: ((String) -> Void)?
     public var onMonitorDimensions: ((Int, Int) -> Void)?
-    public var onConnected: ((Int, Int, Int, String, String, String, Bool) -> Void)?
+    public var onConnected: ((Int, Int, Int, String, String, String, Bool, Bool) -> Void)?
     public var onReconfigApplied: ((Int, Int, Int, String, Bool, Bool) -> Void)?
     public var onStatsUpdated: ((Stats) -> Void)?
     public var onHostCursorVisibility: ((Bool) -> Void)?
@@ -130,6 +130,7 @@ public final class NativeStreamClient {
     private var audioPlayer: AudioStreamPlayer?
 
     private var closed = false
+    private var stopping = false
     private var connected = false
     private var audioEnabled = true
     private var need3dCursorProbe = false
@@ -139,7 +140,7 @@ public final class NativeStreamClient {
     private var activeChroma444 = false
     private var authToken = ""
     private var inputSeq: UInt32 = 1
-    private var shortcutGen: UInt64 = 0
+    private var activeShortcutModCounts: [UInt16: Int] = [:]
     private var lastFedFrameId: Int64 = -1
     private var lastFedAuxFrameId: Int64 = -1
     private var lastIdrReqMs: Int64 = 0
@@ -192,13 +193,6 @@ public final class NativeStreamClient {
     public var isConnected: Bool {
         stateLock.lock()
         let v = connected && !closed
-        stateLock.unlock()
-        return v
-    }
-
-    public var isWanSession: Bool {
-        stateLock.lock()
-        let v = session?.isWan ?? false
         stateLock.unlock()
         return v
     }
@@ -384,7 +378,8 @@ public final class NativeStreamClient {
             let effHevc = options.preferHevc || sess.isWan
             let supportsAv1 = HardwareVideoDecoder.supportsHardwareAv1()
             let allowAv1 = supportsAv1 && !options.hdrEnabled && !options.chroma444Enabled
-            let rawCodec = options.preferredCodec.isEmpty ? (effHevc ? "auto" : "h264") : options.preferredCodec
+            let reqCodec = options.preferredCodec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let rawCodec = (reqCodec.isEmpty || reqCodec == "auto") ? (effHevc ? "auto" : "h264") : reqCodec
             let effCodec = Self.resolveEffectiveCodec(rawCodec, supportsAv1: supportsAv1, hdr: options.hdrEnabled, chroma444: options.chroma444Enabled)
 
             // Lock virtual display ONCE on connect (quality adjustments afterwards NEVER alter host virtual display!)
@@ -503,7 +498,7 @@ public final class NativeStreamClient {
                 if monW > 0 && monH > 0 {
                     self?.onMonitorDimensions?(monW, monH)
                 }
-                self?.onConnected?(negW, negH, negFps, negCodec, encoder, dispName, sess.isWan)
+                self?.onConnected?(negW, negH, negFps, negCodec, encoder, dispName, sess.isWan, neg444)
             }
         } catch {
             stop()
@@ -761,10 +756,28 @@ public final class NativeStreamClient {
         }
         if let r = rpcResult { return r }
         if !isWan, let ep = epSnapshot {
-            var enriched = body ?? [:]
-            if enriched["auth"] == nil { enriched["auth"] = token }
-            if let httpRes = await HostApiClient.postJson(to: ep, path: path, body: enriched, timeoutSec: Double(timeoutMs) / 1000.0) {
-                return (httpRes.status, httpRes.data)
+            let routeOnly = (path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let isGetRoute = (
+                routeOnly == "/api/v1/displays"
+                || routeOnly == "/api/v1/screen-wall/frame"
+                || routeOnly == "/api/v1/quicklaunch/list"
+                || routeOnly == "/api/v1/info"
+                || routeOnly == "/api/v1/status"
+                || (routeOnly == "/api/v1/clipboard" && (body?.isEmpty ?? true))
+            )
+            let timeoutSec = Double(timeoutMs) / 1000.0
+            if isGetRoute {
+                if let httpRes = await HostApiClient.getJson(to: ep, path: path, auth: token, timeoutSec: timeoutSec) {
+                    return (httpRes.status, httpRes.data)
+                }
+            } else {
+                var enriched = body ?? [:]
+                if enriched["auth"] == nil { enriched["auth"] = token }
+                if let httpRes = await HostApiClient.postJson(to: ep, path: path, body: enriched, auth: token, timeoutSec: timeoutSec) {
+                    return (httpRes.status, httpRes.data)
+                }
             }
         }
         return nil
@@ -1331,27 +1344,43 @@ public final class NativeStreamClient {
 
     /// Sends Windows shortcut with Android modifier bitmask: 0x01=Shift, 0x02=Ctrl, 0x04=Alt, 0x08=Win.
     public func sendShortcut(vk: UInt16, modifiers: UInt8) {
-        stateLock.lock()
-        shortcutGen &+= 1
-        let myGen = shortcutGen
-        stateLock.unlock()
-
         var mods: [UInt16] = []
         if (modifiers & 0x01) != 0 { mods.append(0x10) }
         if (modifiers & 0x02) != 0 { mods.append(0x11) }
         if (modifiers & 0x04) != 0 { mods.append(0x12) }
         if (modifiers & 0x08) != 0 { mods.append(0x5B) }
-        for m in mods { sendKeyboard(vkCode: m, down: true) }
+
+        var modsToPress: [UInt16] = []
+        stateLock.lock()
+        for m in mods {
+            let prev = activeShortcutModCounts[m, default: 0]
+            activeShortcutModCounts[m] = prev + 1
+            if prev == 0 {
+                modsToPress.append(m)
+            }
+        }
+        stateLock.unlock()
+
+        for m in modsToPress { sendKeyboard(vkCode: m, down: true) }
         sendKeyboard(vkCode: vk, down: true)
         DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self = self else { return }
             self.sendKeyboard(vkCode: vk, down: false)
+            var modsToRelease: [UInt16] = []
             self.stateLock.lock()
-            let isLatest = (self.shortcutGen == myGen)
-            self.stateLock.unlock()
-            if isLatest {
-                for m in mods.reversed() { self.sendKeyboard(vkCode: m, down: false) }
+            for m in mods.reversed() {
+                let cur = self.activeShortcutModCounts[m, default: 0]
+                if cur <= 1 {
+                    self.activeShortcutModCounts.removeValue(forKey: m)
+                    if cur == 1 {
+                        modsToRelease.append(m)
+                    }
+                } else {
+                    self.activeShortcutModCounts[m] = cur - 1
+                }
             }
+            self.stateLock.unlock()
+            for m in modsToRelease { self.sendKeyboard(vkCode: m, down: false) }
         }
     }
 
@@ -1401,18 +1430,15 @@ public final class NativeStreamClient {
         sendReliableInput(p)
     }
 
-    public func sendReleaseAll() {
-        sendReliableInput(Data([UltraLinkProtocol.inReleaseAll]))
-    }
-
     public func stop() {
         stateLock.lock()
-        if closed {
+        if closed || stopping {
             stateLock.unlock()
             return
         }
-        closed = true
+        stopping = true
         connected = false
+        activeShortcutModCounts.removeAll()
         let rel = relChannel
         let sess = session
         let dec = videoDecoder
@@ -1421,10 +1447,16 @@ public final class NativeStreamClient {
         rpcSemaphores.removeAll()
         stateLock.unlock()
 
+        // Transmit msgClose BEFORE marking closed = true so sendProtected does not drop it.
+        rel?.sendMessage(type: UltraLinkProtocol.msgClose, payload: Data())
+
+        stateLock.lock()
+        closed = true
+        stateLock.unlock()
+
         kexSem.signal()
         welcomeSem.signal()
         for s in sems { s.signal() }
-        rel?.sendMessage(type: UltraLinkProtocol.msgClose, payload: Data())
         dec?.flush()
         aud?.stop(deactivateSession: true)
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.04) {

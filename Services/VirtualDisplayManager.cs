@@ -593,12 +593,16 @@ public static class VirtualDisplayManager
                     bool applied = ApplyDisplayMode(dev, targetW, targetH, targetHz)
                                    || ApplyDisplayMode(dev, targetW, targetH, 60);
                     int appliedDpi = await ApplyTargetDpiAsync(dev, waitSettle: false).ConfigureAwait(false);
-                    if (enableHdr) TrySetDisplayHdrState(dev, true, log);
-                    log($"[自动虚拟屏] 已瞬时锁定虚拟屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, DPI={appliedDpi}%, HDR={enableHdr}, applied={applied})");
-                    return (true, false, dev);
+                    bool hdrReady = !enableHdr || TrySetDisplayHdrState(dev, true, log);
+                    if (hdrReady)
+                    {
+                        log($"[自动虚拟屏] 已瞬时锁定虚拟屏分辨率 {targetW}×{targetH}@{targetHz}Hz ({dev}, DPI={appliedDpi}%, HDR={enableHdr}, applied={applied})");
+                        return (true, false, dev);
+                    }
+                    log($"[自动虚拟屏] 当前虚拟屏为 SDR 表面，正在重新启用 FP16 HDR 表面以支持 HDR10...");
                 }
 
-                // Active virtual display lacks this exact mode: inject & reload cleanly when elevated
+                // Active virtual display lacks this exact mode or FP16 HDR capability: inject & reload cleanly when elevated
                 if (SystemIntegrationService.IsRunningAsAdministrator())
                 {
                     log($"[自动虚拟屏] 正在为目标屏幕 ({targetW}×{targetH}@{targetHz}Hz) 注入模式并刷新虚拟屏...");
@@ -660,7 +664,7 @@ public static class VirtualDisplayManager
         }
         if (maxVirt >= 2400)
         {
-            return (maxClient > 0 && maxClient < 2500) ? 125 : 125;
+            return 125;
         }
         return 100;
     }
@@ -1200,104 +1204,6 @@ public static class VirtualDisplayManager
         }
         log($"管理员虚拟显示器操作完成 (exit={proc.ExitCode})");
         return proc.ExitCode == 0;
-    }
-
-    /// <summary>
-    /// Reads ONLY the active sunshine.log to find the live device_id GUID for targetDisplayName in the current run.
-    /// </summary>
-    public static string? TryFindCurrentRunSunshineDeviceId(string sunshineLogPath, string? targetDisplayName)
-    {
-        return File.Exists(sunshineLogPath) ? ParseSunshineDeviceIdFromSingleLog(sunshineLogPath, targetDisplayName) : null;
-    }
-
-    /// <summary>
-    /// Searches sunshine.log (and rotated logs in confDir) for Sunshine's stable {device_id} GUID matching targetDisplayName.
-    /// </summary>
-    public static string? TryFindSunshineDeviceIdForDisplay(string sunshineConfDirOrLogPath, string? targetDisplayName)
-    {
-        var candidateFiles = new List<string>();
-        if (Directory.Exists(sunshineConfDirOrLogPath))
-        {
-            foreach (string name in new[] { "sunshine.log", "sunshine.log.1", "sunshine.log.2", "sunshine.log.3" })
-            {
-                string p = Path.Combine(sunshineConfDirOrLogPath, name);
-                if (File.Exists(p)) candidateFiles.Add(p);
-            }
-        }
-        else if (File.Exists(sunshineConfDirOrLogPath))
-        {
-            candidateFiles.Add(sunshineConfDirOrLogPath);
-        }
-
-        foreach (string logPath in candidateFiles)
-        {
-            string? found = ParseSunshineDeviceIdFromSingleLog(logPath, targetDisplayName);
-            if (!string.IsNullOrWhiteSpace(found)) return found;
-        }
-        return null;
-    }
-
-    private static string? ParseSunshineDeviceIdFromSingleLog(string sunshineLogPath, string? targetDisplayName)
-    {
-        try
-        {
-            using var fs = new FileStream(sunshineLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var sr = new StreamReader(fs, Encoding.UTF8);
-            string content = sr.ReadToEnd();
-
-            const string marker = "Currently available display devices:";
-            int idx = content.LastIndexOf(marker, StringComparison.Ordinal);
-            if (idx < 0) return null;
-            int arrStart = content.IndexOf('[', idx);
-            if (arrStart < 0) return null;
-
-            int depth = 0;
-            int arrEnd = -1;
-            for (int i = arrStart; i < content.Length && i < arrStart + 20000; i++)
-            {
-                char ch = content[i];
-                if (ch == '[') depth++;
-                else if (ch == ']')
-                {
-                    depth--;
-                    if (depth == 0) { arrEnd = i; break; }
-                }
-            }
-            if (arrEnd <= arrStart) return null;
-
-            string jsonArr = content.Substring(arrStart, arrEnd - arrStart + 1);
-            using var doc = JsonDocument.Parse(jsonArr);
-            string? fallbackVirtualGuid = null;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                string devId = item.TryGetProperty("device_id", out var dEl) ? (dEl.GetString() ?? "") : "";
-                string dispName = item.TryGetProperty("display_name", out var nEl) ? (nEl.GetString() ?? "") : "";
-                string friendly = item.TryGetProperty("friendly_name", out var fEl) ? (fEl.GetString() ?? "") : "";
-                string mfg = "";
-                if (item.TryGetProperty("edid", out var edidEl) && edidEl.ValueKind == JsonValueKind.Object)
-                {
-                    mfg = edidEl.TryGetProperty("manufacturer_id", out var mEl) ? (mEl.GetString() ?? "") : "";
-                }
-
-                if (string.IsNullOrWhiteSpace(devId)) continue;
-
-                if (!string.IsNullOrWhiteSpace(targetDisplayName)
-                    && string.Equals(dispName, targetDisplayName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return devId;
-                }
-
-                if (IsVirtualMonitorId(mfg, friendly))
-                {
-                    fallbackVirtualGuid = devId;
-                }
-            }
-            return fallbackVirtualGuid;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static List<string> FindMttVddInstanceIds()

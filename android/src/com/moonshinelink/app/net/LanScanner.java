@@ -26,11 +26,6 @@ import java.util.concurrent.TimeUnit;
 public class LanScanner {
     public static final int DISCOVERY_PORT = 47992;
 
-    /** Legacy unauthenticated broadcast scan is intentionally disabled for LAN privacy & security. */
-    public static List<HostEndpoint> scan(int timeoutMs) {
-        return Collections.emptyList();
-    }
-
     /**
      * Checks LAN reachability ONLY for already-paired hosts carrying a valid auth secret.
      * Unpaired / stranger PCs on the same Wi-Fi are NEVER discovered or added.
@@ -113,6 +108,7 @@ public class LanScanner {
             ep.macAddress = saved.macAddress;
             ep.auth = saved.auth;
             ep.customRelays = saved.customRelays;
+            ep.relayToken = saved.relayToken;
             ep.pinned = saved.pinned;
             ep.lastConnectedMs = saved.lastConnectedMs;
             ep.coordPort = obj.optInt("coordPort", port);

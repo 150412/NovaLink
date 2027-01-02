@@ -31,11 +31,17 @@ public partial class VirtualKeyPadWindow : Window
             _scale = Math.Clamp(_settings.Current.VirtualKeypadScale, 0.75, 1.6);
             _opacity = Math.Clamp(_settings.Current.VirtualKeypadOpacity, 0.45, 1.0);
         }
-        ApplyScaleAndOpacity();
+        ApplyScaleAndOpacity(persist: false);
         RebuildCustomMacros();
 
         Left = Math.Max(40, (SystemParameters.WorkArea.Width - Width) / 2);
         Top = Math.Max(40, SystemParameters.WorkArea.Height - 280);
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        ReleaseAllModifiers();
+        base.OnClosing(e);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -46,13 +52,13 @@ public partial class VirtualKeyPadWindow : Window
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE);
     }
 
-    private void ApplyScaleAndOpacity()
+    private void ApplyScaleAndOpacity(bool persist = true)
     {
         KeypadScale.ScaleX = _scale;
         KeypadScale.ScaleY = _scale;
         Width = Math.Round(588 * _scale);
         RootBorder.Opacity = _opacity;
-        if (_settings != null)
+        if (persist && _settings != null)
         {
             _settings.Current.VirtualKeypadScale = _scale;
             _settings.Current.VirtualKeypadOpacity = _opacity;

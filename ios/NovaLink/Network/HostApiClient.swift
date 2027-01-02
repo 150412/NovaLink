@@ -162,14 +162,49 @@ public enum HostApiClient {
         _ = try? await session.data(for: req)
     }
 
-    // MARK: - Generic JSON POST Helper (LAN HTTP Fallback for Stream RPCs)
+    // MARK: - Generic JSON GET / POST Helpers (LAN HTTP Fallback for Stream RPCs)
 
-    public static func postJson(to ep: HostEndpoint, path: String, body: [String: Any], timeoutSec: TimeInterval = 5.0) async -> (status: Int, data: Data)? {
-        guard let base = baseUrl(for: ep), let url = URL(string: "\(base)\(path)") else { return nil }
+    private static func pathWithAuthQuery(_ path: String, auth: String) -> String {
+        guard !auth.isEmpty else { return path }
+        let lower = path.lowercased()
+        if lower.contains("?auth=") || lower.contains("&auth=") { return path }
+        let sep = path.contains("?") ? "&" : "?"
+        return "\(path)\(sep)auth=\(qEsc(auth))"
+    }
+
+    public static func getJson(to ep: HostEndpoint, path: String, auth: String = "", timeoutSec: TimeInterval = 5.0) async -> (status: Int, data: Data)? {
+        guard let base = baseUrl(for: ep) else { return nil }
+        let effectiveAuth = auth.isEmpty ? ep.auth : auth
+        let fullPath = pathWithAuthQuery(path, auth: effectiveAuth)
+        guard let url = URL(string: "\(base)\(fullPath)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = timeoutSec
+        if !effectiveAuth.isEmpty {
+            req.setValue(effectiveAuth, forHTTPHeaderField: "X-MoonShine-Auth")
+        }
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            return (code, data)
+        } catch {
+            return nil
+        }
+    }
+
+    public static func postJson(to ep: HostEndpoint, path: String, body: [String: Any], auth: String = "", timeoutSec: TimeInterval = 5.0) async -> (status: Int, data: Data)? {
+        guard let base = baseUrl(for: ep) else { return nil }
+        let bodyAuth = (body["auth"] as? String) ?? ""
+        let effectiveAuth = !auth.isEmpty ? auth : (!bodyAuth.isEmpty ? bodyAuth : ep.auth)
+        let fullPath = pathWithAuthQuery(path, auth: effectiveAuth)
+        guard let url = URL(string: "\(base)\(fullPath)") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = timeoutSec
         req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        if !effectiveAuth.isEmpty {
+            req.setValue(effectiveAuth, forHTTPHeaderField: "X-MoonShine-Auth")
+        }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (data, resp) = try await session.data(for: req)
@@ -218,7 +253,7 @@ public enum HostApiClient {
     public static func fetchQuickLaunchApps(from ep: HostEndpoint, auth: String) async -> [QuickLaunchApp] {
         guard let base = baseUrl(for: ep) else { return [] }
         let a = qEsc(auth.isEmpty ? ep.auth : auth)
-        guard let url = URL(string: "\(base)/api/v1/quicklaunch/list?auth=\(a)&acctAuth=") else { return [] }
+        guard let url = URL(string: "\(base)/api/v1/quicklaunch/list?auth=\(a)") else { return [] }
         do {
             let (data, _) = try await session.data(from: url)
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

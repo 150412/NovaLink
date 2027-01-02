@@ -3,8 +3,7 @@ package com.moonshinelink.app.net;
 import com.limelight.nvstream.jni.MoonBridge;
 
 /**
- * Unified low-latency input router: dispatches directly to MoonShineLink v6.0 in-process NativeStreamClient
- * when active, or falls back to legacy MoonBridge.
+ * Unified low-latency input router dispatching directly to NovaLink UltraLink v8 NativeStreamClient.
  */
 public final class StreamInputRouter {
     public static volatile NativeStreamClient activeNative = null;
@@ -15,8 +14,6 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendMouseMove(dx, dy);
-        } else {
-            try { MoonBridge.sendMouseMove(dx, dy); } catch (Throwable ignored) {}
         }
     }
 
@@ -24,8 +21,6 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendTrackpadMove(dx, dy);
-        } else {
-            try { MoonBridge.sendMouseMove(dx, dy); } catch (Throwable ignored) {}
         }
     }
 
@@ -33,8 +28,6 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendMousePosition(x, y, refW, refH);
-        } else {
-            try { MoonBridge.sendMousePosition(x, y, refW, refH); } catch (Throwable ignored) {}
         }
     }
 
@@ -43,8 +36,6 @@ public final class StreamInputRouter {
         if (nc != null && nc.isConnected()) {
             boolean down = (buttonEvent == 0x07);
             nc.sendMouseButton(down, mouseButton);
-        } else {
-            try { MoonBridge.sendMouseButton(buttonEvent, mouseButton); } catch (Throwable ignored) {}
         }
     }
 
@@ -56,8 +47,6 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendMouseScroll(dy, dx);
-        } else if (dy != 0) {
-            try { MoonBridge.sendMouseHighResScroll(dy); } catch (Throwable ignored) {}
         }
     }
 
@@ -65,42 +54,15 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendTrackpadGesture(action, param1, param2);
-            return;
         }
-        // Fallback for legacy MoonBridge
-        try {
-            switch (action) {
-                case 10: // Win + Tab
-                    sendFallbackShortcut((short) 0x09, (byte) 0x08);
-                    break;
-                case 11: // Win + D
-                    sendFallbackShortcut((short) 0x44, (byte) 0x08);
-                    break;
-                case 12: // Ctrl + Win + Right
-                    sendFallbackShortcut((short) 0x27, (byte) 0x0A);
-                    break;
-                case 13: // Ctrl + Win + Left
-                    sendFallbackShortcut((short) 0x25, (byte) 0x0A);
-                    break;
-                case 14: // Win + S
-                    sendFallbackShortcut((short) 0x53, (byte) 0x08);
-                    break;
-                case 15: // Win + N
-                    sendFallbackShortcut((short) 0x4E, (byte) 0x08);
-                    break;
-                case 16: // Win + A
-                    sendFallbackShortcut((short) 0x41, (byte) 0x08);
-                    break;
-            }
-        } catch (Throwable ignored) {}
     }
 
-    private static void sendFallbackShortcut(short vk, byte modifier) {
-        short keyMap = (short) (0x8000 | (vk & 0xFF));
-        MoonBridge.sendKeyboardInput(keyMap, (byte) 0x03, modifier, (byte) 0);
-        MoonBridge.sendKeyboardInput(keyMap, (byte) 0x04, modifier, (byte) 0);
-    }
-
+    /**
+     * Dispatches a keyboard event. When {@code modifier != 0}, this represents a one-shot
+     * shortcut chord (press modifiers before key DOWN, release after key UP). Regular held
+     * virtual modifier keys pass {@code modifier == 0} so releasing a non-modifier key never
+     * cancels a held Shift/Ctrl/Alt/Win modifier.
+     */
     public static void sendKeyboardInput(short keyMap, byte keyDirection, byte modifier, byte flags) {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
@@ -118,8 +80,6 @@ public final class StreamInputRouter {
                 if ((modifier & 0x02) != 0) nc.sendKeyboard((short) 0x11, false);
                 if ((modifier & 0x01) != 0) nc.sendKeyboard((short) 0x10, false);
             }
-        } else {
-            try { MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags); } catch (Throwable ignored) {}
         }
     }
 
@@ -127,8 +87,6 @@ public final class StreamInputRouter {
         NativeStreamClient nc = activeNative;
         if (nc != null && nc.isConnected()) {
             nc.sendUnicodeText(text);
-        } else {
-            try { MoonBridge.sendUtf8Text(text); } catch (Throwable ignored) {}
         }
     }
 
@@ -138,11 +96,7 @@ public final class StreamInputRouter {
             nc.sendTouchEvent(type, pointerId, x, y, pressure);
             return 0;
         }
-        try {
-            return MoonBridge.sendTouchEvent(type, pointerId, x, y, pressure, major, minor, rotation);
-        } catch (Throwable ignored) {
-            return MoonBridge.LI_ERR_UNSUPPORTED;
-        }
+        return MoonBridge.LI_ERR_UNSUPPORTED;
     }
 
     public static void sendReleaseAll() {

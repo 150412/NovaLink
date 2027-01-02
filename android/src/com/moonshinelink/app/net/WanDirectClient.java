@@ -318,11 +318,21 @@ public final class WanDirectClient {
                 String encReq = UltraLinkProtocol.SignalingCrypto.encryptBase64(devKey, req.toString());
                 sig.publish(devTopic + "/req", encReq, false);
 
-                if (!ackLatch.await(2200, TimeUnit.MILLISECONDS)) {
+                long ackDeadline1 = System.currentTimeMillis() + 2200L;
+                while (ackJsonRef.get() == null && System.currentTimeMillis() < ackDeadline1) {
+                    if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
+                    if (ackLatch.await(100, TimeUnit.MILLISECONDS)) break;
+                }
+                if (ackJsonRef.get() == null) {
+                    if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
                     // Re-encrypt with fresh AES-GCM IV so Windows MultiBrokerSignaling dedup never drops the retry!
                     String encReqRetry = UltraLinkProtocol.SignalingCrypto.encryptBase64(devKey, req.toString());
                     sig.publish(devTopic + "/req", encReqRetry, false);
-                    ackLatch.await(4200, TimeUnit.MILLISECONDS);
+                    long ackDeadline2 = System.currentTimeMillis() + 4200L;
+                    while (ackJsonRef.get() == null && System.currentTimeMillis() < ackDeadline2) {
+                        if (cancelFlag != null && cancelFlag.get()) throw new IllegalStateException("连接已取消");
+                        if (ackLatch.await(100, TimeUnit.MILLISECONDS)) break;
+                    }
                 }
                 if (ackJsonRef.get() == null) {
                     throw new IllegalStateException("未收到电脑 " + ep.displayCode() + " 响应（请确认电脑已运行NovaLink v7.0+ 且开启异地直连）");
@@ -409,12 +419,15 @@ public final class WanDirectClient {
             }
             final InetSocketAddress relayTarget = parsedRelay;
             final byte[] relayRoomHash = parsedRelayHash;
+            final boolean relayIsV6 = relayTarget != null && (relayTarget.getAddress() instanceof java.net.Inet6Address);
 
             List<Thread> rxThreads = new ArrayList<>();
-            Thread rx4 = startRaceReceiver(udp4, false, lanAddrNorm, relayTarget, relayRoomHash, nonce, raceDone, winnerRef, winLatch);
+            Thread rx4 = startRaceReceiver(udp4, false, lanAddrNorm,
+                    relayIsV6 ? null : relayTarget, relayIsV6 ? null : relayRoomHash, nonce, raceDone, winnerRef, winLatch);
             rxThreads.add(rx4);
             if (finalUdp6 != null) {
-                rxThreads.add(startRaceReceiver(finalUdp6, true, "", null, null, nonce, raceDone, winnerRef, winLatch));
+                rxThreads.add(startRaceReceiver(finalUdp6, true, "",
+                        relayIsV6 ? relayTarget : null, relayIsV6 ? relayRoomHash : null, nonce, raceDone, winnerRef, winLatch));
             }
 
             // Candidate A: LAN IPv4 (in case phone is actually on same Wi-Fi!)
@@ -450,10 +463,24 @@ public final class WanDirectClient {
             }
             // Candidate D: Optional Custom Pure-UDP UltraRelay (starts after 2.4s if direct P2P hasn't won!)
             if (relayTarget != null && relayRoomHash != null) {
-                spawnPunchSender(udp4, relayTarget.getAddress().getHostAddress(), relayTarget.getPort(), nonce, relayRoomHash, true, 2400, false, raceDone);
+                DatagramSocket relaySock = relayIsV6 ? finalUdp6 : udp4;
+                if (relaySock != null) {
+                    spawnPunchSender(relaySock, relayTarget.getAddress().getHostAddress(), relayTarget.getPort(), nonce, relayRoomHash, true, 2400, false, raceDone);
+                }
             }
 
-            boolean won = winLatch.await(7200, TimeUnit.MILLISECONDS) && winnerRef.get() != null;
+            long punchDeadline = System.currentTimeMillis() + 7200L;
+            boolean won = false;
+            while (System.currentTimeMillis() < punchDeadline) {
+                if (cancelFlag != null && cancelFlag.get()) {
+                    raceDone.set(true);
+                    throw new IllegalStateException("连接已取消");
+                }
+                if (winLatch.await(120, TimeUnit.MILLISECONDS)) {
+                    won = winnerRef.get() != null;
+                    break;
+                }
+            }
             raceDone.set(true);
             for (Thread t : rxThreads) {
                 try { t.join(300); } catch (InterruptedException ignored) {}

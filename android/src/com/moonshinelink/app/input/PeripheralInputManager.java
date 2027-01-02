@@ -397,8 +397,12 @@ public final class PeripheralInputManager {
         if (event == null || !isFromMouseOrStylus(event)) return false;
         int action = event.getActionMasked();
         if (targetView != null && targetView.getWidth() > 0 && targetView.getHeight() > 0 && hostW > 0 && hostH > 0) {
-            short mx = (short) Math.max(0, Math.min(hostW - 1, Math.round(event.getX() / targetView.getWidth() * hostW)));
-            short my = (short) Math.max(0, Math.min(hostH - 1, Math.round(event.getY() / targetView.getHeight() * hostH)));
+            int[] loc = new int[2];
+            targetView.getLocationOnScreen(loc);
+            float lx = event.getRawX() - loc[0];
+            float ly = event.getRawY() - loc[1];
+            short mx = (short) Math.max(0, Math.min(hostW - 1, Math.round(lx / targetView.getWidth() * hostW)));
+            short my = (short) Math.max(0, Math.min(hostH - 1, Math.round(ly / targetView.getHeight() * hostH)));
             StreamInputRouter.sendMousePosition(mx, my, (short) hostW, (short) hostH);
         }
         int btnState = event.getButtonState();

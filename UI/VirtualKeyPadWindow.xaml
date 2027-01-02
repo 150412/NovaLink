@@ -9,40 +9,74 @@
         FontFamily="Microsoft YaHei UI, Segoe UI">
     <Window.Resources>
         <Style x:Key="VKeyBtn" TargetType="Button">
-            <Setter Property="Background" Value="#CC141822"/>
+            <Setter Property="Background" Value="#B8161C28"/>
             <Setter Property="Foreground" Value="#F4F5F8"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="9,6.5"/>
-            <Setter Property="Margin" Value="3"/>
-            <Setter Property="MinWidth" Value="42"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="3.5"/>
+            <Setter Property="MinWidth" Value="44"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#3CE8C684" BorderThickness="1" CornerRadius="11" ClipToBounds="True">
-                            <Grid>
-                                <Border VerticalAlignment="Top" Height="10" CornerRadius="10,10,0,0" IsHitTestVisible="False">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#22E8C684" Offset="0"/>
-                                            <GradientStop Color="#00E8C684" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Grid>
+                        <!-- Outer Crystal Ring (Image 4 Double-Ring Water Droplet) -->
+                        <Border x:Name="OuterRing" CornerRadius="14" Padding="2" Background="#16FFFFFF"
+                                BorderBrush="#60FFFFFF" BorderThickness="1.1" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="DropScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <!-- Inner Frosted Water-Droplet Dome -->
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="#48E8C684" BorderThickness="0.9" CornerRadius="12" ClipToBounds="True">
+                                <Grid>
+                                    <!-- Top-Left Glossy Specular Crescent Meniscus -->
+                                    <Border x:Name="Glint" VerticalAlignment="Top" Height="11" Margin="4,1,4,0"
+                                            CornerRadius="10,10,5,5" IsHitTestVisible="False" Opacity="0.72">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#66FFFFFF" Offset="0"/>
+                                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#D8242B3A"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#99E8C684"/>
+                                <Setter TargetName="OuterRing" Property="BorderBrush" Value="#B83FE3C5"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#D8222A3A"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#AAE8C684"/>
+                                <Setter TargetName="Glint" Property="Opacity" Value="0.95"/>
                                 <Setter Property="Foreground" Value="#FFE099"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F5C76B"/>
+                                <Setter TargetName="OuterRing" Property="BorderBrush" Value="#FFF5C76B"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#E8F5C76B"/>
                                 <Setter Property="Foreground" Value="#0B0E15"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="DropScale" Storyboard.TargetProperty="ScaleX" To="1.06" Duration="0:0:0.05"/>
+                                            <DoubleAnimation Storyboard.TargetName="DropScale" Storyboard.TargetProperty="ScaleY" To="0.90" Duration="0:0:0.05"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="DropScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.45" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="DropScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.45" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -50,11 +84,11 @@
             </Setter>
         </Style>
         <Style x:Key="ComboBtn" TargetType="Button" BasedOn="{StaticResource VKeyBtn}">
-            <Setter Property="Background" Value="#CC1E1A14"/>
+            <Setter Property="Background" Value="#C8251E14"/>
             <Setter Property="Foreground" Value="#FFE099"/>
         </Style>
         <Style x:Key="MacroBtn" TargetType="Button" BasedOn="{StaticResource VKeyBtn}">
-            <Setter Property="Background" Value="#CC102226"/>
+            <Setter Property="Background" Value="#C810282A"/>
             <Setter Property="Foreground" Value="#6CF7D4"/>
         </Style>
     </Window.Resources>

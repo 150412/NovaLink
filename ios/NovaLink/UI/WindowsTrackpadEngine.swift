@@ -64,6 +64,7 @@ public final class WindowsTrackpadEngine {
     private var dragActive = false
     private var dragMoved = false
     private var dragContinuation = false
+    private var dragSuppressedTap1 = false
     private var lastTapUpTimeMs: Int64 = 0
     private var lastTapUpPt: CGPoint = .zero
     private var lastDoubleClickUpMs: Int64 = 0
@@ -162,6 +163,7 @@ public final class WindowsTrackpadEngine {
         state = .idle
         dragMoved = false
         dragContinuation = false
+        dragSuppressedTap1 = false
     }
 
     // MARK: - Touch Event Entry Points (in View Point Coordinates)
@@ -192,53 +194,60 @@ public final class WindowsTrackpadEngine {
             state = .undecided
             dragMoved = false
 
-            // Drag Lock Continuation
-            if dragActive && dragLockWork != nil {
-                cancelDragLock()
-                dragContinuation = true
-                state = .cursorMove
+            // Only run 1-finger drag / double-tap-drag / long-press logic when a single finger landed
+            if count == 1 {
+                // Drag Lock Continuation
+                if dragActive && dragLockWork != nil {
+                    cancelDragLock()
+                    dragContinuation = true
+                    dragSuppressedTap1 = false
+                    state = .cursorMove
+                    return
+                }
+
+                // Double-Tap-Drag detection (dragMode == 1)
+                if config.dragMode == 1 {
+                    let dtTap = now - lastTapUpTimeMs
+                    let distTap = hypot(pt.x - lastTapUpPt.x, pt.y - lastTapUpPt.y)
+                    if pendingTap1Work != nil && dtTap <= 360 && distTap <= 68 {
+                        pendingTap1Work?.cancel()
+                        pendingTap1Work = nil
+                        client?.sendMouseButton(down: true, button: 1)
+                        dragActive = true
+                        dragMoved = false
+                        dragContinuation = false
+                        dragSuppressedTap1 = true
+                        state = .cursorMove
+                        return
+                    } else if dtTap > 235 && dtTap <= 380 && (now - lastDoubleClickUpMs) > 320 && distTap <= 68 {
+                        client?.sendMouseButton(down: true, button: 1)
+                        dragActive = true
+                        dragMoved = false
+                        dragContinuation = false
+                        dragSuppressedTap1 = false
+                        state = .cursorMove
+                        feedback("双击拖拽中")
+                        return
+                    }
+                }
+
+                // Long-Press Drag arming (dragMode == 2)
+                if config.dragMode == 2 {
+                    cancelLongPress()
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self = self, self.trackedTouches.count == 1, !self.dragActive, self.maxDisp <= 10 else { return }
+                        self.client?.sendMouseButton(down: true, button: 1)
+                        self.dragActive = true
+                        self.dragMoved = true
+                        self.dragSuppressedTap1 = false
+                        self.state = .cursorMove
+                        self.feedback("长按拖拽中", heavy: true)
+                    }
+                    longPressWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: work)
+                }
                 return
             }
-
-            // Double-Tap-Drag detection (dragMode == 1)
-            if config.dragMode == 1 {
-                let dtTap = now - lastTapUpTimeMs
-                let distTap = hypot(pt.x - lastTapUpPt.x, pt.y - lastTapUpPt.y)
-                if pendingTap1Work != nil && dtTap <= 360 && distTap <= 68 {
-                    pendingTap1Work?.cancel()
-                    pendingTap1Work = nil
-                    client?.sendMouseButton(down: true, button: 1)
-                    dragActive = true
-                    dragMoved = false
-                    dragContinuation = false
-                    state = .cursorMove
-                    return
-                } else if dtTap > 235 && dtTap <= 380 && (now - lastDoubleClickUpMs) > 320 && distTap <= 68 {
-                    client?.sendMouseButton(down: true, button: 1)
-                    dragActive = true
-                    dragMoved = false
-                    dragContinuation = false
-                    state = .cursorMove
-                    feedback("双击拖拽中")
-                    return
-                }
-            }
-
-            // Long-Press Drag arming (dragMode == 2)
-            if config.dragMode == 2 {
-                cancelLongPress()
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self = self, self.trackedTouches.count == 1, !self.dragActive, self.maxDisp <= 10 else { return }
-                    self.client?.sendMouseButton(down: true, button: 1)
-                    self.dragActive = true
-                    self.dragMoved = true
-                    self.state = .cursorMove
-                    self.feedback("长按拖拽中", heavy: true)
-                }
-                longPressWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: work)
-            }
-            return
         }
 
         // Additional finger(s) landed — upgrade gesture cleanly
@@ -445,18 +454,23 @@ public final class WindowsTrackpadEngine {
             // 1-Finger Drag release / Double-click disambiguation / Drag Lock
             if dragActive {
                 if !dragMoved && dt < 250 && !dragContinuation {
-                    // Genuine double-click!
+                    let needSecondClick = dragSuppressedTap1
+                    dragSuppressedTap1 = false
                     client?.sendMouseButton(down: false, button: 1)
                     dragActive = false
                     lastDoubleClickUpMs = now
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
-                        self?.client?.sendMouseButton(down: true, button: 1)
+                    if needSecondClick {
+                        // Genuine double-click (tap 1 was deferred and cancelled, so emit click #2 now)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
-                            self?.client?.sendMouseButton(down: false, button: 1)
+                            self?.client?.sendMouseButton(down: true, button: 1)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+                                self?.client?.sendMouseButton(down: false, button: 1)
+                            }
                         }
                     }
                     return
                 }
+                dragSuppressedTap1 = false
                 if dragContinuation && !dragMoved && dt < 210 && maxDisp < 5 {
                     client?.sendMouseButton(down: false, button: 1)
                     dragActive = false

@@ -36,6 +36,7 @@ public final class PosixUdpSocket {
     private var fd: Int32 = -1
     private let lock = NSLock()
     private var closedFlag = false
+    private var activeOps: Int = 0
     private var lastSendErr: Int32 = 0
 
     public var isClosed: Bool {
@@ -43,6 +44,28 @@ public final class PosixUdpSocket {
         let c = closedFlag || fd < 0
         lock.unlock()
         return c
+    }
+
+    private func retainFd() -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closedFlag, fd >= 0 else { return -1 }
+        activeOps += 1
+        return fd
+    }
+
+    private func releaseFd() {
+        var fdToClose: Int32 = -1
+        lock.lock()
+        activeOps -= 1
+        if closedFlag && activeOps == 0 && fd >= 0 {
+            fdToClose = fd
+            fd = -1
+        }
+        lock.unlock()
+        if fdToClose >= 0 {
+            Darwin.close(fdToClose)
+        }
     }
 
     public var lastSendErrno: Int32 {
@@ -164,10 +187,9 @@ public final class PosixUdpSocket {
     }
 
     public var localPort: UInt16 {
-        lock.lock()
-        let s = fd
-        lock.unlock()
+        let s = retainFd()
         guard s >= 0 else { return 0 }
+        defer { releaseFd() }
         if isIPv6 {
             var addr = sockaddr_in6()
             var len = socklen_t(MemoryLayout<sockaddr_in6>.size)
@@ -192,11 +214,9 @@ public final class PosixUdpSocket {
 
     /// Sends one UDP datagram and returns 0 on success or POSIX errno (e.g. EPERM=1, EHOSTUNREACH=65, ENOBUFS=55) on failure.
     public func sendWithErrno(_ data: Data, to endpoint: UdpEndpoint) -> Int32 {
-        lock.lock()
-        let s = fd
-        let closed = closedFlag
-        lock.unlock()
-        guard !closed, s >= 0 else { return EBADF }
+        let s = retainFd()
+        guard s >= 0 else { return EBADF }
+        defer { releaseFd() }
 
         let sent: Int
         var errCode: Int32 = 0
@@ -248,15 +268,13 @@ public final class PosixUdpSocket {
 
     /// Receives one UDP datagram with poll() timeout in milliseconds. Returns nil on timeout or close.
     public func receive(maxBytes: Int = 4096, timeoutMs: Int32 = 200) -> (data: Data, from: UdpEndpoint)? {
-        lock.lock()
-        let s = fd
-        let closed = closedFlag
-        lock.unlock()
-        guard !closed, s >= 0 else { return nil }
+        let s = retainFd()
+        guard s >= 0 else { return nil }
+        defer { releaseFd() }
 
         var pfd = pollfd(fd: s, events: Int16(POLLIN), revents: 0)
         let pr = poll(&pfd, 1, timeoutMs)
-        if pr <= 0 { return nil }
+        if pr <= 0 || isClosed { return nil }
         if (pfd.revents & Int16(POLLERR | POLLHUP | POLLNVAL)) != 0 { return nil }
 
         var buf = [UInt8](repeating: 0, count: maxBytes)
@@ -302,13 +320,27 @@ public final class PosixUdpSocket {
     }
 
     public func close() {
+        var fdToShutdown: Int32 = -1
+        var fdToClose: Int32 = -1
         lock.lock()
-        let s = fd
-        fd = -1
-        closedFlag = true
+        if !closedFlag {
+            closedFlag = true
+            if fd >= 0 {
+                if activeOps == 0 {
+                    fdToClose = fd
+                    fd = -1
+                } else {
+                    fdToShutdown = fd
+                }
+            }
+        }
         lock.unlock()
-        if s >= 0 {
-            Darwin.close(s)
+        if fdToShutdown >= 0 {
+            Darwin.shutdown(fdToShutdown, SHUT_RDWR)
+        }
+        if fdToClose >= 0 {
+            Darwin.shutdown(fdToClose, SHUT_RDWR)
+            Darwin.close(fdToClose)
         }
     }
 

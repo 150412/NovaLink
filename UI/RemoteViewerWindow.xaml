@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:svc="clr-namespace:MoonShineLink.Services"
+        xmlns:ui="clr-namespace:MoonShineLink.UI"
         Title="NovaLink · 远控画面"
         Width="1360" Height="820"
         MinWidth="420" MinHeight="240"
@@ -18,38 +19,43 @@
     <Window.Resources>
         <!-- Obsidian Kinetic Signature Hairline Rim (Champagne Gold -> Iridescent Cyan-Emerald) -->
         <LinearGradientBrush x:Key="KineticRimBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#66E8C684" Offset="0"/>
-            <GradientStop Color="#22FFFFFF" Offset="0.48"/>
-            <GradientStop Color="#583FE3C5" Offset="1"/>
+            <GradientStop Color="#88F5D28C" Offset="0"/>
+            <GradientStop Color="#38FFFFFF" Offset="0.48"/>
+            <GradientStop Color="#7A3FE3C5" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="ObsidianGlassBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#F4131722" Offset="0"/>
-            <GradientStop Color="#F00B0E15" Offset="1"/>
+            <GradientStop Color="#EB171D26" Offset="0"/>
+            <GradientStop Color="#E80D1118" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="ChampagneGoldBtnBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE099" Offset="0"/>
+            <GradientStop Color="#FFE6A8" Offset="0"/>
             <GradientStop Color="#E5A93C" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="ChampagneGoldBtnHoverBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFECB8" Offset="0"/>
+            <GradientStop Color="#FFF0C4" Offset="0"/>
             <GradientStop Color="#F0BA52" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="KineticToggleOnBrush" StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="#F5C76B" Offset="0"/>
-            <GradientStop Color="#33E6B8" Offset="1"/>
+            <GradientStop Color="#3FE3C5" Offset="1"/>
         </LinearGradientBrush>
 
-        <!-- Dynamic Island Tier-1 Top Bar Button with Spring Micro-Hover -->
+        <LinearGradientBrush x:Key="DropletSpecBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+            <GradientStop Color="#58FFFFFF" Offset="0"/>
+            <GradientStop Color="#00FFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+
+        <!-- Dynamic Island Tier-1 Water-Droplet Top Bar Button -->
         <Style x:Key="BarItemBtn" TargetType="Button">
             <Setter Property="Foreground" Value="#F4F5F8"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0.8"/>
-            <Setter Property="Padding" Value="10,5.5"/>
+            <Setter Property="Padding" Value="11,6"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -60,7 +66,7 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="12" Padding="{TemplateBinding Padding}"
+                                CornerRadius="14" Padding="{TemplateBinding Padding}"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1"/>
@@ -69,25 +75,29 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1EE8C684"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#48E8C684"/>
-                                <Setter Property="Foreground" Value="#FFE099"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#243FE3C5"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#5C3FE3C5"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#30E8C684"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#363FE3C5"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="0.95" Duration="0:0:0.06"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="0.95" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="0.93" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="0.93" Duration="0:0:0.06"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.16">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.16">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -98,13 +108,13 @@
             </Setter>
         </Style>
 
-        <!-- Selectable Kinetic Option Chip inside Popovers -->
+        <!-- Selectable Liquid Water-Droplet Option Pill inside Popovers (Image 4 Glass Bead Style) -->
         <Style x:Key="OptionChipBtn" TargetType="Button">
             <Setter Property="Foreground" Value="#D6DCE8"/>
-            <Setter Property="Background" Value="#141822"/>
-            <Setter Property="BorderBrush" Value="#2CE8C684"/>
+            <Setter Property="Background" Value="#241E2632"/>
+            <Setter Property="BorderBrush" Value="#38FFFFFF"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Padding" Value="13,6.5"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -115,33 +125,41 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="11" Padding="{TemplateBinding Padding}"
-                                RenderTransformOrigin="0.5,0.5">
+                                CornerRadius="14" RenderTransformOrigin="0.5,0.5" ClipToBounds="True">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="ChipScale" ScaleX="1" ScaleY="1"/>
                             </Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Grid>
+                                <!-- Top Water-Droplet Specular Meniscus Sheen -->
+                                <Border Height="8" VerticalAlignment="Top" Margin="6,1.5,6,0" CornerRadius="4"
+                                        Background="{StaticResource DropletSpecBrush}" IsHitTestVisible="False" Opacity="0.55"/>
+                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#24E8C684"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#70E8C684"/>
-                                <Setter Property="Foreground" Value="#FFE099"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#2CE8C684"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#88E8C684"/>
+                                <Setter Property="Foreground" Value="#FFF0C4"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="0.95" Duration="0:0:0.06"/>
-                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="0.95" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="0.93" Duration="0:0:0.06"/>
+                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="0.93" Duration="0:0:0.06"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -310,21 +328,25 @@
                 Background="Transparent"
                 MouseEnter="TopEdgeSensor_MouseEnter"/>
 
-        <!-- LAYER 4: Dynamic Island Collapsed Top-Center Kinetic Pill -->
+        <!-- LAYER 4: Dynamic Island Collapsed Top-Center Kinetic Pill (Image 4 Glass Style) -->
         <Border x:Name="TopPillCollapsed" Panel.ZIndex="40"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
-                CornerRadius="16" Height="28" Padding="15,0"
-                Background="#D80D1017" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
+                CornerRadius="22" Padding="18,6"
+                Background="#CC161C24" BorderBrush="#68FFFFFF" BorderThickness="1"
                 Cursor="Hand"
                 MouseEnter="TopPillCollapsed_MouseEnter"
                 MouseLeftButtonDown="TopPillCollapsed_MouseLeftButtonDown">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
+                <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.55" Color="#000000"/>
             </Border.Effect>
-            <StackPanel x:Name="PillContentStack" Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="PillStatusDot" Width="7" Height="7" Fill="#33E6B8" Margin="0,0,7,0"/>
-                <TextBlock x:Name="LblPillMetrics" Text="连接中..." Foreground="#FFE099" FontSize="11.2" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center"/>
-                <TextBlock Text=" ▾" Foreground="#33E6B8" FontSize="10.5" VerticalAlignment="Center" Margin="4,0,0,0"/>
+            <StackPanel x:Name="PillContentStack" Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse x:Name="PillStatusDot" Width="7" Height="7" Fill="#3FE3C5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="NovaLink" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <TextBlock Text=" ▾" Foreground="#3FE3C5" FontSize="10.5" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="LblPillMetrics" Text="连接中..." Foreground="#E8C684" FontSize="10.5" FontWeight="SemiBold"
+                           FontFamily="Consolas" HorizontalAlignment="Center" Margin="0,1.5,0,0"/>
             </StackPanel>
         </Border>
 
@@ -339,8 +361,8 @@
         <!-- LAYER 5: Dynamic Island Expanded Floating Top Kinetic Control Center -->
         <Border x:Name="TopControlBar" Panel.ZIndex="50" Cursor="Arrow"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
-                CornerRadius="22" Padding="14,7"
-                Background="{StaticResource ObsidianGlassBrush}" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1.1"
+                CornerRadius="24" Padding="14,7"
+                Background="{StaticResource ObsidianGlassBrush}" BorderBrush="{StaticResource KineticRimBrush}" BorderThickness="1.15"
                 Visibility="Collapsed"
                 MouseEnter="TopControlBar_MouseEnter"
                 MouseLeave="TopControlBar_MouseLeave">
@@ -348,69 +370,74 @@
                 <TranslateTransform x:Name="TopBarSlideTransform" Y="-64"/>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Opacity="0.62" Color="#000000"/>
+                <DropShadowEffect BlurRadius="32" ShadowDepth="8" Opacity="0.65" Color="#000000"/>
             </Border.Effect>
 
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- Connection & Encryption Status Capsule -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,8,0">
-                    <Ellipse x:Name="BarStatusDot" Width="7.5" Height="7.5" Fill="#33E6B8" Margin="0,0,7,0"/>
-                    <TextBlock x:Name="LblBarTitle" Text="远端电脑" Foreground="#FFE099" FontSize="12.5" FontWeight="Bold"
+                    <Ellipse x:Name="BarStatusDot" Width="7.5" Height="7.5" Fill="#3FE3C5" Margin="0,0,7,0"/>
+                    <TextBlock x:Name="LblBarTitle" Text="远端电脑" Foreground="#FFE6A8" FontSize="12.5" FontWeight="Bold"
                                MaxWidth="138" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    <Border Background="#183FE3C5" BorderBrush="#483FE3C5" BorderThickness="0.8" CornerRadius="9" Padding="8,2.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <Border Background="#203FE3C5" BorderBrush="#583FE3C5" BorderThickness="0.9" CornerRadius="10" Padding="8,2.5" Margin="8,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="LblBarStats" Text="-- FPS · -- ms" Foreground="#6CF7D4" FontSize="11" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center"/>
                     </Border>
                 </StackPanel>
 
                 <Rectangle Width="1" Height="18" Fill="#2CE8C684" Margin="2,0,6,0" VerticalAlignment="Center"/>
 
-                <!-- Tier-1 Kinetic Navigation Controls -->
-                <Button x:Name="BtnMenuDisplay" Style="{StaticResource BarItemBtn}" Click="BtnMenuDisplay_Click" Margin="0,0,2,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🖥" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="显示" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                <!-- Tier-1 Liquid Water-Droplet Navigation Controls with Flowing Water Bridge -->
+                <Grid VerticalAlignment="Center">
+                    <ui:LiquidFlowIndicator x:Name="TopBarFlowIndicator" CyanAccentMode="True"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnMenuDisplay" Style="{StaticResource BarItemBtn}" Click="BtnMenuDisplay_Click" Margin="0,0,2,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🖥" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="显示" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
-                <Button x:Name="BtnMenuInput" Style="{StaticResource BarItemBtn}" Click="BtnMenuInput_Click" Margin="0,0,2,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="⌨" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="操作" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                        <Button x:Name="BtnMenuInput" Style="{StaticResource BarItemBtn}" Click="BtnMenuInput_Click" Margin="0,0,2,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="⌨" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="操作" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
-                <Button x:Name="BtnMenuPeripherals" Style="{StaticResource BarItemBtn}" Click="BtnMenuPeripherals_Click" Margin="0,0,2,0"
-                        ToolTip="查看已自动识别的外接鼠标/键盘/手柄/数位板/音频并配置透传">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🎮" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="外设" VerticalAlignment="Center"/>
-                        <Border x:Name="BadgePeripheralCount" Background="#283FE3C5" CornerRadius="7" Padding="5,1" Margin="5,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="LblPeripheralCount" Text="0" Foreground="#33E6B8" FontSize="10" FontWeight="Bold" FontFamily="Consolas"/>
-                        </Border>
-                    </StackPanel>
-                </Button>
+                        <Button x:Name="BtnMenuPeripherals" Style="{StaticResource BarItemBtn}" Click="BtnMenuPeripherals_Click" Margin="0,0,2,0"
+                                ToolTip="查看已自动识别的外接鼠标/键盘/手柄/数位板/音频并配置透传">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🎮" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="外设" VerticalAlignment="Center"/>
+                                <Border x:Name="BadgePeripheralCount" Background="#283FE3C5" CornerRadius="7" Padding="5,1" Margin="5,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="LblPeripheralCount" Text="0" Foreground="#3FE3C5" FontSize="10" FontWeight="Bold" FontFamily="Consolas"/>
+                                </Border>
+                            </StackPanel>
+                        </Button>
 
-                <Button x:Name="BtnMenuAudio" Style="{StaticResource BarItemBtn}" Click="BtnMenuAudio_Click" Margin="0,0,2,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="TxtAudioIcon" Text="🔊" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="声音" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                        <Button x:Name="BtnMenuAudio" Style="{StaticResource BarItemBtn}" Click="BtnMenuAudio_Click" Margin="0,0,2,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="TxtAudioIcon" Text="🔊" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="声音" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
-                <Button x:Name="BtnPrivacyToggle" Style="{StaticResource BarItemBtn}" Click="BtnPrivacyToggle_Click" Margin="0,0,2,0"
-                        ToolTip="开启/关闭被控端硬件防窥黑屏">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="👁" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtPrivacyLabel" Text="隐私屏" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                        <Button x:Name="BtnPrivacyToggle" Style="{StaticResource BarItemBtn}" Click="BtnPrivacyToggle_Click" Margin="0,0,2,0"
+                                ToolTip="开启/关闭被控端硬件防窥黑屏">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="👁" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtPrivacyLabel" Text="隐私屏" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
-                <Button x:Name="BtnMenuTools" Style="{StaticResource BarItemBtn}" Click="BtnMenuTools_Click" Margin="0,0,2,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🧰" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="工具" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnMenuTools" Style="{StaticResource BarItemBtn}" Click="BtnMenuTools_Click" Margin="0,0,2,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🧰" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="工具" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
-                </Button>
+                </Grid>
 
                 <Rectangle Width="1" Height="18" Fill="#2CE8C684" Margin="4,0,6,0" VerticalAlignment="Center"/>
 
@@ -427,7 +454,7 @@
                         ToolTip="无黑边真全屏切换 (F11 / Ctrl+Alt+F)">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="14" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -448,7 +475,7 @@
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="12" Padding="{TemplateBinding Padding}">
+                                    CornerRadius="14" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -467,48 +494,48 @@
         <Grid x:Name="PopoverBackdrop" Visibility="Collapsed" Panel.ZIndex="58" Cursor="Arrow"
               Background="#01000000" MouseDown="PopoverBackdrop_MouseDown"/>
 
-        <!-- POPOVER 1: 画质与流控设置 -->
+        <!-- POPOVER 1: 画质与流控设置 (Image 4 Frosted Glass Panel + Water-Droplet Flow Bars) -->
         <Border x:Name="PopoverDisplay" Visibility="Collapsed" Panel.ZIndex="60" Cursor="Arrow"
-                Style="{StaticResource GlassPopoverCard}" Width="468"
+                Style="{StaticResource GlassPopoverCard}" Width="476"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
                 MouseEnter="TopControlBar_MouseEnter">
             <ScrollViewer MaxHeight="620" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,12">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="画质与流控设置 | Stream &amp; Video Settings" Foreground="#FFE099" FontSize="14" FontWeight="Bold"/>
+                            <TextBlock Text="画质与流控设置 | Stream &amp; Video Settings" Foreground="#FFE6A8" FontSize="14" FontWeight="Bold"/>
                             <TextBlock x:Name="LblLocalMonitorHint" Text="" Foreground="#8E96A4" FontSize="11" Margin="8,1,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
 
                     <!-- Virtual Display Resolution Bar -->
-                    <Border Background="#111520" BorderBrush="#2CE8C684" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,12">
+                    <Border Background="#181F2A" BorderBrush="#38E8C684" BorderThickness="1" CornerRadius="16" Padding="12,10" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid>
                                 <TextBlock x:Name="LblLockedHostDisplay" Text="虚拟屏分辨率" Foreground="#E2E8F0" FontSize="11.8" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button Content="等比 4K" Click="BtnLockVdd4k120_Click"
-                                            Padding="9,4" FontSize="10.8" FontWeight="Bold" Margin="0,0,6,0"
-                                            Background="#223FE3C5" Foreground="#33E6B8" BorderBrush="#523FE3C5" BorderThickness="1"
+                                            Padding="10,4" FontSize="10.8" FontWeight="Bold" Margin="0,0,6,0"
+                                            Background="#243FE3C5" Foreground="#3FE3C5" BorderBrush="#663FE3C5" BorderThickness="1"
                                             Style="{StaticResource OptionChipBtn}"/>
                                     <Button Content="对齐本机" Click="BtnMatchVirtualDisplay_Click"
-                                            Padding="9,4" FontSize="10.8" FontWeight="Bold"
-                                            Background="#24E8C684" Foreground="#FFE099" BorderBrush="#52E8C684" BorderThickness="1"
+                                            Padding="10,4" FontSize="10.8" FontWeight="Bold"
+                                            Background="#24E8C684" Foreground="#FFE6A8" BorderBrush="#66E8C684" BorderThickness="1"
                                             Style="{StaticResource OptionChipBtn}"/>
                                 </StackPanel>
                             </Grid>
                             <StackPanel Orientation="Horizontal" Margin="0,9,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="自定义" Foreground="#8E96A4" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <TextBox x:Name="TxtCustomVddW" Text="3840" Width="62" Height="25" FontSize="11.2" FontFamily="Consolas"
-                                         Background="#1C2230" Foreground="#FFE099" BorderBrush="#38E8C684" BorderThickness="1"
+                                         Background="#1C2230" Foreground="#FFE6A8" BorderBrush="#38E8C684" BorderThickness="1"
                                          VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
                                 <TextBlock Text="×" Foreground="#8E96A4" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="5,0"/>
                                 <TextBox x:Name="TxtCustomVddH" Text="2160" Width="62" Height="25" FontSize="11.2" FontFamily="Consolas"
-                                         Background="#1C2230" Foreground="#FFE099" BorderBrush="#38E8C684" BorderThickness="1"
+                                         Background="#1C2230" Foreground="#FFE6A8" BorderBrush="#38E8C684" BorderThickness="1"
                                          VerticalContentAlignment="Center" HorizontalContentAlignment="Center"/>
                                 <Button Content="应用" Click="BtnApplyCustomVdd_Click" Margin="8,0,0,0"
                                         Padding="11,3.5" FontSize="10.8" FontWeight="Bold"
-                                        Background="#22E8C684" Foreground="#FFE099" BorderBrush="#4CE8C684" BorderThickness="1"
+                                        Background="#24E8C684" Foreground="#FFE6A8" BorderBrush="#58E8C684" BorderThickness="1"
                                         Style="{StaticResource OptionChipBtn}"/>
                             </StackPanel>
                         </StackPanel>
@@ -518,27 +545,37 @@
                     <Grid Margin="0,0,0,6">
                         <TextBlock Text="屏幕切换" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold"/>
                         <Button Content="刷新" Click="BtnRefreshDisplays_Click" HorizontalAlignment="Right"
-                                Style="{StaticResource BarItemBtn}" Padding="7,1.5" FontSize="11" Foreground="#33E6B8"/>
+                                Style="{StaticResource BarItemBtn}" Padding="7,1.5" FontSize="11" Foreground="#3FE3C5"/>
                     </Grid>
                     <WrapPanel x:Name="PanelDisplaysList" Orientation="Horizontal" Margin="0,0,0,10"/>
 
-                    <!-- Stream Receive Quality Presets -->
+                    <!-- Stream Receive Quality Presets — Golden Water-Droplet Flow Capsule -->
                     <TextBlock Text="画质" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <WrapPanel Margin="0,0,0,10">
-                        <Button x:Name="BtnRes4K" Content="原画 (4K)" Tag="4k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
-                        <Button x:Name="BtnRes2K" Content="高清 (2K)" Tag="2k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
-                        <Button x:Name="BtnRes1080" Content="清晰 (1080P)" Tag="1080p" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,6"/>
-                        <Button x:Name="BtnRes720" Content="流畅 (720P)" Tag="720p" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,0,6"/>
-                    </WrapPanel>
+                    <Border Background="#18101620" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" Margin="0,0,0,11">
+                        <Grid>
+                            <ui:LiquidFlowIndicator x:Name="ResFlowIndicator" CyanAccentMode="False"/>
+                            <UniformGrid Columns="4">
+                                <Button x:Name="BtnRes720" Content="720P" Tag="720p" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnRes1080" Content="1080P" Tag="1080p" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnRes2K" Content="2K" Tag="2k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnRes4K" Content="4K 原画" Tag="4k" Click="BtnResPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
 
-                    <!-- Frame Rate -->
+                    <!-- Frame Rate — Image 4 Cyan Liquid Capsule Bar -->
                     <TextBlock Text="帧率" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <WrapPanel Margin="0,0,0,10">
-                        <Button x:Name="BtnFps120" Content="120 Hz" Tag="120" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnFps90" Content="90 Hz" Tag="90" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnFps60" Content="60 Hz" Tag="60" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnFps30" Content="30 Hz" Tag="30" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}"/>
-                    </WrapPanel>
+                    <Border Background="#18101620" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" Margin="0,0,0,11">
+                        <Grid>
+                            <ui:LiquidFlowIndicator x:Name="FpsFlowIndicator" CyanAccentMode="True"/>
+                            <UniformGrid Columns="4">
+                                <Button x:Name="BtnFps30" Content="30Hz" Tag="30" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnFps60" Content="60Hz" Tag="60" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnFps90" Content="90Hz" Tag="90" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnFps120" Content="120Hz" Tag="120" Click="BtnFpsPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
 
                     <!-- System DPI Scaling Control -->
                     <TextBlock Text="系统缩放" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -554,45 +591,55 @@
                     <!-- Bitrate Live Slider -->
                     <Grid Margin="0,0,0,5">
                         <TextBlock Text="码率" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="LblBitrateVal" Text="50 Mbps" Foreground="#33E6B8" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="LblBitrateVal" Text="50 Mbps" Foreground="#3FE3C5" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Right"/>
                     </Grid>
                     <Slider x:Name="SldBitrate" Minimum="6" Maximum="250" Value="50" TickFrequency="2" IsSnapToTickEnabled="True"
                             Margin="0,0,0,10" ValueChanged="SldBitrate_ValueChanged"/>
 
-                    <!-- Codec Selection -->
+                    <!-- Codec Selection — Liquid Flow Capsule -->
                     <TextBlock Text="编码格式" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <WrapPanel Margin="0,0,0,10">
-                        <Button x:Name="BtnCodecAuto" Content="自动" Tag="auto" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnCodecAv1" Content="AV1" Tag="av1" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnCodecHevc" Content="HEVC" Tag="hevc" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnCodecH264" Content="H.264" Tag="h264" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}"/>
-                    </WrapPanel>
+                    <Border Background="#18101620" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" Margin="0,0,0,11">
+                        <Grid>
+                            <ui:LiquidFlowIndicator x:Name="CodecFlowIndicator" CyanAccentMode="True"/>
+                            <UniformGrid Columns="4">
+                                <Button x:Name="BtnCodecAuto" Content="自动" Tag="auto" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnCodecAv1" Content="AV1" Tag="av1" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnCodecHevc" Content="HEVC" Tag="hevc" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnCodecH264" Content="H.264" Tag="h264" Click="BtnCodecPreset_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
 
-                    <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
+                    <!-- Image 4 Glowing Gold & Cyan 2-Column Feature Toggles -->
+                    <UniformGrid Columns="2" Margin="0,2,0,10">
+                        <Border Background="#20E8C684" BorderBrush="#88F5D28C" BorderThickness="1" CornerRadius="18" Padding="12,8" Margin="0,0,6,0">
+                            <Grid>
+                                <TextBlock Text="☀ HDR10" Foreground="#FFE6A8" FontSize="12.2" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkHdrMode" IsChecked="False" Style="{StaticResource PillToggle}"
+                                          HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkHdrMode_Click"/>
+                            </Grid>
+                        </Border>
+                        <Border Background="#1E3FE3C5" BorderBrush="#883FE3C5" BorderThickness="1" CornerRadius="18" Padding="12,8" Margin="6,0,0,0">
+                            <Grid>
+                                <TextBlock Text="🎨 真彩 4:4:4" Foreground="#7CF3DE" FontSize="12.2" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkTrueColor444" IsChecked="False" Style="{StaticResource PillToggle}"
+                                          HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkTrueColor444_Click"/>
+                            </Grid>
+                        </Border>
+                    </UniformGrid>
 
-                    <!-- HDR Toggle -->
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="HDR10 广色域" Foreground="#FFE099" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <CheckBox x:Name="ChkHdrMode" IsChecked="False" Style="{StaticResource PillToggle}"
-                                  HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkHdrMode_Click"/>
-                    </Grid>
-
-                    <!-- True Color Toggle -->
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="真彩 4:4:4 显示" Foreground="#6CF7D4" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <CheckBox x:Name="ChkTrueColor444" IsChecked="False" Style="{StaticResource PillToggle}"
-                                  HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkTrueColor444_Click"/>
-                    </Grid>
-
-                    <Rectangle Height="1" Fill="#24E8C684" Margin="0,0,0,10"/>
-
-                    <!-- Scale Mode -->
+                    <!-- Scale Mode — Liquid Flow Capsule -->
                     <TextBlock Text="画面比例" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <WrapPanel>
-                        <Button x:Name="BtnScaleFill" Content="铺满全屏" Tag="fill" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnScaleCrop" Content="无黑边裁切" Tag="crop" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Margin="0,0,6,0"/>
-                        <Button x:Name="BtnScaleFit" Content="保持原比例" Tag="fit" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}"/>
-                    </WrapPanel>
+                    <Border Background="#18101620" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="16" Padding="4">
+                        <Grid>
+                            <ui:LiquidFlowIndicator x:Name="ScaleFlowIndicator" CyanAccentMode="False"/>
+                            <UniformGrid Columns="3">
+                                <Button x:Name="BtnScaleFill" Content="铺满全屏" Tag="fill" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnScaleCrop" Content="无黑边裁切" Tag="crop" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                                <Button x:Name="BtnScaleFit" Content="保持原比例" Tag="fit" Click="BtnScaleMode_Click" Style="{StaticResource OptionChipBtn}" Background="Transparent" BorderThickness="0"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Border>

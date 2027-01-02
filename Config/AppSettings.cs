@@ -68,7 +68,7 @@ public sealed class PairedDeviceToken
 
 public sealed class AppSettings
 {
-    public const string AppVersionString = "1.0.6";
+    public const string AppVersionString = "1.0.7";
     public const string DefaultSignalingBrokers = "broker.emqx.io:1883,test.mosquitto.org:1883";
     public int ConfigSchemaVersion { get; set; } = 0;
 
@@ -239,7 +239,6 @@ public sealed class SettingsStore
 
     public string DataDirectory { get; }
     public string RuntimeDirectory { get; }
-    public string SunshineConfigDirectory { get; }
     public string SettingsFilePath { get; }
     public AppSettings Current { get; private set; }
 
@@ -255,12 +254,10 @@ public sealed class SettingsStore
             DataDirectory = Path.Combine(localAppData, "MoonShineLink");
         }
         RuntimeDirectory = Path.Combine(DataDirectory, "runtime", "v2");
-        SunshineConfigDirectory = Path.Combine(DataDirectory, "sunshine-config");
         SettingsFilePath = Path.Combine(DataDirectory, "settings.json");
 
         Directory.CreateDirectory(DataDirectory);
         Directory.CreateDirectory(RuntimeDirectory);
-        Directory.CreateDirectory(SunshineConfigDirectory);
 
         Current = LoadOrCreate();
         try { Directory.CreateDirectory(Current.EffectiveReceiveFolder); } catch { }

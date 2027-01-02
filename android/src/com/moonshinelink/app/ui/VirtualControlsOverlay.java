@@ -641,11 +641,15 @@ public class VirtualControlsOverlay extends FrameLayout {
         return cameraSensitivity;
     }
 
+    public void destroy() {
+        releaseAll();
+        mainHandler.removeCallbacksAndMessages(null);
+        try { macroExec.shutdownNow(); } catch (Throwable ignored) {}
+    }
+
     public void releaseAll() {
-        // Cancel all rapid-fire timers
-        for (Runnable r : activeRapidRunnables.values()) {
-            mainHandler.removeCallbacks(r);
-        }
+        // Cancel all pending delayed tap-ups and rapid-fire timers
+        mainHandler.removeCallbacksAndMessages(null);
         activeRapidRunnables.clear();
 
         // Cancel all running macro loops
@@ -800,23 +804,25 @@ public class VirtualControlsOverlay extends FrameLayout {
         boolean toggled = Boolean.TRUE.equals(toggledItems.get(item.id));
         boolean active = pressed || toggled;
         boolean ghost = editMode && isFullyInvisible(item);
-        int bg = ghost ? 0x551E293B : (active ? 0xEE33E6B8 : item.color);
-        int stroke = selected ? 0xFFF5C76B : (ghost ? 0xCC94A3B8 : (active ? 0xFFFFFFFF : (item.aimOnDrag ? 0xBB5EEAD4 : 0x9994A3B8)));
-        int strokePx = selected ? dp(2.5f) : (active ? dp(2f) : dp(1.2f));
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(bg);
-        if (item.round) {
-            gd.setShape(GradientDrawable.OVAL);
+        String iconHint = (item.label != null ? item.label : "") + " " + (item.action != null ? item.action : "");
+        boolean showIcon = item.round && !editMode && LiquidDropletBar.CrystalDropletDrawable.hasVectorIcon(item.label)
+                || (item.round && !editMode && LiquidDropletBar.CrystalDropletDrawable.hasVectorIcon(item.action));
+        String resolvedIconKey = LiquidDropletBar.CrystalDropletDrawable.hasVectorIcon(item.label)
+                ? item.label
+                : (LiquidDropletBar.CrystalDropletDrawable.hasVectorIcon(item.action) ? item.action : "");
+
+        tv.setBackground(new LiquidDropletBar.CrystalDropletDrawable(
+                item.round, active && !ghost, selected, ghost, item.color, showIcon ? resolvedIconKey : ""));
+        if (showIcon) {
+            tv.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            tv.setPadding(dp(4), dp(2), dp(4), dp(7));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(8.5f, Math.min(12.2f, 9.8f * item.scale * globalScale)));
         } else {
-            gd.setCornerRadius(dp(11));
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(4), dp(2), dp(4), dp(2));
         }
-        if (ghost) {
-            gd.setStroke(strokePx, stroke, dp(5), dp(4));
-        } else {
-            gd.setStroke(strokePx, stroke);
-        }
-        tv.setBackground(gd);
-        tv.setTextColor(active && !ghost ? 0xFF042F2E : Color.WHITE);
+        tv.setShadowLayer(dp(2f), 0f, dp(1f), active ? 0x00000000 : 0xAA000000);
+        tv.setTextColor(active && !ghost ? 0xFF042F2E : 0xF5FFFFFF);
     }
 
     // ==================== Play-Mode Multi-Touch, 4 Trigger Modes, Macro & UU Function Keys ====================
@@ -843,7 +849,9 @@ public class VirtualControlsOverlay extends FrameLayout {
                         aimState[3] = 0f;
                         DisplayScaleHelper.vibrateTick(v, getContext(), false);
                         if (!isFullyInvisible(item)) {
-                            v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(40).start();
+                            // Water-droplet elastic jelly squash on press!
+                            v.animate().cancel();
+                            v.animate().scaleX(1.08f).scaleY(0.88f).setDuration(55).start();
                         }
                         if (isMagnifier && functionListener != null) {
                             applyButtonVisual(tv, item, true, false);
@@ -861,7 +869,11 @@ public class VirtualControlsOverlay extends FrameLayout {
                         int idx = ev.findPointerIndex(activePid[0]);
                         if (idx < 0) {
                             activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                            if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                            if (!isFullyInvisible(item)) {
+                                v.animate().cancel();
+                                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(190)
+                                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.1f)).start();
+                            }
                             if (isMagnifier && functionListener != null) {
                                 applyButtonVisual(tv, item, false, false);
                                 functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
@@ -897,7 +909,11 @@ public class VirtualControlsOverlay extends FrameLayout {
                     int upIdx = ev.getActionIndex();
                     if (ev.getPointerId(upIdx) == activePid[0]) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) {
+                            v.animate().cancel();
+                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(190)
+                                    .setInterpolator(new android.view.animation.OvershootInterpolator(2.1f)).start();
+                        }
                         if (isMagnifier && functionListener != null) {
                             applyButtonVisual(tv, item, false, false);
                             functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
@@ -911,7 +927,11 @@ public class VirtualControlsOverlay extends FrameLayout {
                 case MotionEvent.ACTION_CANCEL: {
                     if (activePid[0] != MotionEvent.INVALID_POINTER_ID) {
                         activePid[0] = MotionEvent.INVALID_POINTER_ID;
-                        if (!isFullyInvisible(item)) v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(60).start();
+                        if (!isFullyInvisible(item)) {
+                            v.animate().cancel();
+                            v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(190)
+                                    .setInterpolator(new android.view.animation.OvershootInterpolator(2.1f)).start();
+                        }
                         if (isMagnifier && functionListener != null) {
                             applyButtonVisual(tv, item, false, false);
                             functionListener.onMagnifierChanged(false, 0.5f, 0.5f);
@@ -968,9 +988,10 @@ public class VirtualControlsOverlay extends FrameLayout {
                 toggledItems.put(item.id, true);
                 applyButtonVisual(tv, item, true, false);
                 executeMacroControlAsync(item, runFlag, true, () -> mainHandler.post(() -> {
-                    activeMacroLoops.remove(item.id);
-                    toggledItems.put(item.id, false);
-                    applyButtonVisual(tv, item, false, false);
+                    if (activeMacroLoops.remove(item.id, runFlag)) {
+                        toggledItems.put(item.id, false);
+                        applyButtonVisual(tv, item, false, false);
+                    }
                 }));
             } else if (item.macroLoopMode == VirtualButtonConfig.MACRO_HOLD_LOOP) {
                 AtomicBoolean prev = activeMacroLoops.remove(item.id);
@@ -1201,7 +1222,9 @@ public class VirtualControlsOverlay extends FrameLayout {
     }
 
     private void sendKeyWithActiveModifiers(short vk, boolean down) {
-        sendKeyRaw(vk, down, collectActiveModifierMask());
+        // Active virtual modifiers (Shift/Ctrl/Alt/Win) are already held down via sendKeyRaw(modVk, true, 0),
+        // so pass modifier=0 here to prevent releasing a non-modifier key from cancelling held modifiers!
+        sendKeyRaw(vk, down, (byte) 0);
     }
 
     private void sendKeyRaw(short vk, boolean down, byte modifier) {
@@ -2443,40 +2466,135 @@ public class VirtualControlsOverlay extends FrameLayout {
             float cx = getWidth() * 0.5f;
             float cy = getHeight() * 0.5f;
             float r = Math.min(cx, cy) - 5f;
-            float knobR = r * 0.34f;
-            float travel = r - knobR;
+            float innerR = r * 0.91f;
+            float knobR = r * 0.30f;
+            float travel = r * 0.54f;
             float drawCx = (item.dynamicStick && originX >= 0) ? originX : cx;
             float drawCy = (item.dynamicStick && originY >= 0) ? originY : cy;
+            boolean anyDir = wDown || aDown || sDown || dDown;
+            boolean ghost = editMode && isFullyInvisible(item);
 
+            // 1. Frosted translucent glass circular housing (Image 4 exact depth gradient)
             bgPaint.setStyle(Paint.Style.FILL);
-            bgPaint.setColor(item.color);
+            bgPaint.setShader(new android.graphics.RadialGradient(cx, cy, r,
+                    new int[]{ ghost ? 0x301E293B : 0x4A161E29, ghost ? 0x241E293B : 0x6E1F2836, ghost ? 0x281E293B : 0x42FFFFFF },
+                    new float[]{ 0f, 0.78f, 1f }, android.graphics.Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, r, bgPaint);
+            bgPaint.setShader(null);
 
-            ringPaint.setStyle(Paint.Style.STROKE);
-            ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
-            ringPaint.setStrokeWidth(selected ? 6f : (sprintAutoDown ? 5f : 2.8f));
-            ringPaint.setColor(selected ? 0xFFF5C76B : (sprintAutoDown ? 0xFFFACC15 : 0xAA94A3B8));
-            canvas.drawCircle(cx, cy, r, ringPaint);
-            if (editMode && isFullyInvisible(item)) {
-                txtPaint.setTextSize(r * 0.20f);
-                txtPaint.setColor(0xFF6CF7D4);
-                canvas.drawText("隐形", cx, cy + r * 0.08f, txtPaint);
+            // Top curved glass gloss sheen across housing
+            if (!ghost) {
+                bgPaint.setShader(new android.graphics.LinearGradient(cx, cy - r, cx, cy - r * 0.25f,
+                        0x36FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawOval(new android.graphics.RectF(cx - r * 0.74f, cy - r * 0.92f, cx + r * 0.74f, cy - r * 0.24f), bgPaint);
+                bgPaint.setShader(null);
             }
 
-            boolean arrows = isArrowsMode();
-            txtPaint.setTextSize(r * 0.22f);
-            txtPaint.setColor(sprintAutoDown ? 0xFFFACC15 : (wDown ? 0xFF2DD4BF : 0xCCFFFFFF));
-            canvas.drawText(sprintAutoDown ? (arrows ? "⚡↑" : "⚡W") : (arrows ? "↑" : "W"), cx, cy - r * 0.58f, txtPaint);
-            txtPaint.setColor(sDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText(arrows ? "↓" : "S", cx, cy + r * 0.76f, txtPaint);
-            txtPaint.setColor(aDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText(arrows ? "←" : "A", cx - r * 0.66f, cy + r * 0.08f, txtPaint);
-            txtPaint.setColor(dDown ? 0xFF2DD4BF : 0xCCFFFFFF);
-            canvas.drawText(arrows ? "→" : "D", cx + r * 0.66f, cy + r * 0.08f, txtPaint);
+            // 2. Subtle 45-degree diagonal sector dividers (Image 4 signature detail)
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setPathEffect(null);
+            ringPaint.setStrokeWidth(1.25f);
+            ringPaint.setColor(0x3CFFFFFF);
+            float d0 = r * 0.36f;
+            float d1 = innerR * 0.95f;
+            float c45 = 0.70710678f;
+            canvas.drawLine(cx - d1 * c45, cy - d1 * c45, cx - d0 * c45, cy - d0 * c45, ringPaint);
+            canvas.drawLine(cx + d0 * c45, cy - d0 * c45, cx + d1 * c45, cy - d1 * c45, ringPaint);
+            canvas.drawLine(cx - d1 * c45, cy + d1 * c45, cx - d0 * c45, cy + d0 * c45, ringPaint);
+            canvas.drawLine(cx + d0 * c45, cy + d0 * c45, cx + d1 * c45, cy + d1 * c45, ringPaint);
 
+            // 3. Double-Ring Crystal Bezel (inner hairline + crisp white-silver outer ring)
+            ringPaint.setStrokeWidth(1.3f);
+            ringPaint.setColor(sprintAutoDown ? 0xBBF5C76B : (anyDir ? 0xAA3FE3C5 : 0x62FFFFFF));
+            canvas.drawCircle(cx, cy, innerR, ringPaint);
+
+            ringPaint.setPathEffect(ghost ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
+            ringPaint.setStrokeWidth(selected ? 5.5f : (sprintAutoDown ? 4.2f : 2.6f));
+            ringPaint.setColor(selected ? 0xFFF5C76B : (sprintAutoDown ? 0xFFFFE099 : (anyDir ? 0xDD6CF7D4 : 0xD8F4F7FA)));
+            canvas.drawCircle(cx, cy, r, ringPaint);
+            ringPaint.setPathEffect(null);
+
+            if (ghost) {
+                txtPaint.setTextSize(r * 0.18f);
+                txtPaint.setColor(0xFF6CF7D4);
+                canvas.drawText("隐形", cx, cy + r * 0.07f, txtPaint);
+            }
+
+            // 4. Crisp W / A / S / D Labels + Directional Triangles (▲ ◀ ▶ ▼) matching Image 4
+            boolean arrows = isArrowsMode();
+            txtPaint.setTextSize(r * 0.19f);
+            int cTop = sprintAutoDown ? 0xFFFFE099 : (wDown ? 0xFF3FE3C5 : 0xE6F4F7FA);
+            int cBot = sDown ? 0xFF3FE3C5 : 0xE6F4F7FA;
+            int cLft = aDown ? 0xFF3FE3C5 : 0xE6F4F7FA;
+            int cRgt = dDown ? 0xFF3FE3C5 : 0xE6F4F7FA;
+
+            txtPaint.setColor(cTop);
+            canvas.drawText(sprintAutoDown ? (arrows ? "⚡↑" : "⚡W") : (arrows ? "↑" : "W"), cx, cy - r * 0.68f, txtPaint);
+            txtPaint.setColor(cBot);
+            canvas.drawText(arrows ? "↓" : "S", cx, cy + r * 0.80f, txtPaint);
+            txtPaint.setColor(cLft);
+            canvas.drawText(arrows ? "←" : "A", cx - r * 0.72f, cy + r * 0.065f, txtPaint);
+            txtPaint.setColor(cRgt);
+            canvas.drawText(arrows ? "→" : "D", cx + r * 0.72f, cy + r * 0.065f, txtPaint);
+
+            // Crisp small outward directional triangles between thumb & edge letters
+            float triDist = r * 0.50f;
+            float triSz = Math.max(3.5f, r * 0.055f);
+            drawDirTriangle(canvas, cx, cy - triDist, triSz, 0, cTop);
+            drawDirTriangle(canvas, cx, cy + triDist, triSz, 1, cBot);
+            drawDirTriangle(canvas, cx - triDist, cy, triSz, 2, cLft);
+            drawDirTriangle(canvas, cx + triDist, cy, triSz, 3, cRgt);
+
+            // 5. 3D Glossy Translucent Water-Droplet Glass Sphere Thumb (Image 4 exact center sphere!)
+            float kx = drawCx + normX * travel;
+            float ky = drawCy + normY * travel;
+
+            // Soft drop shadow beneath water-droplet sphere
             knobPaint.setStyle(Paint.Style.FILL);
-            knobPaint.setColor(sprintAutoDown ? 0xEEFACC15 : ((wDown || aDown || sDown || dDown) ? 0xEE33E6B8 : 0xAA64748B));
-            canvas.drawCircle(drawCx + normX * travel, drawCy + normY * travel, knobR, knobPaint);
+            knobPaint.setShader(new android.graphics.RadialGradient(kx, ky + knobR * 0.16f, knobR * 1.28f,
+                    0x62000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawCircle(kx, ky + knobR * 0.14f, knobR * 1.25f, knobPaint);
+
+            // 3D translucent frosted crystal water-droplet body
+            int[] sphereCols = sprintAutoDown
+                    ? new int[]{ 0xF5FFF6D6, 0xD8F5C76B, 0xDE8F6318 }
+                    : (anyDir
+                        ? new int[]{ 0xF0C4FFF3, 0xCC3FE3C5, 0xD8115E59 }
+                        : new int[]{ 0xDCEAF0F6, 0x9C98A3B0, 0xCC414B59 });
+            knobPaint.setShader(new android.graphics.RadialGradient(
+                    kx - knobR * 0.28f, ky - knobR * 0.30f, knobR * 1.32f,
+                    sphereCols, new float[]{ 0f, 0.56f, 1f }, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawCircle(kx, ky, knobR, knobPaint);
+
+            // Bright top-left curved specular meniscus crescent on sphere
+            knobPaint.setShader(new android.graphics.LinearGradient(kx, ky - knobR, kx, ky - knobR * 0.08f,
+                    0xA6FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawOval(new android.graphics.RectF(
+                    kx - knobR * 0.66f, ky - knobR * 0.86f, kx + knobR * 0.66f, ky - knobR * 0.12f), knobPaint);
+            knobPaint.setShader(null);
+
+            // Luminous sphere rim
+            ringPaint.setStrokeWidth(2.0f);
+            ringPaint.setColor(sprintAutoDown ? 0xFFFFE5A8 : (anyDir ? 0xEE9DFCE8 : 0xCCFFFFFF));
+            canvas.drawCircle(kx, ky, knobR, ringPaint);
+        }
+
+        private void drawDirTriangle(Canvas canvas, float cx, float cy, float s, int dir, int color) {
+            android.graphics.Path p = new android.graphics.Path();
+            if (dir == 0) { // up
+                p.moveTo(cx, cy - s); p.lineTo(cx - s * 0.85f, cy + s * 0.7f); p.lineTo(cx + s * 0.85f, cy + s * 0.7f);
+            } else if (dir == 1) { // down
+                p.moveTo(cx, cy + s); p.lineTo(cx - s * 0.85f, cy - s * 0.7f); p.lineTo(cx + s * 0.85f, cy - s * 0.7f);
+            } else if (dir == 2) { // left
+                p.moveTo(cx - s, cy); p.lineTo(cx + s * 0.7f, cy - s * 0.85f); p.lineTo(cx + s * 0.7f, cy + s * 0.85f);
+            } else { // right
+                p.moveTo(cx + s, cy); p.lineTo(cx - s * 0.7f, cy - s * 0.85f); p.lineTo(cx - s * 0.7f, cy + s * 0.85f);
+            }
+            p.close();
+            bgPaint.setStyle(Paint.Style.FILL);
+            bgPaint.setShader(null);
+            bgPaint.setColor(color);
+            canvas.drawPath(p, bgPaint);
         }
 
         @Override
@@ -2767,25 +2885,75 @@ public class VirtualControlsOverlay extends FrameLayout {
             float cx = getWidth() * 0.5f;
             float cy = getHeight() * 0.5f;
             float outerR = Math.min(cx, cy) - 4f;
-            float knobR = outerR * 0.36f;
-            float maxTravel = outerR - knobR;
+            float innerRingR = outerR * 0.90f;
+            float knobR = outerR * 0.34f;
+            float maxTravel = outerR * 0.56f;
+            boolean active = (activePointerId != MotionEvent.INVALID_POINTER_ID);
+            boolean ghost = editMode && isFullyInvisible(item);
 
+            // 1. Frosted translucent glass base disc
             ringPaint.setStyle(Paint.Style.FILL);
-            ringPaint.setColor(item.color);
+            ringPaint.setShader(new android.graphics.RadialGradient(cx, cy, outerR,
+                    new int[]{ ghost ? 0x301E293B : 0x5218202B, ghost ? 0x201E293B : 0x70222C3A, ghost ? 0x201E293B : 0x3AFFFFFF },
+                    new float[]{ 0f, 0.78f, 1f }, android.graphics.Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, outerR, ringPaint);
+            ringPaint.setShader(null);
 
+            // 2. Subtle 45-degree diagonal glass dividers (Image 4 detail)
             ringPaint.setStyle(Paint.Style.STROKE);
-            ringPaint.setPathEffect(editMode && isFullyInvisible(item) ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
-            ringPaint.setStrokeWidth(selected ? 6f : 3f);
-            ringPaint.setColor(selected ? 0xFFF5C76B : 0xAA64748B);
-            canvas.drawCircle(cx, cy, outerR, ringPaint);
+            ringPaint.setPathEffect(null);
+            ringPaint.setStrokeWidth(1.2f);
+            ringPaint.setColor(0x36FFFFFF);
+            float d0 = innerRingR * 0.38f;
+            float d1 = innerRingR * 0.94f;
+            float c45 = 0.70710678f;
+            canvas.drawLine(cx - d1 * c45, cy - d1 * c45, cx - d0 * c45, cy - d0 * c45, ringPaint);
+            canvas.drawLine(cx + d0 * c45, cy - d0 * c45, cx + d1 * c45, cy - d1 * c45, ringPaint);
+            canvas.drawLine(cx - d1 * c45, cy + d1 * c45, cx - d0 * c45, cy + d0 * c45, ringPaint);
+            canvas.drawLine(cx + d0 * c45, cy + d0 * c45, cx + d1 * c45, cy + d1 * c45, ringPaint);
 
+            // 3. Inner & Outer Crisp Double-Ring Crystal Bezel
+            ringPaint.setStrokeWidth(1.3f);
+            ringPaint.setColor(active ? 0x993FE3C5 : 0x62FFFFFF);
+            canvas.drawCircle(cx, cy, innerRingR, ringPaint);
+
+            ringPaint.setPathEffect(ghost ? new DashPathEffect(new float[]{12f, 8f}, 0f) : null);
+            ringPaint.setStrokeWidth(selected ? 5.5f : (active ? 3.4f : 2.5f));
+            ringPaint.setColor(selected ? 0xFFF5C76B : (active ? 0xDD3FE3C5 : 0xD4F4F7FA));
+            canvas.drawCircle(cx, cy, outerR, ringPaint);
+            ringPaint.setPathEffect(null);
+
+            // 4. 3D Glossy Translucent Water-Droplet Glass Sphere Thumb
             float kx = cx + normX * maxTravel;
             float ky = cy + normY * maxTravel;
+            // Soft contact shadow
+            knobPaint.setStyle(Paint.Style.FILL);
+            knobPaint.setShader(new android.graphics.RadialGradient(kx, ky + knobR * 0.14f, knobR * 1.25f,
+                    0x55000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawCircle(kx, ky + knobR * 0.12f, knobR * 1.22f, knobPaint);
+
+            // Translucent water-droplet sphere body
+            knobPaint.setShader(new android.graphics.RadialGradient(kx - knobR * 0.28f, ky - knobR * 0.30f, knobR * 1.35f,
+                    active ? new int[]{ 0xEEB6FFF1, 0xCC3FE3C5, 0xCC115E59 }
+                           : new int[]{ 0xD8E8EEF4, 0x9698A4B2, 0xC83A4452 },
+                    new float[]{ 0f, 0.56f, 1f }, android.graphics.Shader.TileMode.CLAMP));
             canvas.drawCircle(kx, ky, knobR, knobPaint);
 
-            textPaint.setTextSize(knobR * 0.7f);
-            canvas.drawText(editMode && isFullyInvisible(item) ? (item.label + "·隐") : item.label, kx, ky + knobR * 0.25f, textPaint);
+            // Top-left curved specular crescent highlight on thumb sphere
+            knobPaint.setShader(new android.graphics.LinearGradient(kx, ky - knobR, kx, ky - knobR * 0.1f,
+                    0x98FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawOval(new android.graphics.RectF(
+                    kx - knobR * 0.65f, ky - knobR * 0.85f, kx + knobR * 0.65f, ky - knobR * 0.15f), knobPaint);
+            knobPaint.setShader(null);
+
+            // Crisp glowing rim on thumb sphere
+            ringPaint.setStrokeWidth(1.8f);
+            ringPaint.setColor(active ? 0xEEFFFFFF : 0xB8FFFFFF);
+            canvas.drawCircle(kx, ky, knobR, ringPaint);
+
+            textPaint.setColor(active ? 0xFF042F2E : 0xEEFFFFFF);
+            textPaint.setTextSize(knobR * 0.55f);
+            canvas.drawText(ghost ? (item.label + "·隐") : item.label, kx, ky + knobR * 0.20f, textPaint);
         }
 
         @Override

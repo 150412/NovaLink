@@ -220,7 +220,7 @@ public final class HardwareVideoDecoder {
                         if (b & 0x80) == 0 { valid = true; break }
                         shift += 7
                     }
-                    guard valid, idx + sz <= count else { break }
+                    guard valid, sz >= 0, sz <= count - idx else { break }
                     payloadSize = sz
                 }
                 let obuEnd = idx + payloadSize

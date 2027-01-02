@@ -814,8 +814,10 @@ public sealed class NativeStreamHost : IDisposable
         // UltraLink v7.2 AES-256-GCM envelope decryption ("M7SE") — zero-alloc on hot path
         if (outerMagic == UltraLinkProtocol.MAGIC_SECURE)
         {
-            if (!_udpPeersByConnId.TryGetValue(connId, out existingState) || existingState.Cipher == null)
+            if (!_udpPeersByConnId.TryGetValue(connId, out existingState))
                 return;
+            var cipher = existingState.Cipher;
+            if (cipher == null) return;
             int ptExpected = buf.Length - SecureEnvelopeCipher.OverheadSize;
             if (ptExpected < 8) return;
             var scratch = _udpDecryptScratch ??= new byte[2048];
@@ -823,13 +825,13 @@ public sealed class NativeStreamHost : IDisposable
             int plainLen;
             if (ptExpected <= scratch.Length)
             {
-                plainLen = existingState.Cipher.DecryptInto(buf, scratch);
+                plainLen = cipher.DecryptInto(buf, scratch);
                 if (plainLen < 8) return;
                 plainBuf = scratch;
             }
             else
             {
-                byte[]? plain = existingState.Cipher.Decrypt(buf);
+                byte[]? plain = cipher.Decrypt(buf);
                 if (plain == null || plain.Length < 8) return;
                 plainBuf = plain;
                 plainLen = plain.Length;
@@ -840,9 +842,9 @@ public sealed class NativeStreamHost : IDisposable
             existingState.Peer = peer;
             existingState.LastActivityMs = now;
         }
-        else if (_udpPeersByConnId.TryGetValue(connId, out var secCheck) && secCheck.EncryptOutbound)
+        else if (_udpPeersByConnId.TryGetValue(connId, out var secCheck) && (secCheck.EncryptOutbound || secCheck.Cipher != null))
         {
-            // Reject unencrypted downgrade injection once encrypted session is active!
+            // Reject unencrypted downgrade/hijack injection once KEX established a Cipher or encrypted session is active!
             return;
         }
 
@@ -1415,6 +1417,7 @@ public sealed class NativeStreamHost : IDisposable
                 _activeSession = session;
             }
             prev?.Close("新设备接入替换");
+            prev?.WaitStopped(1200);
 
             ActiveClientLabel = $"{clientName} ({remoteEp?.Address})";
             _log($"[内置串流] 客户端接入: {ActiveClientLabel} · {reqW}×{reqH} @{reqFps}Hz · {reqBitrateKbps / 1000}Mbps · {(preferHevc ? "HEVC" : "H.264")}");
@@ -1998,11 +2001,11 @@ public sealed class NativeStreamHost : IDisposable
                 catch (OperationCanceledException) { }
 
                 _videoTxSignal.Set();
-                videoThread.Join(600);
-                videoTxThread.Join(400);
+                videoThread.Join(1800);
+                videoTxThread.Join(800);
                 if (audioTask != null)
                 {
-                    try { await audioTask.WaitAsync(TimeSpan.FromMilliseconds(300)).ConfigureAwait(false); } catch { }
+                    try { await audioTask.WaitAsync(TimeSpan.FromMilliseconds(800)).ConfigureAwait(false); } catch { }
                 }
             }
             finally
@@ -2042,7 +2045,7 @@ public sealed class NativeStreamHost : IDisposable
                     udpPort = VideoUdpPort,
                     audioRate = 48000,
                     audioChannels = 2,
-                    audioCodec = "pcm16",
+                    audioCodec = "adpcm",
                     displayName = string.IsNullOrWhiteSpace(dispName) ? "Primary" : dispName
                 });
                 await SendTcpLockedAsync(PKT_WELCOME, Encoding.UTF8.GetBytes(welcomeJson), ct).ConfigureAwait(false);
@@ -2091,11 +2094,11 @@ public sealed class NativeStreamHost : IDisposable
 
                 _cts.Cancel();
                 _videoTxSignal.Set();
-                videoThread.Join(600);
-                videoTxThread.Join(400);
+                videoThread.Join(1800);
+                videoTxThread.Join(800);
                 if (audioTask != null)
                 {
-                    try { await audioTask.WaitAsync(TimeSpan.FromMilliseconds(300)).ConfigureAwait(false); } catch { }
+                    try { await audioTask.WaitAsync(TimeSpan.FromMilliseconds(800)).ConfigureAwait(false); } catch { }
                 }
             }
             finally
@@ -2820,6 +2823,7 @@ public sealed class NativeStreamHost : IDisposable
                 IntPtr pCodecApi = IntPtr.Zero;
                 IMFMediaEventGenerator? evGen = null;
                 CancellationTokenSource? pumpCts = null;
+                uint localFrameId = frameId;
                 Thread? asyncEventThread = null;
                 IMFSample? reusableOutSample = null;
                 IMFMediaBuffer? reusableOutBuf = null;
@@ -3190,7 +3194,9 @@ public sealed class NativeStreamHost : IDisposable
                         _host._log($"[真彩 4:4:4] 辅助色度编码通道降级关闭: {auxEx.Message}");
                         active444 = false;
                         _chroma444Enabled = false;
-                        if (auxMft != null) { ReleaseEncoderMft(auxMft); auxMft = null; }
+                        if (auxMft != null) { ReleaseEncoderMft(auxMft); try { auxMft.Dispose(); } catch { } auxMft = null; }
+                        if (auxCodecApi != null) { try { Marshal.FinalReleaseComObject(auxCodecApi); } catch { } auxCodecApi = null; }
+                        if (auxPCodecApi != IntPtr.Zero) { try { Marshal.Release(auxPCodecApi); } catch { } auxPCodecApi = IntPtr.Zero; }
                     }
                 }
                 else if (active444)
@@ -3242,7 +3248,7 @@ public sealed class NativeStreamHost : IDisposable
                 int auxPendingInputs = 0;
                 using var auxNeedInputSignal = new AutoResetEvent(false);
 
-                uint localFrameId = frameId;
+                localFrameId = frameId;
                 uint localAuxFrameId = frameId;
                 byte[]? cachedParamSets = null;
                 byte[]? auxCachedParamSets = null;
@@ -3372,13 +3378,8 @@ public sealed class NativeStreamHost : IDisposable
                             }
                             uint maxWaitSlice = recentMouse ? 2u : (isStaticIdle ? 16u : (frameIntervalMs <= 9.0 ? 4u : 8u));
                             uint acqTimeout = remMs <= 1.4
-                                ? 0u
-                                : (uint)Math.Clamp((int)Math.Floor(remMs - 1.0), 1, (int)maxWaitSlice);
-                            if (acqTimeout == 0u)
-                            {
-                                if (remMs > 0.7) Thread.Yield();
-                                else Thread.SpinWait(64);
-                            }
+                                ? 1u
+                                : (uint)Math.Clamp((int)Math.Floor(remMs - 0.8), 1, (int)maxWaitSlice);
                             var hrWait = dup.AcquireNextFrame(acqTimeout, out OutduplFrameInfo fiW, out IDXGIResource? resW);
                             if (hrWait.Success && resW != null)
                             {
@@ -3881,11 +3882,10 @@ public sealed class NativeStreamHost : IDisposable
                             }
                         }
                     }
-
-                    frameId = localFrameId;
                 }
                 finally
                 {
+                    frameId = localFrameId;
                     try { pumpCts?.Cancel(); } catch { }
                     if (mft != null) ReleaseEncoderMft(mft);
                     if (auxMft != null) ReleaseEncoderMft(auxMft);
@@ -4260,6 +4260,8 @@ public sealed class NativeStreamHost : IDisposable
                 if (ptrArray != IntPtr.Zero) Marshal.FreeCoTaskMem(ptrArray);
                 outType = new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = VideoFormatGuids.H264 };
                 subtype = VideoFormatGuids.H264;
+                isAv1 = false;
+                isHevc = false;
                 MediaFactory.MFTEnumEx(TransformCategoryGuids.VideoEncoder,
                     (uint)(EnumFlag.EnumFlagSyncmft | EnumFlag.EnumFlagLocalmft | EnumFlag.EnumFlagSortandfilter),
                     null, outType, out ptrArray, out count);
@@ -4865,8 +4867,9 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
     int3 cp = int3(px - curOrigin.x, py - curOrigin.y, 0);
     float4 c = curColor.Load(cp);
     float x = curXor.Load(cp);
-    if (x > 0.5) return float4(1.0 - bg.rgb, 1.0);
-    return float4(saturate(c.rgb + bg.rgb * (1.0 - c.a)), 1.0);
+    if (x > 0.5) return float4(max(0.0, 1.0 - bg.rgb), 1.0);
+    if (c.a <= 0.001 && max(c.r, max(c.g, c.b)) <= 0.001) return bg;
+    return float4(max(0.0, c.rgb + bg.rgb * (1.0 - c.a)), 1.0);
 }
 ";
 

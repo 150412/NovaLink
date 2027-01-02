@@ -2,13 +2,11 @@ import Foundation
 import UIKit
 
 public enum AppConstants {
-    public static let appVersion = "1.0.6"
+    public static let appVersion = "1.0.7"
     public static let osName = "iOS"
     public static let defaultUdpPort: Int = 47996
-    public static let defaultRelayPort: Int = 47997
     public static let defaultCoordPort: Int = 47991
     public static let defaultNativePort: Int = 47995
-    public static let discoveryPort: Int = 47992
 
     /// Computes exact phone/iPad physical landscape resolution (short side capped <= 1440, multiples of 8)
     /// matching Android StreamActivity.detectPhoneLandscapeResolution() so PC virtual display has ZERO black bars.
@@ -390,15 +388,6 @@ public struct RemoteSharedFile: Identifiable, Hashable {
     public let size: Int64
     public let sizeText: String
     public let timestamp: String
-
-    public var emojiBadge: String {
-        let lower = name.lowercased()
-        if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp"].contains(where: { lower.hasSuffix($0) }) { return "🖼" }
-        if [".mp4", ".mov", ".mkv", ".avi", ".webm"].contains(where: { lower.hasSuffix($0) }) { return "🎬" }
-        if [".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg"].contains(where: { lower.hasSuffix($0) }) { return "🎵" }
-        if [".zip", ".rar", ".7z", ".tar", ".gz", ".apk", ".ipa", ".exe"].contains(where: { lower.hasSuffix($0) }) { return "📦" }
-        return "📄"
-    }
 }
 
 public struct QuickLaunchApp: Identifiable, Hashable {

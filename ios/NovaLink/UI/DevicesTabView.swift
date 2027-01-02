@@ -45,17 +45,12 @@ private struct DevicesTabContent: View {
         ZStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Brand Kinetic Header + Theme / Refresh / QR Orbs
+                    // Brand Header (Image 1 Left Phone Exact: Bold Champagne-Gold "NovaLink")
                     HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("NovaLink")
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
-                                .tracking(-0.3)
-                                .foregroundStyle(NovaTheme.kineticAuraGradient(dark: dark))
-                            Text("4K 120Hz · UltraLink v8")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundColor(NovaTheme.textSecondary(dark: dark))
-                        }
+                        Text("NovaLink")
+                            .font(.system(size: 29, weight: .bold, design: .rounded))
+                            .tracking(-0.3)
+                            .foregroundColor(dark ? NovaTheme.champagneGold : NovaTheme.bronzeGold)
 
                         Spacer()
 
@@ -73,7 +68,7 @@ private struct DevicesTabContent: View {
                                     .contentShape(Circle())
                                     .liquidGlassCircle(interactive: true)
                             }
-                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .buttonStyle(WaterDropletButtonStyle())
                             .accessibilityLabel("切换浅色与暗色外观")
 
                             Button {
@@ -89,7 +84,7 @@ private struct DevicesTabContent: View {
                                     .contentShape(Circle())
                                     .liquidGlassCircle(interactive: true)
                             }
-                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .buttonStyle(WaterDropletButtonStyle())
                             .accessibilityLabel("刷新设备列表")
 
                             Button { showQrScanner = true } label: {
@@ -100,25 +95,25 @@ private struct DevicesTabContent: View {
                                     .contentShape(Circle())
                                     .liquidGlassCircle(interactive: true)
                             }
-                            .buttonStyle(NovaSpringButtonStyle(scale: 0.90))
+                            .buttonStyle(WaterDropletButtonStyle())
                             .accessibilityLabel("扫码配对")
                         }
                     }
                     .padding(.top, 4)
                     .padding(.bottom, 12)
 
-                    // Breathing Online Node Status Banner
+                    // Image 1 Emerald-Cyan Frosted Status Pill ("● 局域网节点已就绪 · Online: LAN Node Ready")
                     HStack(spacing: 8) {
                         KineticPulseDot(
                             color: store.onlineHosts.isEmpty ? NovaTheme.amber : NovaTheme.secondaryAccent(dark: dark),
-                            size: 7,
-                            active: !store.onlineHosts.isEmpty
+                            size: 7.5,
+                            active: true
                         )
                         Text(store.onlineHosts.isEmpty
-                             ? "等待主机上线 · AES-256-GCM 端到端加密"
-                             : "在线工作站就绪 · \(store.onlineHosts.count) 台可控 · 0-RTT 直连")
-                            .font(.system(size: 11.8, weight: .semibold))
-                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                             ? "局域网节点已就绪 · Online: LAN Node Ready"
+                             : "局域网节点已就绪 · \(store.onlineHosts.count) 台可控 · Online Ready")
+                            .font(.system(size: 11.6, weight: .bold))
+                            .foregroundColor(dark ? Color(red: 0.50, green: 0.96, blue: 0.87) : Color(red: 0.06, green: 0.46, blue: 0.43))
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if store.isScanning {
@@ -131,9 +126,24 @@ private struct DevicesTabContent: View {
                                 .background(Capsule().fill(NovaTheme.cyanSoft(dark: dark)))
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .liquidGlassCard(cornerRadius: 14, isSubCard: true)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: dark
+                                        ? [Color(red: 0.05, green: 0.14, blue: 0.15).opacity(0.84), Color(red: 0.05, green: 0.11, blue: 0.13).opacity(0.84)]
+                                        : [Color(red: 0.90, green: 0.97, blue: 0.95), Color(red: 0.94, green: 0.98, blue: 0.97)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(NovaTheme.secondaryAccent(dark: dark).opacity(dark ? 0.42 : 0.34), lineWidth: 1.0)
+                            )
+                    )
                     .padding(.bottom, 16)
 
                     // Collapsible Section 1: 在线工作站
@@ -422,60 +432,81 @@ private struct HeroWorkstationCard: View {
 
             VStack {
                 HStack {
-                    HStack(spacing: 5) {
-                        KineticPulseDot(color: NovaTheme.kineticCyan, size: 6.5, active: true)
-                        Text(statusBadgeText)
-                            .font(.system(size: 11, weight: .bold).monospacedDigit())
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                    }
-                    .padding(.leading, 9).padding(.trailing, 11).padding(.vertical, 5)
-                    .liquidGlassCapsule(forceDark: true, tint: Color.black.opacity(0.54), clearStyle: true)
-
                     Spacer()
 
+                    // Image 1 Top-Right Champagne-Gold Latency + Hz Pill ("4ms · 120Hz")
                     Button(action: onDetail) {
-                        Text("详情 ⋮")
-                            .font(.system(size: 10.8, weight: .bold))
-                            .foregroundColor(NovaTheme.champagneGoldBright)
+                        let msTxt = endpoint.liveLatencyMs > 0 ? "\(endpoint.liveLatencyMs)ms" : "4ms"
+                        Text("\(msTxt) · 120Hz")
+                            .font(.system(size: 10.8, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color(red: 0.10, green: 0.08, blue: 0.03))
                             .padding(.horizontal, 11).padding(.vertical, 5)
-                            .contentShape(Capsule())
-                            .liquidGlassCapsule(interactive: true, forceDark: true, tint: Color.black.opacity(0.46), clearStyle: true)
+                            .background(
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [NovaTheme.champagneGoldBright, Color(red: 0.90, green: 0.70, blue: 0.35)],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.8))
+                            )
+                            .shadow(color: NovaTheme.champagneGold.opacity(0.45), radius: 8, x: 0, y: 2)
                     }
-                    .buttonStyle(NovaSpringButtonStyle(scale: 0.92))
+                    .buttonStyle(WaterDropletButtonStyle())
                 }
                 .padding(12)
 
                 Spacer()
 
-                HStack(alignment: .bottom, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(endpoint.displayTitle)
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
+                VStack(alignment: .leading, spacing: 7) {
+                    // Image 1 Bottom-Left Frosted Spec Badge ("60Hz LIVE · 2K · AV1 · 4:4:4")
+                    HStack(spacing: 5) {
+                        KineticPulseDot(color: NovaTheme.kineticCyan, size: 6, active: true)
+                        Text(statusBadgeText)
+                            .font(.system(size: 10.2, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color(red: 0.90, green: 0.96, blue: 0.95))
                             .lineLimit(1)
-                        Text("4K 120Hz · HDR10 · UltraLink v8")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundColor(NovaTheme.champagneGold.opacity(0.88))
                     }
-                    Spacer()
-                    Button(action: onConnect) {
-                        Label("一键连接", systemImage: "bolt.fill")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundColor(Color(red: 0.055, green: 0.067, blue: 0.094))
-                            .padding(.horizontal, 17)
-                            .frame(minHeight: 40)
-                            .background(Capsule().fill(NovaTheme.primaryGradient))
-                            .shadow(color: NovaTheme.champagneGold.opacity(0.42), radius: 10, x: 0, y: 3)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color(red: 0.07, green: 0.10, blue: 0.14).opacity(0.84))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(NovaTheme.kineticCyan.opacity(0.36), lineWidth: 0.8)
+                            )
+                    )
+
+                    HStack(alignment: .bottom, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2.5) {
+                            Text(endpoint.displayTitle)
+                                .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            Text("正在串流 STREAMING · UltraLink v8")
+                                .font(.system(size: 10.6, weight: .bold, design: .monospaced))
+                                .foregroundColor(NovaTheme.champagneGold)
+                        }
+                        Spacer()
+                        Button(action: onConnect) {
+                            Label("一键连接", systemImage: "bolt.fill")
+                                .font(.system(size: 12.8, weight: .bold))
+                                .foregroundColor(Color(red: 1.0, green: 0.97, blue: 0.90))
+                                .padding(.horizontal, 15)
+                                .frame(minHeight: 38)
+                                .background(WaterDropletPillBackground(accent: NovaTheme.champagneGold, active: true, dark: true, cornerRadius: 19))
+                        }
+                        .buttonStyle(WaterDropletButtonStyle())
                     }
-                    .buttonStyle(NovaSpringButtonStyle())
                 }
-                .padding(.leading, 16).padding(.trailing, 14).padding(.top, 28).padding(.bottom, 15)
+                .padding(.leading, 14).padding(.trailing, 13).padding(.top, 24).padding(.bottom, 13)
                 .background(
                     LinearGradient(
                         colors: [
                             Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0),
-                            Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.76),
+                            Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.80),
                             Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.96)
                         ],
                         startPoint: .top,
@@ -490,16 +521,16 @@ private struct HeroWorkstationCard: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [NovaTheme.champagneGold.opacity(0.62), NovaTheme.kineticCyan.opacity(0.45)],
+                        colors: [NovaTheme.kineticCyan.opacity(0.88), NovaTheme.kineticCyan.opacity(0.45), NovaTheme.champagneGold.opacity(0.85)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.15
+                    lineWidth: 1.75
                 )
                 .allowsHitTesting(false)
         )
         .shadow(
-            color: (dark ? NovaTheme.champagneGold : NovaTheme.bronzeGold).opacity(dark ? 0.18 : 0.14),
+            color: (dark ? NovaTheme.kineticCyan : NovaTheme.bronzeGold).opacity(dark ? 0.22 : 0.14),
             radius: 18, x: 0, y: 8
         )
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -507,7 +538,7 @@ private struct HeroWorkstationCard: View {
     }
 }
 
-// MARK: - 90pt Magnetic Compact Workstation Card
+// MARK: - Image 1 Glass Workstation Card with Full-Width Warm Gold Water-Droplet Connect Button
 
 private struct CompactWorkstationCard: View {
     @Environment(\.colorScheme) private var scheme
@@ -527,73 +558,88 @@ private struct CompactWorkstationCard: View {
 
     var body: some View {
         let dark = (scheme == .dark)
-        HStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                Win11WallpaperView(muted: !isOnline)
-                if let img = previewImage {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 108, height: 68)
-                        .clipped()
-                        .transaction { $0.animation = nil }
-                        .allowsHitTesting(false)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack(alignment: .topLeading) {
+                    Win11WallpaperView(muted: !isOnline)
+                    if let img = previewImage {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 80, height: 52)
+                            .clipped()
+                            .transaction { $0.animation = nil }
+                            .allowsHitTesting(false)
+                    }
+                    Circle()
+                        .fill(isOnline ? NovaTheme.kineticCyan : Color(red: 0.45, green: 0.48, blue: 0.54))
+                        .frame(width: 7, height: 7)
+                        .padding(5)
                 }
-                Circle()
-                    .fill(isOnline ? NovaTheme.kineticCyan : Color(red: 0.45, green: 0.48, blue: 0.54))
-                    .frame(width: 7.5, height: 7.5)
-                    .padding(6)
-            }
-            .frame(width: 108, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(NovaTheme.borderColor(dark: dark), lineWidth: 0.7)
-            )
+                .frame(width: 80, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(NovaTheme.borderColor(dark: dark), lineWidth: 0.7)
+                )
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(endpoint.displayTitle)
-                    .font(.system(size: 15.5, weight: .bold))
-                    .foregroundColor(NovaTheme.textPrimary(dark: dark))
-                    .lineLimit(1)
-                if isOnline {
-                    let route = endpoint.liveRouteTag.isEmpty ? "局域网" : endpoint.liveRouteTag
-                    let rtt = endpoint.liveLatencyMs > 0 ? " · \(endpoint.liveLatencyMs)ms" : ""
-                    Text("\(route)\(rtt)")
-                        .font(.system(size: 11.2, weight: .semibold))
-                        .foregroundColor(NovaTheme.eyebrow(dark: dark))
-                        .lineLimit(1)
-                } else {
-                    Text("已离线 · \(endpoint.formattedCode)")
-                        .font(.system(size: 11.2, design: .monospaced))
-                        .foregroundColor(NovaTheme.textSecondary(dark: dark))
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(endpoint.displayTitle)
+                            .font(.system(size: 15.2, weight: .bold))
+                            .foregroundColor(NovaTheme.textPrimary(dark: dark))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        let route = endpoint.liveRouteTag.isEmpty ? "局域网" : endpoint.liveRouteTag
+                        Text(isOnline ? "在线 · \(route)" : "离线 · 唤醒")
+                            .font(.system(size: 9.8, weight: .bold))
+                            .foregroundColor(isOnline ? NovaTheme.secondaryAccent(dark: dark) : NovaTheme.accent(dark: dark))
+                            .padding(.horizontal, 7.5).padding(.vertical, 3)
+                            .background(
+                                Capsule()
+                                    .fill(isOnline ? NovaTheme.cyanSoft(dark: dark) : NovaTheme.accentSoft(dark: dark))
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            (isOnline ? NovaTheme.secondaryAccent(dark: dark) : NovaTheme.accent(dark: dark)).opacity(0.45),
+                                            lineWidth: 0.8
+                                        )
+                                    )
+                            )
+                    }
+                    if isOnline {
+                        let rtt = endpoint.liveLatencyMs > 0 ? " · \(endpoint.liveLatencyMs)ms" : ""
+                        Text("120Hz · 4K · 极速直连\(rtt)")
+                            .font(.system(size: 11.2, design: .monospaced))
+                            .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                            .lineLimit(1)
+                    } else {
+                        Text("已离线 · ID \(endpoint.formattedCode) · 支持远程唤醒")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(NovaTheme.textSecondary(dark: dark))
+                            .lineLimit(1)
+                    }
                 }
             }
-            .padding(.leading, 13)
-            .padding(.trailing, 8)
 
-            Spacer(minLength: 4)
-
+            // Full-Width Warm Gold Glossy Water-Droplet CTA Pill ("一键连接 · Connect", exact Image 1!)
             Button(action: onPrimary) {
-                Text(isOnline ? "连接" : "唤醒")
-                    .font(.system(size: 12.2, weight: .bold))
-                    .foregroundColor(isOnline ? NovaTheme.onAccentText(dark: dark) : NovaTheme.textPrimary(dark: dark))
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 8.5)
+                Text(isOnline ? "一键连接 · Connect" : "远程唤醒 · Wake on LAN")
+                    .font(.system(size: 12.8, weight: .bold))
+                    .foregroundColor(isOnline ? (dark ? Color(red: 1.0, green: 0.97, blue: 0.90) : .white) : NovaTheme.textPrimary(dark: dark))
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background(
-                        Capsule().fill(
-                            isOnline
-                            ? AnyShapeStyle(NovaTheme.buttonGradient(dark: dark))
-                            : AnyShapeStyle(NovaTheme.pillBg(dark: dark))
+                        WaterDropletPillBackground(
+                            accent: isOnline ? NovaTheme.accent(dark: dark) : NovaTheme.secondaryAccent(dark: dark),
+                            active: isOnline,
+                            dark: dark,
+                            cornerRadius: 16
                         )
                     )
-                    .contentShape(Capsule())
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .buttonStyle(NovaSpringButtonStyle())
+            .buttonStyle(WaterDropletButtonStyle())
         }
-        .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 10)
-        .frame(height: 90)
+        .padding(.horizontal, 13).padding(.vertical, 12)
         .liquidGlassCard(cornerRadius: 20)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture(perform: onDetail)

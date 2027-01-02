@@ -181,18 +181,6 @@ public static class SignalingCrypto
         return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
     }
 
-    public static byte[] DeriveSessionKey(string matchedSecret, uint connId, string clientNonceHex, string hostNonceHex)
-    {
-        string raw = $"ms7-sess:{matchedSecret}:{connId}:{clientNonceHex.ToLowerInvariant()}:{hostNonceHex.ToLowerInvariant()}";
-        return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-    }
-
-    public static string ComputeHostProofHex(byte[] sessionKey32, string clientNonceHex, string hostNonceHex)
-    {
-        byte[] msg = Encoding.UTF8.GetBytes($"ms7-host:{clientNonceHex.ToLowerInvariant()}:{hostNonceHex.ToLowerInvariant()}");
-        return Convert.ToHexString(HMACSHA256.HashData(sessionKey32, msg)).ToLowerInvariant();
-    }
-
     // ==================== UltraLink v7.2 ECDH P-256 + HKDF-SHA256 PFS ====================
 
     public static (ECDiffieHellman Key, string PubHex130) CreateEphemeralP256KeyPair()

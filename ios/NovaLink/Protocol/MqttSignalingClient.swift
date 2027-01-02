@@ -64,13 +64,11 @@ public final class MqttSignalingClient {
             stateLock.lock()
             closed = true
             connectedFlag = false
-            let curFd = fd
-            fd = -1
-            stateLock.unlock()
-            if curFd >= 0 {
-                Darwin.shutdown(curFd, SHUT_RDWR)
-                Darwin.close(curFd)
+            if fd >= 0 {
+                // Wake blocking poll()/recv()/send() without closing fd out from under runLoop/writeRaw.
+                Darwin.shutdown(fd, SHUT_RDWR)
             }
+            stateLock.unlock()
         }
 
         @discardableResult
@@ -104,6 +102,9 @@ public final class MqttSignalingClient {
                 stateLock.unlock()
                 if oldFd >= 0 {
                     Darwin.shutdown(oldFd, SHUT_RDWR)
+                    // Drain any in-flight writeRaw() holding writeLock before closing oldFd.
+                    writeLock.lock()
+                    writeLock.unlock()
                     Darwin.close(oldFd)
                 }
                 if isClosed() { break }
@@ -115,6 +116,10 @@ public final class MqttSignalingClient {
         private func connectOnce() -> Bool {
             let sock = Self.connectTcp(host: host, port: port, timeoutMs: 2200)
             guard sock >= 0 else { return false }
+            if isClosed() {
+                Darwin.close(sock)
+                return false
+            }
 
             // Build MQTT 3.1.1 CONNECT packet
             var body = Data()

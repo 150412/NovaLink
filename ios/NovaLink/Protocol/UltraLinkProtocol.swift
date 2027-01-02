@@ -5,7 +5,6 @@ import CryptoKit
 public enum UltraLinkProtocol {
     public static let defaultUdpPort: UInt16 = 47996
     public static let defaultRelayPort: UInt16 = 47997
-    public static let maxVideoPayload: Int = 1160
     public static let maxReliablePayload: Int = 1150
     public static let maxVideoPacketsPerFrame: Int = 4096
 
@@ -42,7 +41,6 @@ public enum UltraLinkProtocol {
     public static let msgInputRel: UInt8        = 0x05
     public static let msgReqIdr: UInt8      = 0x06
     public static let msgReconfig: UInt8    = 0x07
-    public static let msgDisplayInfo: UInt8 = 0x08
     public static let msgReconfigAck: UInt8 = 0x09
     public static let msgRpcReq: UInt8      = 0x10
     public static let msgRpcResp: UInt8     = 0x11
@@ -133,7 +131,7 @@ public enum UltraLinkProtocol {
         return pkt
     }
 
-    public static func buildKeepalivePacket(connId: UInt32, timestampMs: Int64, measuredRttMs: Int, need3dCursorProbe: Bool = false) -> Data {
+    public static func buildKeepalivePacket(connId: UInt32, timestampMs: Int64, measuredRttMs: Int = 1, need3dCursorProbe: Bool = false) -> Data {
         var pkt = Data(capacity: 21)
         appendUInt32BE(&pkt, magicKeepalive)
         appendUInt32BE(&pkt, connId)
@@ -221,16 +219,6 @@ public enum SignalingCrypto {
     public static func computeAuthProofHex(secret: String, domain: String, idOrConn: String, nonceHex: String, tsMs: Int64) -> String {
         let keyHash = Data(SHA256.hash(data: Data("ms7-ak:\(secret)".utf8)))
         return hmacSha256Hex(key: keyHash, message: "\(domain):\(idOrConn):\(nonceHex):\(tsMs)")
-    }
-
-    public static func deriveSessionKey(matchedSecret: String, connId: UInt32, clientNonceHex: String, hostNonceHex: String) -> Data {
-        let raw = "ms7-sess:\(matchedSecret):\(connId):\(clientNonceHex.lowercased()):\(hostNonceHex.lowercased())"
-        return Data(SHA256.hash(data: Data(raw.utf8)))
-    }
-
-    public static func computeHostProofHex(sessionKey32: Data, clientNonceHex: String, hostNonceHex: String) -> String {
-        let msg = "ms7-host:\(clientNonceHex.lowercased()):\(hostNonceHex.lowercased())"
-        return hmacSha256Hex(key: sessionKey32, message: msg)
     }
 
     public static func constantTimeEqualsAscii(_ a: String, _ b: String) -> Bool {
@@ -405,6 +393,10 @@ public final class SecureEnvelopeCipher {
         }
 
         rxLock.lock()
+        if seq <= rxMaxSeq && isReplayLocked(rxMaxSeq - seq) {
+            rxLock.unlock()
+            return nil
+        }
         advanceWindowLocked(seq)
         rxLock.unlock()
         return plain

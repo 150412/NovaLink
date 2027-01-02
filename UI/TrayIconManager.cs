@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Windows;
 using MoonShineLink.Config;
 using MoonShineLink.Localization;
 
@@ -18,6 +17,7 @@ public sealed class TrayIconManager : IDisposable
     private System.Windows.Forms.ToolStripMenuItem? _openItem;
     private System.Windows.Forms.ToolStripMenuItem? _copyItem;
     private System.Windows.Forms.ToolStripMenuItem? _exitItem;
+    private Font? _openFont;
     private Icon? _icon;
     private bool _disposed;
 
@@ -33,10 +33,11 @@ public sealed class TrayIconManager : IDisposable
     {
         _icon = CreateBrandIcon();
         _menu = new System.Windows.Forms.ContextMenuStrip();
+        _openFont = new Font("Microsoft YaHei UI", 9F, System.Drawing.FontStyle.Bold);
 
         _openItem = new System.Windows.Forms.ToolStripMenuItem(AppI18n.T("打开 NovaLink 主界面"))
         {
-            Font = new Font("Microsoft YaHei UI", 9F, System.Drawing.FontStyle.Bold)
+            Font = _openFont
         };
         _openItem.Click += (_, _) => _showWindow();
 
@@ -139,6 +140,7 @@ public sealed class TrayIconManager : IDisposable
             _notifyIcon.Dispose();
         }
         _menu?.Dispose();
+        _openFont?.Dispose();
         _icon?.Dispose();
     }
 }
