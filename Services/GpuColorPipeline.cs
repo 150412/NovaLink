@@ -245,9 +245,9 @@ float3 RgbToStudioYuv2020P010(float3 pqRgb)
     return float3(y10, cb10, cr10) * (64.0 / 65535.0);
 }
 
-// High-quality anti-aliased supersampled source reader:
-// Eliminates single-tap bilinear aliasing & jaggies when downscaling a locked 4K virtual display
-// (e.g. 3840x1760 -> 2560x1168 / 1920x880 / 1280x584) while staying 1-tap zero-overhead at 1:1!
+// High-throughput anti-aliased source reader optimized for 2K/4K 120Hz:
+// 1-tap zero-overhead at 1:1, clean 4-tap bilinear area filter for 1.02x..2.08x (e.g. 4K -> 2K/1080p)
+// without extra 5th-tap CAS/min-max bandwidth overhead, and 3x3 area grid for >2x downscales (4K -> 720p).
 float3 SampleSourceRgb(float2 uv)
 {
     float2 scale = float2(gSrcW * gInvEncW, gSrcH * gInvEncH);
@@ -257,43 +257,48 @@ float3 SampleSourceRgb(float2 uv)
     }
     if (scale.x <= 2.08 && scale.y <= 2.08)
     {
-        // 4 bilinear taps cover the full 1.5x..2.0x pixel footprint (up to 16 source texels) + zero-ringing edge crispness
+        // 4 bilinear taps cover the full 1.5x..2.0x pixel footprint (up to 16 source texels) cleanly at 120Hz
         float2 d = scale * 0.25 * float2(gInvSrcW, gInvSrcH);
         float3 c00 = gSrcTex.SampleLevel(gLinClamp, uv + float2(-d.x, -d.y), 0).rgb;
         float3 c10 = gSrcTex.SampleLevel(gLinClamp, uv + float2( d.x, -d.y), 0).rgb;
         float3 c01 = gSrcTex.SampleLevel(gLinClamp, uv + float2(-d.x,  d.y), 0).rgb;
         float3 c11 = gSrcTex.SampleLevel(gLinClamp, uv + float2( d.x,  d.y), 0).rgb;
-        float3 cMid = gSrcTex.SampleLevel(gLinClamp, uv, 0).rgb;
-        float3 avg = 0.25 * (c00 + c10 + c01 + c11);
-        float3 mn = min(min(c00, c10), min(c01, min(c11, cMid)));
-        float3 mx = max(max(c00, c10), max(c01, max(c11, cMid)));
-        return clamp(avg + 0.22 * (cMid - avg), mn, mx);
+        return 0.25 * (c00 + c10 + c01 + c11);
     }
     // 3x3 bilinear area grid for >2x downscale (e.g. 4K -> 720P = 3.0x) so ZERO strokes are ever skipped!
     float2 stepUv = (scale / 3.0) * float2(gInvSrcW, gInvSrcH);
     float3 sum = float3(0.0, 0.0, 0.0);
-    float3 cCenter = gSrcTex.SampleLevel(gLinClamp, uv, 0).rgb;
-    float3 mn = cCenter;
-    float3 mx = cCenter;
     [unroll]
     for (int iy = -1; iy <= 1; iy++)
     {
         [unroll]
         for (int ix = -1; ix <= 1; ix++)
         {
-            float3 s = gSrcTex.SampleLevel(gLinClamp, uv + float2(ix * stepUv.x, iy * stepUv.y), 0).rgb;
-            sum += s;
-            mn = min(mn, s);
-            mx = max(mx, s);
+            sum += gSrcTex.SampleLevel(gLinClamp, uv + float2(ix * stepUv.x, iy * stepUv.y), 0).rgb;
         }
     }
-    float3 avg9 = sum * (1.0 / 9.0);
-    return clamp(avg9 + 0.18 * (cCenter - avg9), mn, mx);
+    return sum * (1.0 / 9.0);
 }
 
-float3 SampleAsTargetYuv(float2 uv)
+// Fast 4:2:0 chroma sampler: uses a single hardware bilinear tap at 2x2 block center at 1:1 (exact 2x2 box avg),
+// or 4 bilinear taps covering the downscaled 2x2 chroma footprint (cuts UV taps by 75%..80% vs 4x SampleSourceRgb!).
+float3 SampleSourceRgbFastUV(float2 uvCenter)
 {
-    float3 raw = SampleSourceRgb(uv);
+    float2 scale = float2(gSrcW * gInvEncW, gSrcH * gInvEncH);
+    if (scale.x <= 1.02 && scale.y <= 1.02)
+    {
+        return gSrcTex.SampleLevel(gLinClamp, uvCenter, 0).rgb;
+    }
+    float2 d = scale * 0.5 * float2(gInvSrcW, gInvSrcH);
+    float3 c00 = gSrcTex.SampleLevel(gLinClamp, uvCenter + float2(-d.x, -d.y), 0).rgb;
+    float3 c10 = gSrcTex.SampleLevel(gLinClamp, uvCenter + float2( d.x, -d.y), 0).rgb;
+    float3 c01 = gSrcTex.SampleLevel(gLinClamp, uvCenter + float2(-d.x,  d.y), 0).rgb;
+    float3 c11 = gSrcTex.SampleLevel(gLinClamp, uvCenter + float2( d.x,  d.y), 0).rgb;
+    return 0.25 * (c00 + c10 + c01 + c11);
+}
+
+float3 ConvertRgbToTargetYuv(float3 raw)
+{
     if (gDstHdr == 0)
     {
         float3 sdrRgb = raw;
@@ -346,6 +351,11 @@ float3 SampleAsTargetYuv(float2 uv)
     }
 }
 
+float3 SampleAsTargetYuv(float2 uv)
+{
+    return ConvertRgbToTargetYuv(SampleSourceRgb(uv));
+}
+
 float EncodeMainYPS(VSOut inp) : SV_Target
 {
     float2 px = floor(inp.Pos.xy);
@@ -364,13 +374,9 @@ float2 EncodeMainUVPS(VSOut inp) : SV_Target
     }
     else
     {
-        // Crisp 2x2 box average for standard 4:2:0
-        float2 uv00 = (b * 2.0 + float2(0.5, 0.5)) * float2(gInvEncW, gInvEncH);
-        float2 uv10 = (b * 2.0 + float2(1.5, 0.5)) * float2(gInvEncW, gInvEncH);
-        float2 uv01 = (b * 2.0 + float2(0.5, 1.5)) * float2(gInvEncW, gInvEncH);
-        float2 uv11 = (b * 2.0 + float2(1.5, 1.5)) * float2(gInvEncW, gInvEncH);
-        return 0.25 * (SampleAsTargetYuv(uv00).yz + SampleAsTargetYuv(uv10).yz +
-                       SampleAsTargetYuv(uv01).yz + SampleAsTargetYuv(uv11).yz);
+        // Single-conversion hardware bilinear 2x2 box average for standard 4:2:0 (eliminates 75% of UV pass GPU cost!)
+        float2 uvCenter = (b * 2.0 + 1.0) * float2(gInvEncW, gInvEncH);
+        return ConvertRgbToTargetYuv(SampleSourceRgbFastUV(uvCenter)).yz;
     }
 }
 
@@ -611,17 +617,18 @@ float4 PresentPS(VSOut inp) : SV_Target
 
     if (scale.x > 1.05 || scale.y > 1.05)
     {
-        // 4-tap bilinear supersampled downscale + zero-ringing CAS sharpening for 4:2:0 streams (e.g. 4K on 1080p/2K!)
+        // High-speed 4-tap Y + 1-tap UV area downscale with single color conversion for 120Hz 4K -> 1080p/2K!
         float2 d = (scale * 0.25) / max(float2(pVideoW, pVideoH), float2(1.0, 1.0));
-        float3 c00 = Sample420Rgb(vuv + float2(-d.x, -d.y), cropRatio);
-        float3 c10 = Sample420Rgb(vuv + float2( d.x, -d.y), cropRatio);
-        float3 c01 = Sample420Rgb(vuv + float2(-d.x,  d.y), cropRatio);
-        float3 c11 = Sample420Rgb(vuv + float2( d.x,  d.y), cropRatio);
-        float3 cMid = Sample420Rgb(vuv, cropRatio);
-        float3 avg = 0.25 * (c00 + c10 + c01 + c11);
-        float3 mn = min(min(c00, c10), min(c01, min(c11, cMid)));
-        float3 mx = max(max(c00, c10), max(c01, max(c11, cMid)));
-        return float4(clamp(avg + 0.24 * (cMid - avg), mn, mx), 1.0);
+        float2 uv00 = clamp(vuv + float2(-d.x, -d.y), 0.0, 1.0) * cropRatio;
+        float2 uv10 = clamp(vuv + float2( d.x, -d.y), 0.0, 1.0) * cropRatio;
+        float2 uv01 = clamp(vuv + float2(-d.x,  d.y), 0.0, 1.0) * cropRatio;
+        float2 uv11 = clamp(vuv + float2( d.x,  d.y), 0.0, 1.0) * cropRatio;
+        float yAvg = 0.25 * (gMainY.SampleLevel(gLinClamp, uv00, 0) +
+                             gMainY.SampleLevel(gLinClamp, uv10, 0) +
+                             gMainY.SampleLevel(gLinClamp, uv01, 0) +
+                             gMainY.SampleLevel(gLinClamp, uv11, 0));
+        float2 cbcr = gMainUV.SampleLevel(gLinClamp, clamp(vuv, 0.0, 1.0) * cropRatio, 0);
+        return float4(ConvertDecodedYuvToOutRgb(yAvg, cbcr), 1.0);
     }
     return float4(Sample420Rgb(vuv, cropRatio), 1.0);
 }
@@ -638,6 +645,10 @@ float4 PresentPS(VSOut inp) : SV_Target
     private readonly ID3D11Buffer _cbPresent;
     private readonly ID3D11SamplerState _linClamp;
     private readonly ID3D11SamplerState _ptClamp;
+    private readonly ID3D11SamplerState[] _samplers;
+    private readonly ID3D11ShaderResourceView[] _nullSrv1 = new ID3D11ShaderResourceView[] { null! };
+    private readonly ID3D11ShaderResourceView[] _nullSrv4 = new ID3D11ShaderResourceView[] { null!, null!, null!, null! };
+    private readonly ID3D11ShaderResourceView[] _presentSrvs = new ID3D11ShaderResourceView[4];
     private readonly ID3D11RasterizerState _rsNoCull;
     private readonly ID3D11BlendState _bsOpaque;
     private bool _disposed;
@@ -671,6 +682,7 @@ float4 PresentPS(VSOut inp) : SV_Target
             AddressW = TextureAddressMode.Clamp,
             MaxLOD = float.MaxValue
         });
+        _samplers = new[] { _linClamp, _ptClamp };
         _rsNoCull = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid));
         var bd = new BlendDescription { AlphaToCoverageEnable = false, IndependentBlendEnable = false };
         bd.RenderTarget[0] = new RenderTargetBlendDescription { BlendEnable = false, RenderTargetWriteMask = ColorWriteEnable.All };
@@ -799,7 +811,7 @@ float4 PresentPS(VSOut inp) : SV_Target
         ctx.RSSetState(_rsNoCull);
         ctx.OMSetBlendState(_bsOpaque);
         ctx.PSSetConstantBuffer(0, _cbEncode);
-        ctx.PSSetSamplers(0, new[] { _linClamp, _ptClamp });
+        ctx.PSSetSamplers(0, _samplers);
         ctx.PSSetShaderResource(0, srcSrv);
 
         // Pass 1: Main Y plane (encW x encH)
@@ -830,7 +842,7 @@ float4 PresentPS(VSOut inp) : SV_Target
 
         // Unbind SRVs & RTVs immediately so DXGI/MFT can use the surfaces cleanly
         ctx.UnsetRenderTargets();
-        ctx.PSSetShaderResources(0, new ID3D11ShaderResourceView[] { null! });
+        ctx.PSSetShaderResources(0, _nullSrv1);
     }
 
     /// <summary>
@@ -913,6 +925,11 @@ float4 PresentPS(VSOut inp) : SV_Target
         };
         WriteConstantBuffer(ctx, _cbPresent, pp);
 
+        _presentSrvs[0] = mainYSrv;
+        _presentSrvs[1] = mainUvSrv;
+        _presentSrvs[2] = auxYSrv!;
+        _presentSrvs[3] = auxUvSrv!;
+
         ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         ctx.IASetInputLayout(null);
         ctx.VSSetShader(_vs);
@@ -922,12 +939,16 @@ float4 PresentPS(VSOut inp) : SV_Target
         ctx.OMSetBlendState(_bsOpaque);
         ctx.OMSetRenderTargets(dstRtv, null);
         ctx.PSSetConstantBuffer(0, _cbPresent);
-        ctx.PSSetSamplers(0, new[] { _linClamp, _ptClamp });
-        ctx.PSSetShaderResources(0, new ID3D11ShaderResourceView[] { mainYSrv, mainUvSrv, auxYSrv!, auxUvSrv! });
+        ctx.PSSetSamplers(0, _samplers);
+        ctx.PSSetShaderResources(0, _presentSrvs);
         ctx.Draw(3, 0);
 
         ctx.UnsetRenderTargets();
-        ctx.PSSetShaderResources(0, new ID3D11ShaderResourceView[] { null!, null!, null!, null! });
+        ctx.PSSetShaderResources(0, _nullSrv4);
+        _presentSrvs[0] = null!;
+        _presentSrvs[1] = null!;
+        _presentSrvs[2] = null!;
+        _presentSrvs[3] = null!;
     }
 
     public void Dispose()

@@ -302,7 +302,8 @@ public static class VirtualDisplayManager
         string? gpuFriendlyName = null,
         (int W, int H, int Hz)? extraCustomMode = null,
         IEnumerable<(int W, int H, int Hz)>? additionalModes = null,
-        bool enableHdrCapability = true)
+        bool enableHdrCapability = true,
+        bool enableFp16Surface = false)
     {
         string gpu = !string.IsNullOrWhiteSpace(gpuFriendlyName)
             ? gpuFriendlyName.Trim()
@@ -361,7 +362,12 @@ public static class VirtualDisplayManager
 
         string safeGpu = gpu.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
         string hdrStr = enableHdrCapability ? "true" : "false";
-        int bitDepth = enableHdrCapability ? 10 : 8;
+        // Keep SDR virtual displays on native 32-bit BGRA8 (half VRAM bandwidth vs 64-bit FP16, unlocking HW VideoProcessor fast path for 2K/4K 120Hz!).
+        // Only enable 10-bit SDR / FP16 surfaces when HDR is explicitly requested.
+        bool useHighBitDepthSurface = enableHdrCapability && enableFp16Surface;
+        string sdr10Str = useHighBitDepthSurface ? "true" : "false";
+        string fp16Str = useHighBitDepthSurface ? "true" : "false";
+        int bitDepth = useHighBitDepthSurface ? 10 : 8;
         return $"""
 <?xml version='1.0' encoding='utf-8'?>
 <vdd_settings>
@@ -390,7 +396,7 @@ public static class VirtualDisplayManager
     </logging>
 
     <colour>
-        <SDR10bit>{hdrStr}</SDR10bit>
+        <SDR10bit>{sdr10Str}</SDR10bit>
         <HDRPlus>{hdrStr}</HDRPlus>
         <ColourFormat>RGB</ColourFormat>
     </colour>
@@ -467,7 +473,7 @@ public static class VirtualDisplayManager
         <bit_depth_management>
             <auto_select_from_color_space>{hdrStr}</auto_select_from_color_space>
             <force_bit_depth>{bitDepth}</force_bit_depth>
-            <fp16_surface_support>true</fp16_surface_support>
+            <fp16_surface_support>{fp16Str}</fp16_surface_support>
         </bit_depth_management>
         <color_format_extended>
             <sdr_white_level>300.0</sdr_white_level>
@@ -481,10 +487,11 @@ public static class VirtualDisplayManager
         string? gpuFriendlyName = null,
         (int W, int H, int Hz)? extraCustomMode = null,
         IEnumerable<(int W, int H, int Hz)>? additionalModes = null,
-        bool enableHdrCapability = true)
+        bool enableHdrCapability = true,
+        bool enableFp16Surface = false)
     {
         Directory.CreateDirectory(VddConfigDir);
-        File.WriteAllText(VddConfigFile, BuildOptimized2k120VddXml(gpuFriendlyName, extraCustomMode, additionalModes, enableHdrCapability), new UTF8Encoding(false));
+        File.WriteAllText(VddConfigFile, BuildOptimized2k120VddXml(gpuFriendlyName, extraCustomMode, additionalModes, enableHdrCapability, enableFp16Surface), new UTF8Encoding(false));
     }
 
     private static readonly SemaphoreSlim AutoVddLock = new(1, 1);
@@ -596,8 +603,8 @@ public static class VirtualDisplayManager
                 {
                     log($"[自动虚拟屏] 正在为目标屏幕 ({targetW}×{targetH}@{targetHz}Hz) 注入模式并刷新虚拟屏...");
                     string gpu = DetectPrimaryHardwareGpuName();
-                    WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes, enableHdrCapability: true);
-                    await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: false), ct).ConfigureAwait(false);
+                    WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes, enableHdrCapability: true, enableFp16Surface: enableHdr);
+                    await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: false, enableFp16Surface: enableHdr), ct).ConfigureAwait(false);
                     var after = InspectStatus();
                     if (after.HasActiveMttVdd)
                     {
@@ -615,8 +622,8 @@ public static class VirtualDisplayManager
                 bool fastEnable = status.DriverNodeInstalled && status.DriverNodeDisabled;
                 log($"[自动虚拟屏] 检测到客户端接入 ({baseW}×{baseH})，正在自动{(fastEnable ? "快速唤醒" : "初始化并开启")}虚拟屏 {targetW}×{targetH}@{targetHz}Hz (HDR={enableHdr})...");
                 string gpu = DetectPrimaryHardwareGpuName();
-                WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes, enableHdrCapability: true);
-                await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: fastEnable), ct).ConfigureAwait(false);
+                WriteVddConfigFile(gpu, (targetW, targetH, targetHz), phoneModes, enableHdrCapability: true, enableFp16Surface: enableHdr);
+                await Task.Run(() => RunElevatedSetup(vddDriverDir, log, (targetW, targetH, targetHz), phoneModes, fastEnableOnly: fastEnable, enableFp16Surface: enableHdr), ct).ConfigureAwait(false);
                 var after = InspectStatus();
                 if (after.HasActiveMttVdd)
                 {
@@ -998,7 +1005,8 @@ public static class VirtualDisplayManager
         Action<string> log,
         (int W, int H, int Hz)? customMode = null,
         IEnumerable<(int W, int H, int Hz)>? additionalModes = null,
-        bool fastEnableOnly = false)
+        bool fastEnableOnly = false,
+        bool enableFp16Surface = false)
     {
         var fileLog = new StringBuilder();
         void LogBoth(string m)
@@ -1013,7 +1021,7 @@ public static class VirtualDisplayManager
             string gpu = DetectPrimaryHardwareGpuName();
             LogBoth($"检测到主硬件 GPU: {gpu}");
             LogBoth("正在写入 26.12.3 格式 2K 120Hz + 16对齐手机满屏配置 C:\\VirtualDisplayDriver\\vdd_settings.xml ...");
-            WriteVddConfigFile(gpu, customMode, additionalModes);
+            WriteVddConfigFile(gpu, customMode, additionalModes, enableHdrCapability: true, enableFp16Surface: enableFp16Surface);
 
             var cur = InspectStatus();
             string infPath = Path.Combine(vddDriverDir, "MttVDD.inf");
