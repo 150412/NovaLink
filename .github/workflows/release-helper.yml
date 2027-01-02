@@ -7,35 +7,6 @@ on:
         description: "选择要执行的操作"
         type: choice
         required: true
-        default: migrate_ui_preview
-        options:
-          - scan_only
-          - migrate_ui_preview
-          - migrate_ui_and_commit
-          - bump_version_and_commit
-          - patch_120fps_and_bump
-      version:
-        description: "目标版本号（仅 bump_version_and_commit 需要，如 1.0.4 或 1.1.0）"
-        type: string
-        required: false
-        default: "1.0.4"
-
-permissions:
-  contents: write
-
-jobs:
-  run-helper:
-    runs-on: ubuntu-latest
-    steps:
-      name: NovaLink Release Helper
-
-on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: "选择要执行的操作"
-        type: choice
-        required: true
         default: patch_120fps_and_bump
         options:
           - patch_120fps_and_bump
