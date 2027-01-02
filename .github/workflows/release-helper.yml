@@ -27,6 +27,33 @@ jobs:
   run-helper:
     runs-on: ubuntu-latest
     steps:
+      name: NovaLink Release Helper
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "选择要执行的操作"
+        type: choice
+        required: true
+        default: patch_120fps_and_bump
+        options:
+          - patch_120fps_and_bump
+          - bump_version_and_commit
+          - scan_only
+      version:
+        description: "目标版本号（如 1.0.6 或 1.1.0）"
+        type: string
+        required: false
+        default: "1.0.6"
+
+permissions:
+  contents: write
+
+jobs:
+  run-helper:
+    runs-on: ubuntu-latest
+    steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -43,32 +70,7 @@ jobs:
           python scripts/novalink_release_helper.py --scan --export ui_audit_report.md
           cat ui_audit_report.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: 2. Preview UI dual-theme migration (dry-run)
-        if: inputs.mode == 'migrate_ui_preview'
-        run: |
-          python scripts/apply_kinetic_theme.py --dry-run --summary ui_migration_summary.md
-          cat ui_migration_summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 3. Apply UI dual-theme migration and commit to main
-        if: inputs.mode == 'migrate_ui_and_commit'
-        run: |
-          python scripts/apply_kinetic_theme.py --summary ui_migration_summary.md
-          python scripts/novalink_release_helper.py --scan --export ui_audit_after.md
-          cat ui_migration_summary.md >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          cat ui_audit_after.md >> "$GITHUB_STEP_SUMMARY"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git rm -f --ignore-unmatch ui_migration_summary.md ui_audit_after.md || true
-          if git diff --cached --quiet; then
-            echo "没有需要提交的变更"
-          else
-            git commit -m "feat(tri-platform-ui): finish Obsidian Kinetic & Porcelain Silk theme migration on Android, iOS Stream, and Windows Viewer"
-            git push origin main
-          fi
-
-      - name: 4. Bump tri-platform version (9 files) and commit to main
+      - name: 2. Bump tri-platform version (9 files) and commit to main
         if: inputs.mode == 'bump_version_and_commit'
         run: |
           test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
@@ -83,18 +85,19 @@ jobs:
             git push origin main
           fi
           echo "### 版本号已同步为 v${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "下一步：前往 Actions -> **Release All** 手动点击 **Run workflow**（或创建新 Tag \`v${{ inputs.version }}\`）即可触发三端自动构建发版。" >> "$GITHUB_STEP_SUMMARY"
- - name: 5. Apply NativeStreamHost 120fps patch and bump version
-   if: inputs.mode == 'patch_120fps_and_bump'
-   run: |
-     test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
-     python scripts/optimize_nativestreamhost_120fps.py --bump-version "${{ inputs.version }}"
-     git config user.name "github-actions[bot]"
-     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-     git add -A
-     if git diff --cached --quiet; then
-       echo "补丁与版本号已是最新，无需提交"
-     else
-       git commit -m "perf(host): optimize NativeStreamHost 2K/4K 120fps pipeline & bump v${{ inputs.version }}"
-       git push origin main
-     fi
+
+      - name: 3. Apply NativeStreamHost 120fps patch and bump version
+        if: inputs.mode == 'patch_120fps_and_bump'
+        run: |
+          test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
+          python scripts/optimize_nativestreamhost_120fps.py --bump-version "${{ inputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "补丁与版本号已是最新，无需提交"
+          else
+            git commit -m "perf(host): optimize NativeStreamHost 2K/4K 120fps pipeline & bump v${{ inputs.version }}"
+            git push origin main
+          fi
+          echo "### 已完成 NativeStreamHost 120fps 补丁并同步至 v${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
