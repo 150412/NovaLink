@@ -13,6 +13,7 @@ on:
           - migrate_ui_preview
           - migrate_ui_and_commit
           - bump_version_and_commit
+          - patch_120fps_and_bump
       version:
         description: "目标版本号（仅 bump_version_and_commit 需要，如 1.0.4 或 1.1.0）"
         type: string
@@ -83,3 +84,17 @@ jobs:
           fi
           echo "### 版本号已同步为 v${{ inputs.version }}" >> "$GITHUB_STEP_SUMMARY"
           echo "下一步：前往 Actions -> **Release All** 手动点击 **Run workflow**（或创建新 Tag \`v${{ inputs.version }}\`）即可触发三端自动构建发版。" >> "$GITHUB_STEP_SUMMARY"
+ - name: 5. Apply NativeStreamHost 120fps patch and bump version
+   if: inputs.mode == 'patch_120fps_and_bump'
+   run: |
+     test -n "${{ inputs.version }}" || (echo "请填写 version 参数" && exit 1)
+     python scripts/optimize_nativestreamhost_120fps.py --bump-version "${{ inputs.version }}"
+     git config user.name "github-actions[bot]"
+     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+     git add -A
+     if git diff --cached --quiet; then
+       echo "补丁与版本号已是最新，无需提交"
+     else
+       git commit -m "perf(host): optimize NativeStreamHost 2K/4K 120fps pipeline & bump v${{ inputs.version }}"
+       git push origin main
+     fi
