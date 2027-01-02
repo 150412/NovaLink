@@ -2580,10 +2580,11 @@ public sealed class NativeStreamHost : IDisposable
 
             // Smooth sub-millisecond hybrid pacer tuned up to 4K 120Hz @ 250 Mbps
             double frameMs = 1000.0 / Math.Max(30, _fps);
-            bool pace = (_isWan && pktTotal >= 8) || (!_isWan && (isKeyFrame ? pktTotal >= 20 : pktTotal >= 28));
+            bool highFps = frameMs <= 9.0;
+            bool pace = (_isWan && pktTotal >= 12) || (!_isWan && (isKeyFrame ? pktTotal >= 40 : pktTotal >= (highFps ? 88 : 48)));
             double maxSpanMs = _isWan
-                ? (isKeyFrame ? Math.Min(22.0, Math.Max(10.0, pktTotal * 0.05)) : Math.Min(6.5, frameMs * 0.58))
-                : (isKeyFrame ? Math.Min(12.0, Math.Max(4.0, pktTotal * 0.025)) : Math.Min(4.5, frameMs * 0.55));
+                ? (isKeyFrame ? Math.Min(highFps ? 10.0 : 22.0, Math.Max(6.0, pktTotal * 0.035)) : Math.Min(highFps ? 3.8 : 6.5, frameMs * 0.48))
+                : (isKeyFrame ? Math.Min(highFps ? 5.5 : 12.0, Math.Max(2.5, pktTotal * 0.018)) : Math.Min(highFps ? 2.5 : 4.5, frameMs * 0.36));
             double fecMult = fecGroup > 0 ? (1.0 + (double)rsParityCount / fecGroup) : 1.0;
             double totalEstBytes = pktTotal * (maxPayload + 29) * fecMult;
             double paceBytesPerMs = _isWan
@@ -2677,7 +2678,7 @@ public sealed class NativeStreamHost : IDisposable
                     double targetMs = Math.Min(maxSpanMs, bytesSent / paceBytesPerMs);
                     double elapsedMs = (Stopwatch.GetTimestamp() - paceStartTicks) / ticksPerMs;
                     double gapMs = targetMs - elapsedMs;
-                    if (gapMs >= 1.5) Thread.Sleep(1);
+                    if (gapMs >= 2.5) Thread.Sleep(1);
                     else if (gapMs > 0.15)
                     {
                         long waitUntil = paceStartTicks + (long)(targetMs * ticksPerMs);
@@ -2804,7 +2805,7 @@ public sealed class NativeStreamHost : IDisposable
                 ID3D11Texture2D? cpuStaging = null;
                 ID3D11Texture2D? sharedCapTex = null;
                 ID3D11Texture2D? sharedEncTex = null;
-                const int nv12Slots = 5;
+                const int nv12Slots = 8;
                 var nv12Ring = new ID3D11Texture2D[nv12Slots];
                 var nv12Views = new ID3D11VideoProcessorOutputView?[nv12Slots];
                 var mainYRtvs = new ID3D11RenderTargetView?[nv12Slots];
@@ -3343,7 +3344,7 @@ public sealed class NativeStreamHost : IDisposable
                     int consecutiveInputErrors = 0;
                     double lastEncodeMs = -1000.0;
                     double lastMotionMs = 0.0;
-                    double minFrameGapMs = frameIntervalMs * 0.80;
+                    double minFrameGapMs = frameIntervalMs * 0.72;
                     long seenMouseSeq = Interlocked.Read(ref _mouseInputSeq);
                     while (!ct.IsCancellationRequested && !_rebindDisplay && !_reconfigEncoder)
                     {
@@ -3369,8 +3370,15 @@ public sealed class NativeStreamHost : IDisposable
                                 else Thread.Yield();
                                 continue;
                             }
-                            uint maxWaitSlice = recentMouse ? 2u : (isStaticIdle ? 16u : 8u);
-                            uint acqTimeout = (uint)Math.Clamp((int)Math.Ceiling(remMs), 1, (int)maxWaitSlice);
+                            uint maxWaitSlice = recentMouse ? 2u : (isStaticIdle ? 16u : (frameIntervalMs <= 9.0 ? 4u : 8u));
+                            uint acqTimeout = remMs <= 1.4
+                                ? 0u
+                                : (uint)Math.Clamp((int)Math.Floor(remMs - 1.0), 1, (int)maxWaitSlice);
+                            if (acqTimeout == 0u)
+                            {
+                                if (remMs > 0.7) Thread.Yield();
+                                else Thread.SpinWait(64);
+                            }
                             var hrWait = dup.AcquireNextFrame(acqTimeout, out OutduplFrameInfo fiW, out IDXGIResource? resW);
                             if (hrWait.Success && resW != null)
                             {
@@ -4327,10 +4335,11 @@ public sealed class NativeStreamHost : IDisposable
                             // 1) Long/infinite-style GOP (5 min) eliminates periodic 4-8s IDR keyframe encode/network bursts!
                             //    (IDR frames are still generated instantly on connect or genuine client loss via MAGIC_IDR.)
                             // 2) Tight ~100ms VBV leaky bucket keeps every frame uniform instead of 0.5s bitrate spikes.
-                            uint peakBitrate = (uint)Math.Min(320_000_000UL, (ulong)bitrate * (isWan ? 120UL : 135UL) / 100UL);
+                            bool highRate120 = ((ulong)w * h * Math.Max(30u, fps)) > 300_000_000UL;
+                            uint peakBitrate = (uint)Math.Min(320_000_000UL, (ulong)bitrate * (isWan ? 125UL : (highRate120 ? 150UL : 135UL)) / 100UL);
                             uint vbvBufBytes = isWan
-                                ? (uint)Math.Clamp((ulong)bitrate / 80UL, 250_000UL, 1_500_000UL)
-                                : (uint)Math.Clamp((ulong)bitrate / 64UL, 450_000UL, 3_000_000UL);
+                                ? (uint)Math.Clamp((ulong)bitrate / (highRate120 ? 40UL : 80UL), 350_000UL, 2_500_000UL)
+                                : (uint)Math.Clamp((ulong)bitrate / (highRate120 ? 24UL : 48UL), 600_000UL, 5_000_000UL);
                             uint gopFrames = isAux
                                 ? Math.Clamp(fps * 2u, 30u, 120u)
                                 : Math.Clamp(fps * 300u, 3600u, 36000u);
@@ -4345,13 +4354,17 @@ public sealed class NativeStreamHost : IDisposable
                             SetVal(CODECAPI_AVEncCommonMeanBitRate, bitrate);
                             SetVal(CODECAPI_AVEncCommonMaxBitRate, peakBitrate);
                             SetVal(CODECAPI_AVEncCommonBufferSize, vbvBufBytes);
-                            SetVal(CODECAPI_AVEncCommonQualityVsSpeed, isAux ? 35u : 45u); // Balanced-sharp text RDO (eliminates TU7 4K font ringing!)
+                            ulong encPixelRate = (ulong)w * h * Math.Max(30u, fps);
+                            uint qVsSpeed = isAux
+                                ? (encPixelRate > 300_000_000UL ? 0u : 25u)
+                                : (encPixelRate > 600_000_000UL ? 0u : (encPixelRate > 300_000_000UL ? 15u : 40u));
+                            SetVal(CODECAPI_AVEncCommonQualityVsSpeed, qVsSpeed); // Adaptive speed tier: TU7/P1 for 4K120, TU6/Speed for 2K120, sharp RDO <=1080p120
                             SetVal(CODECAPI_AVEncVideoMaxNumRefFrame, 1u);   // Zero reference-frame reorder delay on Android MediaCodec!
                             SetVal(CODECAPI_AVEncMPVDefaultBPictureCount, 0u);
                             SetVal(CODECAPI_AVEncMPVGOPSize, gopFrames);
                             if (!isHevc && !isAv1)
                             {
-                                SetVal(CODECAPI_AVEncH264CABACEnable, true);
+                                SetVal(CODECAPI_AVEncH264CABACEnable, ((ulong)w * h * Math.Max(30u, fps)) <= 300_000_000UL);
                             }
                         }
 
