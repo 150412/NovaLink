@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * always display this phone accurately in "All Devices" (全部设备) with real online status.
  */
 public final class ClientIdentity {
-    public static final String APP_VERSION = "1.0.4";
+    public static final String APP_VERSION = "1.0.5";
     public static final String OS_NAME = "Android";
     private static final long HEARTBEAT_MIN_INTERVAL_MS = 25_000L;
     private static final ConcurrentHashMap<String, Long> lastHeartbeatMs = new ConcurrentHashMap<>();
